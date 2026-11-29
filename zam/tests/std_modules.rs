@@ -210,7 +210,11 @@ void emit_ansi(void) {
             .find_map(|line| line.strip_prefix("OUTPUT "))
             .unwrap_or_else(|| panic!("no OUTPUT line in {build_err}"))
             .trim();
-        let exe_path = helper.join(exe_rel).display().to_string().replace('\\', "/");
+        let exe_path = helper
+            .join(exe_rel)
+            .display()
+            .to_string()
+            .replace('\\', "/");
 
         let acp_runner = concat!(
             "use std/json\n",

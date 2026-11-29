@@ -260,8 +260,16 @@ fn window_program_process_run_hides_console_window() {
     assert_eq!(subsystem(&fs::read(&child_exe).unwrap()), 3);
 
     let child_str = child_exe.display().to_string().replace('\\', "/");
-    let marker_str = case.path("marker.txt").display().to_string().replace('\\', "/");
-    let captured_str = case.path("captured.txt").display().to_string().replace('\\', "/");
+    let marker_str = case
+        .path("marker.txt")
+        .display()
+        .to_string()
+        .replace('\\', "/");
+    let captured_str = case
+        .path("captured.txt")
+        .display()
+        .to_string()
+        .replace('\\', "/");
     fs::write(
         case.path("gui_parent.zm"),
         concat!(
@@ -277,9 +285,10 @@ fn window_program_process_run_hides_console_window() {
         .replace("{marker}", &marker_str),
     )
     .unwrap();
-    let gui_exe = case
-        .path(".")
-        .join(built(&zam(&case, &["build", "gui_parent.zm", "--noconsole"])));
+    let gui_exe = case.path(".").join(built(&zam(
+        &case,
+        &["build", "gui_parent.zm", "--noconsole"],
+    )));
     assert_eq!(subsystem(&fs::read(&gui_exe).unwrap()), 2);
 
     let status = Command::new("cmd")
@@ -289,8 +298,14 @@ fn window_program_process_run_hides_console_window() {
         .status()
         .unwrap();
     assert!(status.success(), "{status}");
-    assert_eq!(fs::read_to_string(case.path("captured.txt")).unwrap(), "no-console");
-    assert_eq!(fs::read_to_string(case.path("marker.txt")).unwrap(), "no-console");
+    assert_eq!(
+        fs::read_to_string(case.path("captured.txt")).unwrap(),
+        "no-console"
+    );
+    assert_eq!(
+        fs::read_to_string(case.path("marker.txt")).unwrap(),
+        "no-console"
+    );
 
     // 常规控制台程序保持原有行为：捕获时隐藏新控制台，process.call 正常返回 0。
     fs::write(
