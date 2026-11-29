@@ -27,6 +27,8 @@ struct State:
     table: ui.Table
 
 fn tick(s: &mut State):
+    if s.ticks >= 3:
+        return
     s.ticks += 1
     if s.ticks == 1:
         s.table.set_rows([["2026-10-24", "milk", "3.50"], ["2026-10-24", "rent", "900.00"], ["2026-10-25", "bus", "2.00"]]) catch e: println(e)
@@ -181,6 +183,8 @@ struct State:
     area: ui.TextArea
 
 fn tick(s: &mut State):
+    if s.ticks >= 3:
+        return
     s.ticks += 1
     s.label.set_text(f"tick {s.ticks}")
     s.slider.set_value(s.ticks * 10)
