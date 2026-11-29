@@ -114,9 +114,10 @@ false
 | `fs.list(dir)` | 目录里的名字，已排序。 |
 | `fs.mkdir(p)` | 创建目录及其上级目录。 |
 | `fs.remove(p)`、`fs.rename(a, b)` | 删除文件或空目录；重命名。 |
+| `fs.open_folder(p)` | 在系统文件管理器中打开已存在的目录。 |
 | `path.join`、`path.parent`、`path.name`、`path.stem`、`path.suffix` | 以文字方式拼接和拆分路径。 |
 
-所有访问文件系统的函数都可能失败，所以它们会返回错误，用 `?` 或 `catch` 处理。
+所有访问文件系统的函数都可能失败，所以它们会返回错误，用 `?` 或 `catch` 处理。`fs.open_folder(p)` 不会创建缺失的目录，路径不存在、无效或不是目录时直接报错。
 
 ## 数学与格式化：std/math 和 std/fmt
 
@@ -304,11 +305,15 @@ fn main() -> !string:
 
 | 函数 | 作用 |
 | --- | --- |
-| `process.run(args, input="", capture=true)` | 运行并等待，返回 `Completed`：`code`、`stdout`、`stderr`。 |
+| `process.run(args, input="", capture=true, show_console=false)` | 运行并等待，返回 `Completed`：`code`、`stdout`、`stderr`。 |
 | `process.check_output(args, input="")` | 返回标准输出；退出码不是 0 时返回错误，错误里带标准错误的内容。 |
 | `process.call(args)` | 输入输出都用当前终端，返回退出码。 |
 
-程序找不到时返回错误。在 Windows 上，`.bat` 和 `.cmd` 脚本要经过 `cmd /c` 运行（同 Python）。
+程序找不到时返回错误。在 Windows 上：
+
+- `.bat` 和 `.cmd` 脚本要经过 `cmd /c` 运行（同 Python）。
+- 捕获到的 `stdout` 和 `stderr` 会原样保留合法 UTF-8，否则按系统 ANSI 代码页（如中文 Windows 的 GBK / CP936）转成 UTF-8。
+- `capture=true` 时，或在 `--noconsole` 程序里调用 `process.run` 时，默认不弹出子进程控制台窗口（`CREATE_NO_WINDOW`）。调试时传 `capture=false, show_console=true` 可允许显示控制台。
 
 ## JSON：std/json
 

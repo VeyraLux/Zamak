@@ -178,6 +178,7 @@ zam build counter.zm --noconsole --icon assets/app.ico
 ```
 
 - `console = false`, or `--noconsole`, builds a program that opens no console window when you double-click it. Its `println` has nowhere to write and does nothing, unless you start it from a terminal with the output sent to a file, as in `app.exe > log.txt`.
+- Child processes started via `std/process` from a `--noconsole` program also open no console window by default while keeping `capture=true` working. Pass `capture=false, show_console=true` if you need to see a child's console window while debugging. To open an output folder safely without assembling `explorer` commands, use `fs.open_folder(path)`.
 - The icon must be a Windows `.ico` file, which can hold several sizes. `zam` rejects any other format instead of guessing; convert PNG and other images first. In `zam.toml` the path is relative to the project folder, and on the command line it's relative to where you run `zam`. The icon shows in File Explorer, the taskbar, and Alt+Tab.
 - A program without a console that stops on an error has nowhere to show the message, so it exits with code 1 and says nothing. Test with the console on, and report problems to the user with `window.error(title, text)`.
 - Both settings apply only on Windows. On Linux and macOS, `zam build` prints a `NOTE` line and ignores them, so one `zam.toml` works everywhere. On macOS, an icon belongs to an app bundle, and on Linux to a `.desktop` file; `zam` doesn't create either yet.

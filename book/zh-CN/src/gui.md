@@ -178,6 +178,7 @@ zam build counter.zm --noconsole --icon assets/app.ico
 ```
 
 - `console = false`（或 `--noconsole`）编译出的程序，双击运行时不会打开控制台窗口。它的 `println` 没有地方写，什么都不做；从终端启动并把输出写进文件时除外，例如 `app.exe > log.txt`。
+- 在 `--noconsole` 程序中通过 `std/process` 启动子进程时，默认也不会弹出黑色控制台窗口，同时照常支持 `capture=true` 捕获输出；调试时可传 `capture=false, show_console=true`。要在文件管理器中安全打开已有输出目录，请使用 `fs.open_folder(path)`，不要自己拼接 `explorer` 参数。
 - 图标必须是 Windows 的 `.ico` 文件，里面可以放好几种尺寸。别的格式 `zam` 直接拒绝，不去猜；PNG 等图片请先转换。`zam.toml` 里的路径相对项目目录，命令行里的相对你运行 `zam` 的目录。图标会显示在文件资源管理器、任务栏和 Alt+Tab 里。
 - 没有控制台的程序遇到错误停下时，没有地方显示错误信息，会静默地以退出码 1 结束。请在带控制台的状态下测试，并用 `window.error(title, text)` 把问题告诉用户。
 - 这两项只在 Windows 上生效。Linux 和 macOS 上 `zam build` 会输出一行 `NOTE` 并忽略它们，所以同一份 `zam.toml` 到处都能用。macOS 的图标属于应用包，Linux 的属于 `.desktop` 文件，`zam` 还不会生成这两样。

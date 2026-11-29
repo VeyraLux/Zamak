@@ -114,9 +114,10 @@ false
 | `fs.list(dir)` | Sorted names in a folder. |
 | `fs.mkdir(p)` | Create a folder and its parents. |
 | `fs.remove(p)`, `fs.rename(a, b)` | Remove a file or empty folder; rename. |
+| `fs.open_folder(p)` | Open an existing folder in the system file manager. |
 | `path.join`, `path.parent`, `path.name`, `path.stem`, `path.suffix` | Build and split paths as text. |
 
-Every function that touches the file system can fail, so it returns an error you handle with `?` or `catch`.
+Every function that touches the file system can fail, so it returns an error you handle with `?` or `catch`. `fs.open_folder(p)` never creates missing folders and fails if the path doesn't exist or isn't a directory.
 
 ## Math and formatting: std/math and std/fmt
 
@@ -304,11 +305,15 @@ fn main() -> !string:
 
 | Function | What it does |
 | --- | --- |
-| `process.run(args, input="", capture=true)` | Runs the program and waits. Returns a `Completed` with `code`, `stdout`, and `stderr`. |
+| `process.run(args, input="", capture=true, show_console=false)` | Runs the program and waits. Returns a `Completed` with `code`, `stdout`, and `stderr`. |
 | `process.check_output(args, input="")` | Returns standard output. Returns an error with the standard error text when the exit code isn't 0. |
 | `process.call(args)` | Uses the current terminal for input and output, and returns the exit code. |
 
-A program that can't be found returns an error. On Windows, run `.bat` and `.cmd` scripts through `cmd /c`, as in Python.
+A program that can't be found returns an error. On Windows:
+
+- Run `.bat` and `.cmd` scripts through `cmd /c`, as in Python.
+- Captured `stdout` and `stderr` keep valid UTF-8 unchanged and decode output written in the system ANSI code page (such as CP936/GBK) to UTF-8.
+- When `capture=true` or when running inside a `--noconsole` program, child processes start with no console window (`CREATE_NO_WINDOW`). Pass `capture=false, show_console=true` to show a console window while debugging.
 
 ## JSON: std/json
 

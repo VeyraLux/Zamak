@@ -18,6 +18,12 @@ and this file is the source for the text of each GitHub release.
   `zam.toml`, or run `zam build --noconsole --icon assets/app.ico`. The icon must be a `.ico` file
   (anything else is an error), and a program without a console no longer stops when it prints. Both
   settings apply on Windows only; other systems print a `NOTE` and build as before.
+- **`fs.open_folder` and Windows `std/process` fixes.** `fs.open_folder(path)` opens an existing
+  folder in the system file manager and returns an error if the path is missing, invalid, or not a
+  directory, without ever creating directories. On Windows, `std/process` now decodes captured
+  `stdout` and `stderr` from the system ANSI code page (such as CP936/GBK) to UTF-8 while keeping
+  valid UTF-8 unchanged, and hides child console windows by default when `capture=true` or inside
+  a `--noconsole` program (pass `capture=false, show_console=true` when debugging).
 
 ## 0.2.1
 
@@ -381,6 +387,10 @@ this preview.
   `[app]`，设 `console = false` 和 `icon = "assets/app.ico"`，或者运行 `zam build --noconsole --icon assets/app.ico`。
   图标必须是 `.ico` 文件（别的格式直接报错）；没有控制台的程序打印时也不会再停下。两项都只在 Windows 上生效，
   别的系统输出一行 `NOTE`，照常构建。
+- **`fs.open_folder` 与 Windows `std/process` 修复。** 新增 `fs.open_folder(path)` 在系统文件管理器中打开
+  已存在的目录；路径不存在、无效或不是目录时报错，绝不新建目录。在 Windows 上，`std/process` 捕获到非 UTF-8
+  的系统 ANSI 输出（如 GBK / CP936）时会自动转成 UTF-8 并原样保留合法 UTF-8；当 `capture=true` 或处于
+  `--noconsole` 窗口程序时默认隐藏子进程控制台窗口（调试时可传 `capture=false, show_console=true`）。
 
 ## 0.2.1（中文）
 
