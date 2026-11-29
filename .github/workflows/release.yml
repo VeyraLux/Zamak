@@ -205,8 +205,9 @@ jobs:
             publish "$package"
           done
 
-  # VS Code extension: published to the Marketplace with the VSCE_PAT secret (an Azure DevOps token for the
-  # veyralux publisher), and to Open VSX with OVSX_PAT if it exists. The .vsix is attached to the release either way.
+  # VS Code extension: published to the Marketplace with Trusted Publishing (OIDC, set the repository
+  # variable VSCE_TRUSTED to true and configure a Marketplace policy for veyralux) or the VSCE_PAT secret,
+  # and to Open VSX with OVSX_PAT if it exists. The .vsix is attached to the release either way.
   # Pre-releases (v0.2.0-rc.1) only attach the .vsix.
   vscode:
     if: startsWith(github.ref, 'refs/tags/')
@@ -214,6 +215,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      id-token: write
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -224,18 +226,21 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           VSCE_PAT: ${{ secrets.VSCE_PAT }}
+          VSCE_TRUSTED: ${{ vars.VSCE_TRUSTED }}
           OVSX_PAT: ${{ secrets.OVSX_PAT }}
         run: |
           version="${GITHUB_REF_NAME#v}"
           npm ci
           npm version "$version" --no-git-tag-version --allow-same-version
-          npx --yes @vscode/vsce@3 package --out "zamak-$version.vsix"
+          npx --yes @vscode/vsce@4 package --out "zamak-$version.vsix"
           gh release upload "$GITHUB_REF_NAME" "zamak-$version.vsix" --clobber
           case "$version" in *-*) echo "pre-release: not publishing the extension"; exit 0 ;; esac
-          if [ -n "$VSCE_PAT" ]; then
-            npx --yes @vscode/vsce@3 publish --packagePath "zamak-$version.vsix" -p "$VSCE_PAT"
+          if [ "$VSCE_TRUSTED" = "true" ]; then
+            env -u VSCE_PAT npx --yes @vscode/vsce@4 publish --packagePath "zamak-$version.vsix" --oidc --skip-duplicate
+          elif [ -n "$VSCE_PAT" ]; then
+            npx --yes @vscode/vsce@4 publish --packagePath "zamak-$version.vsix" -p "$VSCE_PAT" --skip-duplicate
           else
-            echo "VSCE_PAT is not set; upload zamak-$version.vsix to the Marketplace by hand."
+            echo "Neither VSCE_TRUSTED nor VSCE_PAT is set; upload zamak-$version.vsix to the Marketplace by hand."
           fi
           if [ -n "$OVSX_PAT" ]; then
             npx --yes ovsx@0 publish "zamak-$version.vsix" -p "$OVSX_PAT"

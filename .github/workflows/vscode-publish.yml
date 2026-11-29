@@ -1,0 +1,55 @@
+name: Publish VS Code extension
+
+# Publishes the .vsix from an existing GitHub release to Visual Studio Marketplace (and Open VSX if
+# OVSX_PAT is set), without rebuilding. Run it from the Actions tab with a release tag such as v0.2.2.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag, such as v0.2.2'
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  vscode:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Download the release .vsix
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download "${{ inputs.tag }}" --repo "$GITHUB_REPOSITORY" --dir vsix --pattern '*.vsix'
+      - name: Publish to Marketplace
+        env:
+          VSCE_PAT: ${{ secrets.VSCE_PAT }}
+          VSCE_TRUSTED: ${{ vars.VSCE_TRUSTED }}
+          OVSX_PAT: ${{ secrets.OVSX_PAT }}
+        run: |
+          tag="${{ inputs.tag }}"
+          version="${tag#v}"
+          case "$version" in
+            *-*) echo "Pre-release $tag is not published to the Marketplace."; exit 1 ;;
+          esac
+          vsix="$(ls vsix/*.vsix | head -1)"
+          if [ -z "$vsix" ]; then
+            echo "No .vsix asset found in release $tag."
+            exit 1
+          fi
+          if [ "$VSCE_TRUSTED" = "true" ]; then
+            env -u VSCE_PAT npx --yes @vscode/vsce@4 publish --packagePath "$vsix" --oidc --skip-duplicate
+          elif [ -n "$VSCE_PAT" ]; then
+            npx --yes @vscode/vsce@4 publish --packagePath "$vsix" -p "$VSCE_PAT" --skip-duplicate
+          else
+            echo "Neither VSCE_TRUSTED nor VSCE_PAT is set."
+            exit 1
+          fi
+          if [ -n "$OVSX_PAT" ]; then
+            npx --yes ovsx@0 publish "$vsix" -p "$OVSX_PAT"
+          fi
