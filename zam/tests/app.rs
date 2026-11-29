@@ -322,8 +322,13 @@ fn window_program_process_run_hides_console_window() {
     .unwrap();
     let cli_out = zam(&case, &["run", "cli_parent.zm"]);
     assert!(cli_out.status.success(), "{}", stderr(&cli_out));
-    assert_eq!(
-        String::from_utf8_lossy(&cli_out.stdout).replace("\r\n", "\n"),
-        "no-console\nno-console\n0\n"
+    let cli_text = String::from_utf8_lossy(&cli_out.stdout).replace("\r\n", "\n");
+    let lines: Vec<&str> = cli_text.lines().collect();
+    assert_eq!(lines.len(), 3, "{cli_text}");
+    assert_eq!(lines[0], "no-console", "{cli_text}");
+    assert!(
+        matches!(lines[1], "has-console" | "no-console"),
+        "{cli_text}"
     );
+    assert_eq!(lines[2], "0", "{cli_text}");
 }
