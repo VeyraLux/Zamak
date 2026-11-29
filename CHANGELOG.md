@@ -5,7 +5,14 @@ and this file is the source for the text of each GitHub release.
 
 <!-- 中文版在下半部分。Chinese version: scroll down or search for "## 0.1.1（中文）". -->
 
-## Unreleased
+## 0.2.2
+
+Released 2026-11-29.
+
+This release adds Zed editor support, hides console windows and sets custom icons on Windows
+desktop apps, adds `fs.open_folder` to open existing directories safely, and fixes Windows
+`std/process` output decoding and child console windows. Nothing breaks: programs that built
+with 0.2.1 build the same way.
 
 - **Zed extension.** `editors/zed` adds Zamak to the Zed editor: a tree-sitter grammar highlights
   `.zm` files and drives the outline and folding, brackets and quotes close as you type, a line that
@@ -377,7 +384,13 @@ this preview.
 
 ---
 
-## 未发布（中文）
+## 0.2.2（中文）
+
+2026-11-29 发布。
+
+这一版新增了 Zed 编辑器扩展，支持在 Windows 桌面程序中隐藏控制台窗口并设置自定义图标，
+新增 `fs.open_folder` 安全打开已存在目录，并修复了 Windows 下 `std/process` 的输出编码与
+子进程黑窗问题。没有不兼容的改动：0.2.1 能编译的程序照样能编译。
 
 - **Zed 扩展。** `editors/zed` 让 Zed 编辑器支持 Zamak：tree-sitter 语法负责 `.zm` 文件的高亮、大纲和折叠，
   输入括号和引号时自动补上另一半，以 `:` 结尾的行之后自动缩进，`elif` 和 `else` 自动回到对应 `if` 的位置。

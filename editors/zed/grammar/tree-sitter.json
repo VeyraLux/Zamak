@@ -12,7 +12,7 @@
     }
   ],
   "metadata": {
-    "version": "0.2.1",
+    "version": "0.2.2",
     "license": "MIT OR Apache-2.0",
     "description": "Zamak grammar for tree-sitter",
     "links": { "repository": "https://github.com/VeyraLux/Zamak" }

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.2
+
+- Released alongside Zamak 0.2.2. `zam lsp` provides completion and hover for the new `fs.open_folder` function and the updated `process.run` signature (`show_console=false`).
+
 ## 0.2.1
 
 - Finds `zam` when you installed it with npm. On Windows, npm's `zam` is a `zam.cmd` wrapper that VS Code can't start, so the extension now starts the compiler inside npm's package directly. It also looks in npm's global packages, the install scripts' folders, and Cargo's, which helps when VS Code was opened before the install and its `PATH` is out of date.
