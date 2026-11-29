@@ -120,6 +120,130 @@ fn processes_run_capture_and_fail_cleanly() {
 }
 
 #[test]
+fn process_decodes_windows_ansi_and_preserves_utf8() {
+    let case = Case::new("std", "process-encoding");
+    let child_src = case.path("utf8_child.zm");
+    std::fs::write(
+        &child_src,
+        concat!(
+            "use std/io\n\n",
+            "fn main():\n",
+            "    println(r\"\"\"{\"ok\": true, \"output_dir\": \"C:\\\\Users\\\\示例用户\\\\Desktop\\\\cut\\\\output\"}\"\"\")\n",
+            "    io.eprintln(\"警告：UTF-8 错误输出\")\n",
+        ),
+    )
+    .unwrap();
+    let zam = env!("CARGO_BIN_EXE_zam").replace('\\', "/");
+    let child_path = child_src.display().to_string().replace('\\', "/");
+    let utf8_runner = concat!(
+        "use std/json\n",
+        "use std/process\n\n",
+        "fn main() -> !string:\n",
+        "    let res = process.run([r\"{zam}\", \"run\", r\"{child_path}\"])?\n",
+        "    println(res.code)\n",
+        "    let doc = json.loads(res.stdout.trim())?\n",
+        "    println(doc.get(\"output_dir\")?.as_str()?)\n",
+        "    println(res.stderr.trim().ends_with(\"警告：UTF-8 错误输出\"))\n",
+    )
+    .replace("{zam}", &zam)
+    .replace("{child_path}", &child_path);
+    let output = case.run(&utf8_runner);
+    assert_eq!(
+        stdout(&output),
+        "0\nC:\\Users\\示例用户\\Desktop\\cut\\output\ntrue\n"
+    );
+
+    if cfg!(windows) {
+        let helper = case.path("ansi_helper");
+        std::fs::create_dir_all(helper.join("c")).unwrap();
+        std::fs::create_dir_all(helper.join("src")).unwrap();
+        std::fs::write(
+            helper.join("zam.toml"),
+            "[project]\nname = \"ansi_helper\"\nentry = \"src/main.zm\"\nmodules = \"src\"\n\n[native]\nsources = [\"c/emit.c\"]\n",
+        )
+        .unwrap();
+        std::fs::write(
+            helper.join("c/emit.c"),
+            r#"#include <windows.h>
+#include <stdint.h>
+#include <stdio.h>
+
+int64_t helper_acp(void) {
+    return (int64_t)GetACP();
+}
+
+void emit_ansi(void) {
+    UINT acp = GetACP();
+    const wchar_t *wout = acp == 936
+        ? L"{\"ok\": true, \"output_dir\": \"C:\\\\Users\\\\\u793a\u4f8b\u7528\u6237\\\\Desktop\\\\cut\\\\output\"}\n"
+        : L"{\"ok\": true, \"label\": \"caf\u00e9\"}\n";
+    const wchar_t *werr = acp == 936
+        ? L"\u8b66\u544a\uff1a\u4e2d\u6587\u8def\u5f84\n"
+        : L"erreur: caf\u00e9\n";
+    char out[512];
+    char err[256];
+    int nout = WideCharToMultiByte(CP_ACP, 0, wout, -1, out, (int)sizeof out, NULL, NULL);
+    int nerr = WideCharToMultiByte(CP_ACP, 0, werr, -1, err, (int)sizeof err, NULL, NULL);
+    if (nout > 1) fwrite(out, 1, (size_t)(nout - 1), stdout);
+    if (nerr > 1) fwrite(err, 1, (size_t)(nerr - 1), stderr);
+}
+"#,
+        )
+        .unwrap();
+        std::fs::write(
+            helper.join("src/main.zm"),
+            "extern fn helper_acp() -> i64\nextern fn emit_ansi()\n\nfn main():\n    emit_ansi()\n",
+        )
+        .unwrap();
+        let build = std::process::Command::new(env!("CARGO_BIN_EXE_zam"))
+            .arg("build")
+            .arg(".")
+            .current_dir(&helper)
+            .env("ZAMAK_CACHE_DIR", case.path("cache"))
+            .env("ZAMAK_LANG", "en")
+            .output()
+            .unwrap();
+        assert!(build.status.success(), "{}", stderr(&build));
+        let build_err = stderr(&build);
+        let exe_rel = build_err
+            .lines()
+            .find_map(|line| line.strip_prefix("OUTPUT "))
+            .unwrap_or_else(|| panic!("no OUTPUT line in {build_err}"))
+            .trim();
+        let exe_path = helper.join(exe_rel).display().to_string().replace('\\', "/");
+
+        let acp_runner = concat!(
+            "use std/json\n",
+            "use std/process\n\n",
+            "fn main() -> !string:\n",
+            "    let res = process.run([r\"{exe_path}\"])?\n",
+            "    println(res.code)\n",
+            "    let doc = json.loads(res.stdout.trim())?\n",
+            "    if doc.keys().contains(\"output_dir\"):\n",
+            "        println(\"cp936\")\n",
+            "        println(doc.get(\"output_dir\")?.as_str()?)\n",
+            "    else:\n",
+            "        println(\"other\")\n",
+            "        println(doc.get(\"label\")?.as_str()?)\n",
+            "    println(res.stderr.trim())\n",
+            "    let out = process.check_output([r\"{exe_path}\"])?\n",
+            "    println(out.trim() == res.stdout.trim())\n",
+        )
+        .replace("{exe_path}", &exe_path);
+        let output = case.run(&acp_runner);
+        let text = stdout(&output);
+        if text.contains("cp936\n") {
+            assert_eq!(
+                text,
+                "0\ncp936\nC:\\Users\\示例用户\\Desktop\\cut\\output\n警告：中文路径\ntrue\n"
+            );
+        } else {
+            assert_eq!(text, "0\nother\ncafé\nerreur: café\ntrue\n");
+        }
+    }
+}
+
+#[test]
 fn raw_triple_quoted_and_unicode_strings() {
     let case = Case::new("std", "strings");
     let output = case.run(

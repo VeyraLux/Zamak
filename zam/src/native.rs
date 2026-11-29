@@ -645,6 +645,7 @@ __declspec(dllimport) int __stdcall ReadFile(void *, void *, unsigned long, unsi
 __declspec(dllimport) int __stdcall WriteFile(void *, const void *, unsigned long, unsigned long *, void *);
 __declspec(dllimport) unsigned long __stdcall SetFilePointer(void *, long, long *, unsigned long);
 __declspec(dllimport) unsigned long __stdcall GetLastError(void);
+__declspec(dllimport) unsigned int __stdcall GetACP(void);
 #endif
 // 可被子进程继承、关闭时自动删除的临时文件。
 static void *zam_temp_handle(void) {
@@ -656,6 +657,47 @@ static void *zam_temp_handle(void) {
     if (!n || n > 260 || !GetTempFileNameW(dir, L"zam", 0, name)) return NULL;
     h = CreateFileW(name, 0xC0000000UL, 7, (void *)&sa, 2, 0x100 | 0x04000000, NULL);
     return h == (void *)(intptr_t)-1 ? NULL : h;
+}
+static S zam_decode_output(const unsigned char *buf, size_t len) {
+    unsigned int acp;
+    int wlen, ulen;
+    unsigned long flags = 8;
+    wchar_t *wide;
+    unsigned char *utf8;
+    S out;
+    if (!len || !buf) return own((const unsigned char *)"", 0);
+    if (zam_is_valid_utf8(buf, len)) return own(buf, len);
+    acp = GetACP();
+    if (len > (size_t)INT_MAX || acp == 65001) return own(buf, len);
+    wlen = MultiByteToWideChar(0, flags, (const char *)buf, (int)len, NULL, 0);
+    if (wlen <= 0) {
+        flags = 0;
+        wlen = MultiByteToWideChar(0, 0, (const char *)buf, (int)len, NULL, 0);
+        if (wlen <= 0) return own(buf, len);
+    }
+    wide = (wchar_t *)malloc((size_t)wlen * sizeof(wchar_t));
+    if (!wide) zam_alloc_failed();
+    if (MultiByteToWideChar(0, flags, (const char *)buf, (int)len, wide, wlen) <= 0) {
+        free(wide);
+        return own(buf, len);
+    }
+    ulen = WideCharToMultiByte(65001, 0, wide, wlen, NULL, 0, NULL, NULL);
+    if (ulen <= 0) {
+        free(wide);
+        return own(buf, len);
+    }
+    utf8 = (unsigned char *)malloc((size_t)ulen);
+    if (!utf8) zam_alloc_failed();
+    if (WideCharToMultiByte(65001, 0, wide, wlen, (char *)utf8, ulen, NULL, NULL) <= 0) {
+        free(utf8);
+        free(wide);
+        return own(buf, len);
+    }
+    free(wide);
+    out.data = utf8;
+    out.len = (size_t)ulen;
+    out.chars = 0;
+    return out;
 }
 static S zam_handle_text(void *h) {
     unsigned char *buf = NULL;
@@ -675,7 +717,7 @@ static S zam_handle_text(void *h) {
         len += got;
     }
     CloseHandle(h);
-    text = own(buf ? buf : (const unsigned char *)"", len);
+    text = zam_decode_output(buf, len);
     free(buf);
     return text;
 }
