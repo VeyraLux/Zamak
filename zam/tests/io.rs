@@ -449,3 +449,37 @@ kept
 "
     );
 }
+
+#[test]
+fn open_folder_rejects_missing_garbled_and_file_paths() {
+    let sandbox = Sandbox::new("open-folder");
+    let base = sandbox.path("树").to_string_lossy().replace('\\', "/");
+    let program = r#"use std/env
+use std/fs
+
+fn main() -> !string:
+    let base = env.arg(0)?
+    fs.mkdir(&base)?
+    let missing = base + "/missing"
+    fs.open_folder(&missing) catch e:
+        println("missing: {e}")
+    println(fs.exists(&missing))
+    let garbled = base + "/\uFFFD\uFFFD\uFFFD\u013F\uFFFD/output"
+    fs.open_folder(&garbled) catch e:
+        println("garbled: {e}")
+    println(fs.exists(&garbled))
+    let file = base + "/note.txt"
+    fs.write(&file, "hi")?
+    fs.open_folder(&file) catch e:
+        println("file: {e}")
+    fs.open_folder("") catch e:
+        println("empty: {e}")
+"#;
+    let output = sandbox.run(program, &[&base], None);
+    assert_eq!(
+        stdout(&output),
+        format!(
+            "missing: folder does not exist: {base}/missing\nfalse\ngarbled: folder does not exist: {base}/\u{FFFD}\u{FFFD}\u{FFFD}Ŀ\u{FFFD}/output\nfalse\nfile: not a directory: {base}/note.txt\nempty: folder does not exist: \n"
+        )
+    );
+}

@@ -2754,11 +2754,192 @@ static void zam_ui_run(void *handle, int64_t window, void *state) {
 void zam_ui_quit(void) { uiQuit(); }
 "#;
 /// 只在用到某个标准库模块时才需要的 C 辅助代码：（模块前缀, 代码）。
+const OPEN_FOLDER_PRELUDE: &str = r#"// std/fs:open_folder：在系统文件管理器中打开已存在的目录。
+// 不创建不存在的目录，也不走 cmd / explorer 参数拼接，防止路径乱码或特殊字符被误解析。
+#ifdef _WIN32
+#ifndef _WINDOWS_
+__declspec(dllimport) unsigned long __stdcall GetFullPathNameW(const wchar_t *, unsigned long, wchar_t *, wchar_t **);
+__declspec(dllimport) unsigned long __stdcall GetFileAttributesW(const wchar_t *);
+__declspec(dllimport) void *__stdcall LoadLibraryW(const wchar_t *);
+__declspec(dllimport) void *__stdcall GetProcAddress(void *, const char *);
+__declspec(dllimport) int __stdcall FreeLibrary(void *);
+#endif
+static F_void zam_open_folder(S *path) {
+    wchar_t *wide, *full;
+    unsigned long need, attrs;
+    void *shell32, *ole32, *fn;
+    void *(__stdcall *shell_exec)(void *, const wchar_t *, const wchar_t *, const wchar_t *, const wchar_t *, int);
+    long (__stdcall *co_init)(void *, unsigned long);
+    void (__stdcall *co_uninit)(void);
+    long co_hr = -1;
+    intptr_t res;
+    if (!path->len) return F_void_err(zam_message("folder does not exist: ", path));
+    if (!zam_is_valid_utf8(path->data, path->len)) return F_void_err(zam_message("invalid folder path: ", path));
+    wide = zam_path(path);
+    if (!wide) return F_void_err(zam_message("invalid folder path: ", path));
+    {
+        int kind = zam_kind(path, NULL);
+        if (kind == 0) { free(wide); return F_void_err(zam_message("folder does not exist: ", path)); }
+        if (kind != 2) { free(wide); return F_void_err(zam_message("not a directory: ", path)); }
+    }
+    need = GetFullPathNameW(wide, 0, NULL, NULL);
+    if (!need) { free(wide); return F_void_err(zam_message("cannot open folder: ", path)); }
+    full = (wchar_t *)malloc(((size_t)need + 1) * sizeof(wchar_t));
+    if (!full) zam_alloc_failed();
+    if (!GetFullPathNameW(wide, need, full, NULL)) { free(full); free(wide); return F_void_err(zam_message("cannot open folder: ", path)); }
+    free(wide);
+    attrs = GetFileAttributesW(full);
+    if (attrs == 0xFFFFFFFFUL || !(attrs & 0x10UL)) { free(full); return F_void_err(zam_message("not a directory: ", path)); }
+    shell32 = LoadLibraryW(L"shell32.dll");
+    if (!shell32) { free(full); return F_void_err(zam_message("cannot open folder: ", path)); }
+    fn = (void *)(intptr_t)GetProcAddress(shell32, "ShellExecuteW");
+    if (!fn) { FreeLibrary(shell32); free(full); return F_void_err(zam_message("cannot open folder: ", path)); }
+    memcpy(&shell_exec, &fn, sizeof shell_exec);
+    ole32 = LoadLibraryW(L"ole32.dll");
+    if (ole32) {
+        void *ci = (void *)(intptr_t)GetProcAddress(ole32, "CoInitializeEx");
+        void *cu = (void *)(intptr_t)GetProcAddress(ole32, "CoUninitialize");
+        if (ci && cu) {
+            memcpy(&co_init, &ci, sizeof co_init);
+            memcpy(&co_uninit, &cu, sizeof co_uninit);
+            co_hr = co_init(NULL, 0x2 | 0x4);
+        }
+    }
+    res = (intptr_t)shell_exec(NULL, L"open", full, NULL, NULL, 1);
+    if (ole32) {
+        if (co_hr == 0 || co_hr == 1) co_uninit();
+        FreeLibrary(ole32);
+    }
+    FreeLibrary(shell32);
+    free(full);
+    if (res <= 32) return F_void_err(zam_message("cannot open folder: ", path));
+    return F_void_ok();
+}
+#else
+#include <errno.h>
+#include <fcntl.h>
+#include <sys/wait.h>
+#ifdef __APPLE__
+#include <spawn.h>
+extern char **environ;
+#endif
+static char *zam_abs_dir(const char *name) {
+    char *cwd, *joined;
+    size_t cap = 1024, clen, nlen;
+    if (name[0] == '/') {
+        nlen = strlen(name);
+        joined = (char *)malloc(nlen + 1);
+        if (!joined) zam_alloc_failed();
+        memcpy(joined, name, nlen + 1);
+        return joined;
+    }
+    for (;;) {
+        cwd = (char *)malloc(cap);
+        if (!cwd) zam_alloc_failed();
+        if (getcwd(cwd, cap)) break;
+        free(cwd);
+        if (errno != ERANGE || cap > (1u << 20)) return NULL;
+        cap *= 2;
+    }
+    clen = strlen(cwd);
+    nlen = strlen(name);
+    joined = (char *)malloc(clen + 1 + nlen + 1);
+    if (!joined) zam_alloc_failed();
+    memcpy(joined, cwd, clen);
+    if (!clen || cwd[clen - 1] != '/') joined[clen++] = '/';
+    memcpy(joined + clen, name, nlen + 1);
+    free(cwd);
+    return joined;
+}
+static F_void zam_open_folder(S *path) {
+    char *name, *abs_path;
+    int kind;
+    if (!path->len) return F_void_err(zam_message("folder does not exist: ", path));
+    if (!zam_is_valid_utf8(path->data, path->len)) return F_void_err(zam_message("invalid folder path: ", path));
+    name = zam_path(path);
+    if (!name) return F_void_err(zam_message("invalid folder path: ", path));
+    kind = zam_kind(path, NULL);
+    if (kind == 0) { free(name); return F_void_err(zam_message("folder does not exist: ", path)); }
+    if (kind != 2) { free(name); return F_void_err(zam_message("not a directory: ", path)); }
+    abs_path = zam_abs_dir(name);
+    free(name);
+    if (!abs_path) return F_void_err(zam_message("cannot open folder: ", path));
+#ifdef __APPLE__
+    {
+        char *argv[] = {"open", abs_path, NULL};
+        pid_t pid;
+        int status = 0, err = posix_spawnp(&pid, "open", NULL, NULL, argv, environ);
+        free(abs_path);
+        if (err) return F_void_err(zam_message("cannot open folder: ", path));
+        while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {}
+        if (!WIFEXITED(status) || WEXITSTATUS(status) != 0) return F_void_err(zam_message("cannot open folder: ", path));
+        return F_void_ok();
+    }
+#else
+    {
+        int pfd[2];
+        pid_t pid;
+        if (pipe(pfd) != 0) { free(abs_path); return F_void_err(zam_message("cannot open folder: ", path)); }
+        fcntl(pfd[0], F_SETFD, FD_CLOEXEC);
+        fcntl(pfd[1], F_SETFD, FD_CLOEXEC);
+        pid = fork();
+        if (pid < 0) {
+            close(pfd[0]); close(pfd[1]); free(abs_path);
+            return F_void_err(zam_message("cannot open folder: ", path));
+        }
+        if (pid == 0) {
+            pid_t grand;
+            close(pfd[0]);
+            grand = fork();
+            if (grand < 0) {
+                int err = errno;
+                if (write(pfd[1], &err, sizeof err) < 0) {}
+                _exit(127);
+            }
+            if (grand == 0) {
+                int devnull = open("/dev/null", O_RDWR);
+                char *argv[] = {"xdg-open", abs_path, NULL};
+                if (devnull >= 0) {
+                    dup2(devnull, 0); dup2(devnull, 1); dup2(devnull, 2);
+                    if (devnull > 2) close(devnull);
+                }
+                execvp("xdg-open", argv);
+                {
+                    int err = errno;
+                    if (write(pfd[1], &err, sizeof err) < 0) {}
+                }
+                _exit(127);
+            }
+            _exit(0);
+        }
+        close(pfd[1]);
+        free(abs_path);
+        {
+            int status = 0, err = 0;
+            ssize_t got;
+            while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {}
+            while ((got = read(pfd[0], &err, sizeof err)) < 0 && errno == EINTR) {}
+            close(pfd[0]);
+            if (got == (ssize_t)sizeof err) {
+                S msg = zam_message("cannot open folder: ", path);
+                const char *detail = err == ENOENT ? ": xdg-open not found" : strerror(err);
+                if (err != ENOENT) msg = cat(msg, own((const unsigned char *)": ", 2));
+                msg = cat(msg, own((const unsigned char *)detail, strlen(detail)));
+                return F_void_err(msg);
+            }
+        }
+        return F_void_ok();
+    }
+#endif
+}
+#endif
+"#;
 const MODULE_PRELUDES: &[(&str, &str)] = &[
     ("std/hashlib:", HASH_PRELUDE),
     ("std/base64:", BASE64_PRELUDE),
     ("std/_process:", PROCESS_PRELUDE),
     ("std/_re:", REGEX_PRELUDE),
+    ("std/fs:open_folder", OPEN_FOLDER_PRELUDE),
 ];
 const STD_PRELUDE: &str = r#"#ifdef _WIN32
 __declspec(dllimport) wchar_t *__stdcall GetCommandLineW(void);
@@ -2968,6 +3149,16 @@ static size_t zam_utf8_next(const unsigned char *p, size_t n, int64_t *code) {
     if ((len == 2 && c < 0x80) || (len == 3 && c < 0x800) || (len == 4 && c < 0x10000) || c > 0x10FFFF || (c >= 0xD800 && c <= 0xDFFF)) return 0;
     *code = c;
     return len;
+}
+static int zam_is_valid_utf8(const unsigned char *p, size_t n) {
+    size_t i = 0;
+    int64_t code;
+    while (i < n) {
+        size_t step = zam_utf8_next(p + i, n - i, &code);
+        if (!step) return 0;
+        i += step;
+    }
+    return 1;
 }
 // 码点编码成 UTF-8，返回字节数；不是合法码点时返回 0。
 static size_t zam_utf8_put(int64_t c, unsigned char *out) {
@@ -3611,6 +3802,13 @@ ok = from && to && rename(from, to) == 0;
 free(from); free(to);
 if (!ok) return F_void_err(zam_message("cannot rename ", p0));
 return F_void_ok();"#,
+    },
+    Builtin {
+        name: "std/fs:open_folder",
+        params: &[Type::Shared],
+        result: Type::Unit,
+        fallible: true,
+        body: "return zam_open_folder(p0);",
     },
     Builtin {
         name: "std/path:join",
