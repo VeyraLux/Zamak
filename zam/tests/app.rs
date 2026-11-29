@@ -214,3 +214,101 @@ fn bad_icons_and_flags_are_rejected_clearly() {
         );
     }
 }
+
+#[test]
+fn window_program_process_run_hides_console_window() {
+    if !cfg!(windows) {
+        return;
+    }
+    let case = Case::new("app", "noconsole-child");
+    let child = case.path("child");
+    fs::create_dir_all(child.join("c")).unwrap();
+    fs::create_dir_all(child.join("src")).unwrap();
+    fs::write(
+        child.join("zam.toml"),
+        "[project]\nname = \"probe\"\nentry = \"src/main.zm\"\nmodules = \"src\"\n\n[native]\nsources = [\"c/probe.c\"]\n",
+    )
+    .unwrap();
+    fs::write(
+        child.join("c/probe.c"),
+        "#include <windows.h>\n#include <stdint.h>\n\nint64_t has_console(void) {\n    return GetConsoleWindow() != NULL ? 1 : 0;\n}\n",
+    )
+    .unwrap();
+    fs::write(
+        child.join("src/main.zm"),
+        concat!(
+            "use std/env\n",
+            "use std/fs\n\n",
+            "extern fn has_console() -> i64\n\n",
+            "fn main() -> !string:\n",
+            "    let state = if has_console() != 0: \"has-console\" else: \"no-console\"\n",
+            "    println(state)\n",
+            "    let marker = env.arg(0) catch e: \"\"\n",
+            "    if marker != \"\":\n",
+            "        fs.write(&marker, state)?\n",
+        ),
+    )
+    .unwrap();
+    let child_build = Command::new(env!("CARGO_BIN_EXE_zam"))
+        .args(["build", "."])
+        .current_dir(&child)
+        .env("ZAMAK_CACHE_DIR", case.path("cache"))
+        .env("ZAMAK_LANG", "en")
+        .output()
+        .unwrap();
+    let child_exe = child.join(built(&child_build));
+    assert_eq!(subsystem(&fs::read(&child_exe).unwrap()), 3);
+
+    let child_str = child_exe.display().to_string().replace('\\', "/");
+    let marker_str = case.path("marker.txt").display().to_string().replace('\\', "/");
+    let captured_str = case.path("captured.txt").display().to_string().replace('\\', "/");
+    fs::write(
+        case.path("gui_parent.zm"),
+        concat!(
+            "use std/fs\n",
+            "use std/process\n\n",
+            "fn main() -> !string:\n",
+            "    let res = process.run([r\"{child}\"])?\n",
+            "    fs.write(r\"{captured}\", res.stdout.trim())?\n",
+            "    let _ = process.run([r\"{child}\", r\"{marker}\"], capture=false)?\n",
+        )
+        .replace("{child}", &child_str)
+        .replace("{captured}", &captured_str)
+        .replace("{marker}", &marker_str),
+    )
+    .unwrap();
+    let gui_exe = case
+        .path(".")
+        .join(built(&zam(&case, &["build", "gui_parent.zm", "--noconsole"])));
+    assert_eq!(subsystem(&fs::read(&gui_exe).unwrap()), 2);
+
+    let status = Command::new("cmd")
+        .args(["/C", "start", "", "/wait"])
+        .arg(&gui_exe)
+        .current_dir(case.path("."))
+        .status()
+        .unwrap();
+    assert!(status.success(), "{status}");
+    assert_eq!(fs::read_to_string(case.path("captured.txt")).unwrap(), "no-console");
+    assert_eq!(fs::read_to_string(case.path("marker.txt")).unwrap(), "no-console");
+
+    // 常规控制台程序保持原有行为：捕获时隐藏新控制台，process.call 正常返回 0。
+    fs::write(
+        case.path("cli_parent.zm"),
+        concat!(
+            "use std/process\n\n",
+            "fn main() -> !string:\n",
+            "    let res = process.run([r\"{child}\"])?\n",
+            "    println(res.stdout.trim())\n",
+            "    println(process.call([r\"{child}\"])?)\n",
+        )
+        .replace("{child}", &child_str),
+    )
+    .unwrap();
+    let cli_out = zam(&case, &["run", "cli_parent.zm"]);
+    assert!(cli_out.status.success(), "{}", stderr(&cli_out));
+    assert_eq!(
+        String::from_utf8_lossy(&cli_out.stdout).replace("\r\n", "\n"),
+        "no-console\nno-console\n0\n"
+    );
+}

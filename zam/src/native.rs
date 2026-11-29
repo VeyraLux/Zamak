@@ -745,13 +745,13 @@ static void zam_line_arg(S *line, S *arg) {
     }
     zam_line_push(line, "\"", 1);
 }
-static F_Ls zam_process_run(Ls *args, S *input, int capture) {
+static F_Ls zam_process_run(Ls *args, S *input, int capture, int show_console) {
     S line = {0};
     wchar_t *wide;
     void *files[3] = {NULL, NULL, NULL};
     zam_startup si;
     zam_procinfo pi;
-    unsigned long code = 0;
+    unsigned long code = 0, flags = 0;
     size_t i;
     int started;
     Ls out = {0};
@@ -775,14 +775,21 @@ static F_Ls zam_process_run(Ls *args, S *input, int capture) {
         unsigned long done;
         files[0] = zam_temp_handle();
         if (files[0] && WriteFile(files[0], input->data, (unsigned long)input->len, &done, NULL)) { SetFilePointer(files[0], 0, NULL, 0); si.in = files[0]; }
+    } else if (si.flags && (si.in == NULL || si.in == (void *)(intptr_t)-1)) {
+        zam_security sa;
+        sa.length = sizeof sa; sa.descriptor = NULL; sa.inherit = 1;
+        files[0] = CreateFileW(L"NUL", 0x80000000UL, 7, (void *)&sa, 3, 0, NULL);
+        if (files[0] != (void *)(intptr_t)-1) si.in = files[0];
+        else files[0] = NULL;
     }
     if (capture) {
         files[1] = zam_temp_handle(); files[2] = zam_temp_handle();
         if (files[1]) si.out = files[1];
         if (files[2]) si.err = files[2];
     }
+    if (!show_console && (capture || zam_gui_program())) flags = 0x08000000UL;
     fflush(stdout); fflush(stderr);
-    started = CreateProcessW(NULL, wide, NULL, NULL, 1, 0, NULL, NULL, (void *)&si, (void *)&pi);
+    started = CreateProcessW(NULL, wide, NULL, NULL, 1, flags, NULL, NULL, (void *)&si, (void *)&pi);
     free(wide);
     if (!started) {
         unsigned long error = GetLastError();
@@ -823,7 +830,7 @@ static S zam_fd_text(int fd) {
     fclose(f);
     return text;
 }
-static F_Ls zam_process_run(Ls *args, S *input, int capture) {
+static F_Ls zam_process_run(Ls *args, S *input, int capture, int show_console) {
     char **argv;
     size_t i;
     pid_t pid;
@@ -831,6 +838,7 @@ static F_Ls zam_process_run(Ls *args, S *input, int capture) {
     int64_t code;
     posix_spawn_file_actions_t actions;
     Ls out = {0};
+    (void)show_console;
     if (!args->len) return F_Ls_err(zam_message("process: the argument list is empty; put the program first", NULL));
     argv = (char **)malloc((args->len + 1) * sizeof *argv);
     if (!argv) zam_alloc_failed();
@@ -4527,10 +4535,10 @@ return own(text, n);"#,
     },
     Builtin {
         name: "std/_process:run",
-        params: &[Type::ListRef(Elem::Str, false), Type::Shared, Type::Bool],
+        params: &[Type::ListRef(Elem::Str, false), Type::Shared, Type::Bool, Type::Bool],
         result: Type::List(Elem::Str),
         fallible: true,
-        body: "return zam_process_run(p0, p1, p2);",
+        body: "return zam_process_run(p0, p1, p2, p3);",
     },
     Builtin {
         name: "std/base64:b64encode",

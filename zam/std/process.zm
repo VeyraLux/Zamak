@@ -9,9 +9,11 @@ pub struct Completed:
     stderr: string
 
 # 运行程序并等它结束。input 写进程序的标准输入；capture 为 false 时输出直接显示在终端，
-# stdout 与 stderr 为空。程序找不到或启动不了时返回错误；程序自己失败看 code。
-pub fn run(args: &[string], input: &string = "", capture: bool = true) -> Completed!string:
-    let mut parts = _process.run(args, input, capture)?
+# stdout 与 stderr 为空。在 Windows 上，capture 为 true 或无控制台的窗口程序默认不弹出
+# 控制台窗口；调试时传 capture=false, show_console=true 可允许显示控制台。
+# 程序找不到或启动不了时返回错误；程序自己失败看 code。
+pub fn run(args: &[string], input: &string = "", capture: bool = true, show_console: bool = false) -> Completed!string:
+    let mut parts = _process.run(args, input, capture, show_console)?
     let stderr = parts.pop()
     let stdout = parts.pop()
     let code = int(parts.pop())?
