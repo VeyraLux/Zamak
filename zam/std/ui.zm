@@ -114,6 +114,7 @@ extern fn zam_ui_paint_save(p: i64)
 extern fn zam_ui_paint_restore(p: i64)
 extern fn zam_ui_paint_transform(p: i64, kind: i64, a: f64, b: f64)
 extern fn zam_ui_paint_text(p: i64, x: f64, y: f64, text: &string, size: f64, bold: bool, width: f64, align: i64, r: f64, g: f64, b: f64, a: f64)
+extern fn zam_ui_paint_image(p: i64, x: f64, y: f64, w: f64, h: f64, img_w: i64, img_h: i64, rgba: &bytes, n: i64, opacity: f64)
 extern fn zam_ui_text_extent(text: &string, size: f64, bold: bool, width: f64, which: i64) -> f64
 extern fn zam_ui_mouse_x(e: i64) -> f64
 extern fn zam_ui_mouse_y(e: i64) -> f64
@@ -677,6 +678,22 @@ pub struct Painter:
 
     pub fn scale(&self, sx: f64, sy: f64):
         zam_ui_paint_transform(self.p, 2, sx, sy)
+
+    # 在矩形 r 内绘制 RGBA8 位图（pixels 长度为 img_width * img_height * 4）；opacity 在 0.0..1.0。
+    pub fn draw_image(&self, r: &Rect, img_width: i64, img_height: i64, rgba: &bytes, opacity: f64 = 1.0):
+        zam_ui_paint_image(self.p, r.x, r.y, r.w, r.h, img_width, img_height, rgba, len(rgba), opacity)
+
+    # 在矩形 r 内按原图比例居中绘制 RGBA8 位图。
+    pub fn draw_image_fit(&self, r: &Rect, img_width: i64, img_height: i64, rgba: &bytes, opacity: f64 = 1.0):
+        if img_width <= 0 or img_height <= 0 or r.w <= 0.0 or r.h <= 0.0:
+            return
+
+        let scale = min(r.w / f64(img_width), r.h / f64(img_height))
+        let dw = f64(img_width) * scale
+        let dh = f64(img_height) * scale
+        let dx = r.x + (r.w - dw) / 2.0
+        let dy = r.y + (r.h - dh) / 2.0
+        zam_ui_paint_image(self.p, dx, dy, dw, dh, img_width, img_height, rgba, len(rgba), opacity)
 
 # 文字排出来的宽和高（不用画笔，布局时用）。
 pub fn text_width(text: &string, size: f64 = 13.0, bold: bool = false) -> f64:

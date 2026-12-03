@@ -12,7 +12,7 @@ use std::time::Instant;
 
 pub type Result<T> = std::result::Result<T, String>;
 static TEMP_ID: AtomicU64 = AtomicU64::new(0);
-const VERSION: &str = concat!("zam-", env!("CARGO_PKG_VERSION"), "-native-c-78");
+const VERSION: &str = concat!("zam-", env!("CARGO_PKG_VERSION"), "-native-c-79");
 
 pub fn hash(parts: &[&[u8]]) -> String {
     let mut digest = Sha256::new();
@@ -311,10 +311,153 @@ fn sqlite_native() -> Result<(PathBuf, package::Native)> {
 /// libui-ng 的源码（vendor/libui-ng）：程序用到 std/ui 时解压到缓存编译。
 const LIBUI: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/libui.bin"));
 
+const LIBUI_DRAW_IMAGE_WIN: &str = r#"#include "uipriv_windows.hpp"
+#include "draw.hpp"
+#include <stdint.h>
+#include <stdlib.h>
+
+extern "C" void zam_libui_draw_rgba(uiDrawContext *ctx, double x, double y, double w, double h, int64_t img_w, int64_t img_h, const uint8_t *rgba, double opacity) {
+    if (!ctx || !ctx->rt || !rgba || img_w <= 0 || img_h <= 0 || w <= 0.0 || h <= 0.0) return;
+    size_t total = (size_t)img_w * (size_t)img_h;
+    uint8_t *bgra = (uint8_t *)malloc(total * 4);
+    if (!bgra) return;
+    for (size_t i = 0; i < total; i++) {
+        size_t o = i * 4;
+        uint32_t r = rgba[o];
+        uint32_t g = rgba[o + 1];
+        uint32_t b = rgba[o + 2];
+        uint32_t a = rgba[o + 3];
+        bgra[o]     = (uint8_t)((b * a + 127) / 255);
+        bgra[o + 1] = (uint8_t)((g * a + 127) / 255);
+        bgra[o + 2] = (uint8_t)((r * a + 127) / 255);
+        bgra[o + 3] = (uint8_t)a;
+    }
+    D2D1_BITMAP_PROPERTIES props;
+    props.pixelFormat.format = DXGI_FORMAT_B8G8R8A8_UNORM;
+    props.pixelFormat.alphaMode = D2D1_ALPHA_MODE_PREMULTIPLIED;
+    props.dpiX = 96.0f;
+    props.dpiY = 96.0f;
+    D2D1_SIZE_U size = { (UINT32)img_w, (UINT32)img_h };
+    ID2D1Bitmap *bmp = NULL;
+    if (SUCCEEDED(ctx->rt->CreateBitmap(size, bgra, (UINT32)(img_w * 4), &props, &bmp)) && bmp) {
+        D2D1_RECT_F dst = { (FLOAT)x, (FLOAT)y, (FLOAT)(x + w), (FLOAT)(y + h) };
+        ctx->rt->DrawBitmap(bmp, &dst, (FLOAT)opacity, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, NULL);
+        bmp->Release();
+    }
+    free(bgra);
+}
+"#;
+
+const LIBUI_DRAW_IMAGE_DARWIN: &str = r#"#import "uipriv_darwin.h"
+#import "draw.h"
+#include <stdint.h>
+#include <stdlib.h>
+
+static void zam_release_rgba(void *info, const void *data, size_t size) {
+    (void)info; (void)size;
+    free((void *)data);
+}
+
+void zam_libui_draw_rgba(uiDrawContext *ctx, double x, double y, double w, double h, int64_t img_w, int64_t img_h, const uint8_t *rgba, double opacity) {
+    if (!ctx || !ctx->c || !rgba || img_w <= 0 || img_h <= 0 || w <= 0.0 || h <= 0.0) return;
+    size_t total = (size_t)img_w * (size_t)img_h;
+    uint8_t *buf = (uint8_t *)malloc(total * 4);
+    if (!buf) return;
+    for (size_t i = 0; i < total; i++) {
+        size_t o = i * 4;
+        uint32_t r = rgba[o];
+        uint32_t g = rgba[o + 1];
+        uint32_t b = rgba[o + 2];
+        uint32_t a = rgba[o + 3];
+        buf[o]     = (uint8_t)((r * a + 127) / 255);
+        buf[o + 1] = (uint8_t)((g * a + 127) / 255);
+        buf[o + 2] = (uint8_t)((b * a + 127) / 255);
+        buf[o + 3] = (uint8_t)a;
+    }
+    CGColorSpaceRef cs = CGColorSpaceCreateDeviceRGB();
+    CGDataProviderRef provider = CGDataProviderCreateWithData(NULL, buf, total * 4, zam_release_rgba);
+    if (!cs || !provider) {
+        if (provider) CGDataProviderRelease(provider); else free(buf);
+        if (cs) CGColorSpaceRelease(cs);
+        return;
+    }
+    CGImageRef image = CGImageCreate(
+        (size_t)img_w, (size_t)img_h, 8, 32, (size_t)img_w * 4,
+        cs, kCGBitmapByteOrder32Big | kCGImageAlphaPremultipliedLast,
+        provider, NULL, true, kCGRenderingIntentDefault
+    );
+    CGDataProviderRelease(provider);
+    CGColorSpaceRelease(cs);
+    if (!image) return;
+    CGContextRef cg = ctx->c;
+    CGContextSaveGState(cg);
+    CGContextSetAlpha(cg, (CGFloat)opacity);
+    CGContextSetInterpolationQuality(cg, kCGInterpolationHigh);
+    CGContextTranslateCTM(cg, (CGFloat)x, (CGFloat)(y + h));
+    CGContextScaleCTM(cg, 1.0, -1.0);
+    CGContextDrawImage(cg, CGRectMake(0.0, 0.0, (CGFloat)w, (CGFloat)h), image);
+    CGContextRestoreGState(cg);
+    CGImageRelease(image);
+}
+"#;
+
+const LIBUI_DRAW_IMAGE_UNIX: &str = r#"#include "uipriv_unix.h"
+#include "draw.h"
+#include <stdint.h>
+
+void zam_libui_draw_rgba(uiDrawContext *ctx, double x, double y, double w, double h, int64_t img_w, int64_t img_h, const uint8_t *rgba, double opacity) {
+    cairo_t *cr;
+    cairo_surface_t *surf;
+    uint8_t *dst;
+    int stride, row, col;
+    if (!ctx || !ctx->cr || !rgba || img_w <= 0 || img_h <= 0 || w <= 0.0 || h <= 0.0) return;
+    cr = ctx->cr;
+    surf = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, (int)img_w, (int)img_h);
+    if (!surf || cairo_surface_status(surf) != CAIRO_STATUS_SUCCESS) {
+        if (surf) cairo_surface_destroy(surf);
+        return;
+    }
+    cairo_surface_flush(surf);
+    dst = cairo_image_surface_get_data(surf);
+    stride = cairo_image_surface_get_stride(surf);
+    for (row = 0; row < (int)img_h; row++) {
+        uint32_t *line = (uint32_t *)(dst + (size_t)row * (size_t)stride);
+        const uint8_t *src = rgba + ((size_t)row * (size_t)img_w) * 4;
+        for (col = 0; col < (int)img_w; col++) {
+            uint32_t r = src[col * 4];
+            uint32_t g = src[col * 4 + 1];
+            uint32_t b = src[col * 4 + 2];
+            uint32_t a = src[col * 4 + 3];
+            uint32_t pr = (r * a + 127) / 255;
+            uint32_t pg = (g * a + 127) / 255;
+            uint32_t pb = (b * a + 127) / 255;
+            line[col] = (a << 24) | (pr << 16) | (pg << 8) | pb;
+        }
+    }
+    cairo_surface_mark_dirty(surf);
+    cairo_save(cr);
+    cairo_translate(cr, x, y);
+    cairo_scale(cr, w / (double)img_w, h / (double)img_h);
+    cairo_set_source_surface(cr, surf, 0.0, 0.0);
+    cairo_pattern_set_filter(cairo_get_source(cr), CAIRO_FILTER_BILINEAR);
+    if (opacity >= 1.0) cairo_paint(cr);
+    else cairo_paint_with_alpha(cr, opacity);
+    cairo_restore(cr);
+    cairo_surface_destroy(surf);
+}
+"#;
+
 /// libui-ng 按静态库编进程序：common/ 加上本平台的实现（Windows 是 C++，macOS 是 Objective-C，
 /// 其他是用 GTK 3 的 C）。`msvc` 表示用 MSVC 编译与链接。
 fn libui_native(msvc: bool) -> Result<(PathBuf, package::Native)> {
-    let (dir, files) = unpack_vendor(LIBUI, "libui-ng", "libui-ng", &[])?;
+    let (extra_path, extra_code) = if cfg!(windows) {
+        ("windows/zam_draw_image.cpp", LIBUI_DRAW_IMAGE_WIN)
+    } else if cfg!(target_os = "macos") {
+        ("darwin/zam_draw_image.m", LIBUI_DRAW_IMAGE_DARWIN)
+    } else {
+        ("unix/zam_draw_image.c", LIBUI_DRAW_IMAGE_UNIX)
+    };
+    let (dir, files) = unpack_vendor(LIBUI, "libui-ng", "libui-ng", &[(extra_path, extra_code)])?;
     let (platform, extension) = if cfg!(windows) {
         ("windows/", ".cpp")
     } else if cfg!(target_os = "macos") {
@@ -322,7 +465,7 @@ fn libui_native(msvc: bool) -> Result<(PathBuf, package::Native)> {
     } else {
         ("unix/", ".c")
     };
-    let sources = files
+    let mut sources: Vec<PathBuf> = files
         .iter()
         .filter(|name| {
             (name.starts_with("common/") && name.ends_with(".c"))
@@ -330,6 +473,7 @@ fn libui_native(msvc: bool) -> Result<(PathBuf, package::Native)> {
         })
         .map(PathBuf::from)
         .collect();
+    sources.push(PathBuf::from(extra_path));
     let mut native = package::Native {
         sources,
         include: vec![

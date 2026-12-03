@@ -72,11 +72,13 @@ fn canvases_draw_every_widget() {
     let case = Case::new("ui", "canvas");
     let Some(stdout) = run_ui(
         &case,
-        r#"use std/ui
+        r#"use std/image
+use std/ui
 use std/widgets
 
 struct S:
     canvas: ui.Canvas
+    img: image.Image
     draws: i64
     ticks: i64
     width: f64
@@ -86,6 +88,8 @@ fn draw(s: &mut S, p: &ui.Painter):
     s.width = p.width()
     let t = if s.draws % 2 == 0: widgets.dark() else: widgets.light()
     widgets.draw_background(p, t)
+    p.draw_image(ui.rect(12.0, 12.0, 36.0, 36.0), s.img.width, s.img.height, &s.img.pixels)
+    p.draw_image_fit(ui.rect(54.0, 12.0, 48.0, 36.0), s.img.width, s.img.height, &s.img.pixels, opacity=0.75)
     let body = widgets.draw_card(p, ui.rect(10.0, 10.0, 380.0, 280.0), "Card", t)
     widgets.draw_switch_row(p, ui.rect(body.x, body.y, body.w, 30.0), "Switch", true, t, hover=true)
     widgets.draw_button(p, ui.rect(body.x, body.y + 40.0, 90.0, 30.0), "Go", t, pressed=true)
@@ -118,14 +122,16 @@ fn tick(s: &mut S):
     if s.ticks == 6:
         ui.quit()
 
-fn main():
+fn main() -> !string:
     let window = ui.window("Canvas", 400, 300)
     let canvas = ui.canvas()
+    let mut img = image.new(4, 3, r=20, g=120, b=220, a=255)?
+    img.set_pixel(1, 1, 240, 200, 40, a=180)?
     window.set_child(canvas)
     let app: ui.App[S] = ui.app()
     app.on_draw(canvas, draw)
     app.every(50, tick)
-    let s = app.run(window, S(canvas: canvas, draws: 0, ticks: 0, width: 0.0))
+    let s = app.run(window, S(canvas: canvas, img: img, draws: 0, ticks: 0, width: 0.0))
     println(s.draws >= 2)
     println(s.width > 100.0)
     println(ui.text_width("wide text") > ui.text_width("w"))

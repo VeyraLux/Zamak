@@ -2733,6 +2733,14 @@ void zam_ui_paint_text(int64_t p, double x, double y, const char *text, double s
     uiDrawText(ZAM_PAINT->ctx, layout, x, y);
     uiDrawFreeTextLayout(layout);
 }
+extern void zam_libui_draw_rgba(uiDrawContext *ctx, double x, double y, double w, double h, int64_t img_w, int64_t img_h, const uint8_t *rgba, double opacity);
+void zam_ui_paint_image(int64_t p, double x, double y, double w, double h, int64_t img_w, int64_t img_h, const uint8_t *rgba, int64_t n, double opacity) {
+    if (!ZAM_PAINT->ctx || !rgba || img_w <= 0 || img_h <= 0 || w <= 0.0 || h <= 0.0) return;
+    if (n < 0 || n / 4 / img_w < img_h) return;
+    if (opacity < 0.0) opacity = 0.0;
+    if (opacity > 1.0) opacity = 1.0;
+    zam_libui_draw_rgba(ZAM_PAINT->ctx, x, y, w, h, img_w, img_h, rgba, opacity);
+}
 // 文字排出来的宽（which 为 0）或高（which 为 1）。
 double zam_ui_text_extent(const char *text, double size, int bold, double width, int64_t which) {
     double w = 0, h = 0;
