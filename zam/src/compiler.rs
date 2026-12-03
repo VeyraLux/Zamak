@@ -266,6 +266,18 @@ pub fn record_method_with<'f>(
     method: &str,
     actuals: &[Option<Type>],
 ) -> Result<Option<(String, &'f Function)>, String> {
+    record_method_explicit(structs, functions, receiver, method, actuals, &[])
+}
+
+/// 同 `record_method_with`，但支持在方法调用处显式指定方法自己的类型实参（`b.map[string](...)`）。
+pub fn record_method_explicit<'f>(
+    structs: &BTreeMap<String, Struct>,
+    functions: &'f BTreeMap<String, Function>,
+    receiver: Type,
+    method: &str,
+    actuals: &[Option<Type>],
+    explicit: &[Type],
+) -> Result<Option<(String, &'f Function)>, String> {
     let (Type::Record(id) | Type::RecordRef(id, _)) = receiver else {
         return Ok(None);
     };
@@ -276,6 +288,7 @@ pub fn record_method_with<'f>(
     // 类型实参生成副本。
     let template = instance_of(id).map(|(template, _, _)| template);
     let owner = template.as_ref().unwrap_or(owner);
+    let owner_generics = structs.get(owner).map_or(0, |s| s.generics.len());
     // 改写过的列表方法名对结构体来说还是原来的名字。
     let method = if method == "$pop_at" { "pop" } else { method };
     let name = format!("{owner}.{method}");
@@ -285,17 +298,33 @@ pub fn record_method_with<'f>(
         .get(&name)
         .is_some_and(|function| !function.generics.is_empty());
     if (template.is_some() || generic_method) && functions.contains_key(&name) {
-        // 实参按位置跟在接收者后面（`self` 是第一项），所以补一个 `None` 占位。
+        if !explicit.is_empty() && functions[&name].generics.len() <= owner_generics {
+            return Err(format!("{short}.{method} does not take type arguments"));
+        }
+        // 实参按位置跟在接收者后面（`self` 是第一项），所以补一个 `Type::Record(id)` 占位。
         let mut types = vec![Some(Type::Record(id))];
         types.extend(actuals.iter().copied());
-        let name = instance(functions, &name, &types)?;
+        let name = instance_full(
+            functions,
+            &name,
+            &types,
+            &|_, _| None,
+            None,
+            explicit,
+            owner_generics,
+        )?;
         return functions
             .get(&name)
             .map(|function| Some((name.clone(), function)))
             .ok_or_else(|| format!("unknown method {short}.{method}"));
     }
     match functions.get(&name) {
-        Some(function) => Ok(Some((name, function))),
+        Some(function) => {
+            if !explicit.is_empty() {
+                return Err(format!("{short}.{method} does not take type arguments"));
+            }
+            Ok(Some((name, function)))
+        }
         None => Err(format!(
             "unknown method {short}.{method}; declare it inside {short} as fn {method}(&self)"
         )),
@@ -522,6 +551,7 @@ pub fn expr_roots(expr: &Expr, out: &mut BTreeSet<String>) {
             expr_roots(callee, out);
             args.iter().for_each(|arg| expr_roots(arg, out));
         }
+        Expr::WithTypes(_, inner) => expr_roots(inner, out),
         Expr::ElementMethod(path, index, _, _, args) => {
             out.insert(root(path));
             expr_roots(index, out);
@@ -705,6 +735,7 @@ pub fn produces_value(expr: &Expr) -> bool {
             | Expr::ElementMethod(..)
             | Expr::Apply(..)
             | Expr::Invoke(..)
+            | Expr::WithTypes(..)
             | Expr::Binary(..)
             | Expr::If(..)
             | Expr::Match(..)
@@ -1189,6 +1220,8 @@ pub enum Expr {
     Apply(String, Vec<Expr>),
     // 调用求值得到的函数：`steps[0](x)`、`commands["run"](x)`。先求被调用的值，再求实参。
     Invoke(Box<Expr>, Vec<Expr>),
+    // 带显式类型实参的调用：`f[T](x)`、`obj.m[U](x)`。
+    WithTypes(Vec<Type>, Box<Expr>),
     // `if c { a } else { b }` 作为值：每个分支是单个表达式，必须有 else。
     If(Box<Expr>, Box<Expr>, Box<Expr>),
     // `Shape.Circle(1.0)`、`Shape.Empty`：构造枚举变体（模块解析后是限定的枚举名）。
@@ -1565,20 +1598,37 @@ fn substitute_block(block: &mut Block, map: &BTreeMap<u64, Type>) -> Result<(), 
                 }
                 substitute_catch(value, map)?;
             }
-            Instruction::If(_, yes, no) => {
+            Instruction::If(cond, yes, no) => {
+                substitute_catch(cond, map)?;
                 substitute_block(yes, map)?;
                 substitute_block(no, map)?;
             }
-            Instruction::While(_, body)
-            | Instruction::For(_, _, _, body)
-            | Instruction::Each(_, _, _, _, body) => substitute_block(body, map)?,
-            Instruction::Match(_, arms) => {
+            Instruction::While(cond, body) => {
+                substitute_catch(cond, map)?;
+                substitute_block(body, map)?;
+            }
+            Instruction::For(_, start, end, body) => {
+                substitute_catch(start, map)?;
+                substitute_catch(end, map)?;
+                substitute_block(body, map)?;
+            }
+            Instruction::Each(_, _, _, _, body) => substitute_block(body, map)?,
+            Instruction::Match(scrutinee, arms) => {
+                substitute_catch(scrutinee, map)?;
                 for (_, body) in arms {
                     substitute_block(body, map)?;
                 }
             }
-            Instruction::Call(value)
+            Instruction::AssignIndex(_, index, value)
+            | Instruction::AssignIndexField(_, index, _, value) => {
+                substitute_catch(index, map)?;
+                substitute_catch(value, map)?;
+            }
+            Instruction::Print(value)
+            | Instruction::Call(value)
+            | Instruction::Fail(value)
             | Instruction::Assign(_, value)
+            | Instruction::AssignField(_, _, value)
             | Instruction::Return(Some(value))
             | Instruction::Unpack(_, _, value) => substitute_catch(value, map)?,
             _ => {}
@@ -1589,7 +1639,16 @@ fn substitute_block(block: &mut Block, map: &BTreeMap<u64, Type>) -> Result<(), 
 
 fn substitute_catch(expr: &mut Expr, map: &BTreeMap<u64, Type>) -> Result<(), String> {
     match expr {
-        Expr::Catch(_, _, block) => substitute_block(block, map)?,
+        Expr::WithTypes(types, inner) => {
+            for ty in types.iter_mut() {
+                *ty = substitute(*ty, map)?;
+            }
+            substitute_catch(inner, map)?;
+        }
+        Expr::Catch(inner, _, block) => {
+            substitute_catch(inner, map)?;
+            substitute_block(block, map)?;
+        }
         Expr::Lambda(params, result, block) => {
             for (_, ty) in params.iter_mut() {
                 if let Some(ty) = ty {
@@ -1601,12 +1660,68 @@ fn substitute_catch(expr: &mut Expr, map: &BTreeMap<u64, Type>) -> Result<(), St
             }
             substitute_block(block, map)?;
         }
-        Expr::Call(_, args) | Expr::Apply(_, args) | Expr::Method(_, _, args) => {
+        Expr::Call(_, args)
+        | Expr::Apply(_, args)
+        | Expr::Method(_, _, args)
+        | Expr::Variant(_, _, args)
+        | Expr::Array(args)
+        | Expr::Tuple(args)
+        | Expr::Format(args)
+        | Expr::SetLit(args) => {
             for arg in args {
                 substitute_catch(arg, map)?;
             }
         }
-        _ => {}
+        Expr::Chain(inner, _, args)
+        | Expr::Invoke(inner, args)
+        | Expr::ElementMethod(_, inner, _, _, args) => {
+            substitute_catch(inner, map)?;
+            for arg in args {
+                substitute_catch(arg, map)?;
+            }
+        }
+        Expr::Try(inner)
+        | Expr::Unary(_, inner)
+        | Expr::ByteLen(inner)
+        | Expr::CharLen(inner)
+        | Expr::Formatted(inner, _)
+        | Expr::Index(_, inner)
+        | Expr::IndexField(_, inner, _)
+        | Expr::BorrowIndex(_, inner, _, _) => substitute_catch(inner, map)?,
+        Expr::Binary(_, a, b) | Expr::StringEqual(a, b) => {
+            substitute_catch(a, map)?;
+            substitute_catch(b, map)?;
+        }
+        Expr::If(a, b, c) => {
+            substitute_catch(a, map)?;
+            substitute_catch(b, map)?;
+            substitute_catch(c, map)?;
+        }
+        Expr::Record(_, fields) => {
+            for (_, value) in fields {
+                substitute_catch(value, map)?;
+            }
+        }
+        Expr::MapLit(entries) => {
+            for (k, v) in entries {
+                substitute_catch(k, map)?;
+                substitute_catch(v, map)?;
+            }
+        }
+        Expr::Match(scrutinee, arms) => {
+            substitute_catch(scrutinee, map)?;
+            for (_, arm) in arms {
+                substitute_catch(arm, map)?;
+            }
+        }
+        Expr::Field(..)
+        | Expr::Text(_)
+        | Expr::Variable(_)
+        | Expr::Borrow(..)
+        | Expr::Int(_)
+        | Expr::Float(_)
+        | Expr::Bool(_)
+        | Expr::FnRef(_) => {}
     }
     Ok(())
 }
@@ -1644,23 +1759,58 @@ pub fn instance_with(
     actuals: &[Option<Type>],
     late: &dyn Fn(usize, Vec<Type>) -> Option<Type>,
 ) -> Result<String, String> {
-    instance_full(functions, name, actuals, late, None)
+    instance_full(functions, name, actuals, late, None, &[], 0)
+}
+
+/// 同 `instance_with`，但支持在调用处显式指定类型实参（`f[T](x)`）。
+pub fn instance_explicit(
+    functions: &BTreeMap<String, Function>,
+    name: &str,
+    actuals: &[Option<Type>],
+    late: &dyn Fn(usize, Vec<Type>) -> Option<Type>,
+    explicit: &[Type],
+) -> Result<String, String> {
+    instance_full(functions, name, actuals, late, None, explicit, 0)
 }
 
 /// 同 `instance_with`；`expected` 是调用处期望的结果类型（`let q: Queue[i64] = queue()` 的标注），
-/// 用来推断只出现在返回类型里的类型参数。
+/// 用来推断只出现在返回类型里的类型参数；`explicit` 是调用处显式写的类型实参，`skip` 是接收者
+/// 结构体自己的类型参数个数。
 fn instance_full(
     functions: &BTreeMap<String, Function>,
     name: &str,
     actuals: &[Option<Type>],
     late: &dyn Fn(usize, Vec<Type>) -> Option<Type>,
     expected: Option<Type>,
+    explicit: &[Type],
+    skip: usize,
 ) -> Result<String, String> {
-    let Some(template) = functions.get(name).filter(|f| !f.generics.is_empty()) else {
+    let short = name.split_once(':').map_or(name, |(_, n)| n);
+    let Some(template) = functions.get(name) else {
         return Ok(name.to_owned());
     };
+    if template.generics.is_empty() {
+        if !explicit.is_empty() {
+            return Err(format!("{short} does not take type arguments"));
+        }
+        return Ok(name.to_owned());
+    }
     let params: BTreeSet<u64> = template.generics.iter().map(|g| type_param(g)).collect();
     let mut map = BTreeMap::new();
+    if !explicit.is_empty() {
+        let available = template.generics.len().saturating_sub(skip);
+        if available == 0 {
+            return Err(format!("{short} does not take type arguments"));
+        }
+        if explicit.len() != available {
+            return Err(format!(
+                "type argument count mismatch for {short}: it takes {available}"
+            ));
+        }
+        for (generic, ty) in template.generics[skip..].iter().zip(explicit) {
+            map.insert(type_param(generic), *ty);
+        }
+    }
     for ((_, pattern), actual) in template.params.iter().zip(actuals) {
         let pattern = pattern.borrowable().map_or(*pattern, |(owned, _)| owned);
         if let Some(actual) = actual {
@@ -2441,7 +2591,8 @@ fn visit_expr_mut(
         | Expr::Unary(_, inner)
         | Expr::Index(_, inner)
         | Expr::IndexField(_, inner, _)
-        | Expr::BorrowIndex(_, inner, _, _) => visit_expr_mut(inner, visit)?,
+        | Expr::BorrowIndex(_, inner, _, _)
+        | Expr::WithTypes(_, inner) => visit_expr_mut(inner, visit)?,
         Expr::Catch(inner, _, block) => {
             visit_expr_mut(inner, visit)?;
             visit_exprs_mut(block, visit)?;
@@ -2576,6 +2727,8 @@ fn rewrite_let(
                     &actuals,
                     &|_, _| None,
                     Some(*annotation),
+                    &[],
+                    0,
                 )?;
                 // `&self` 的方法：接收者当第一个实参，传给 `&` 参数时自动借用。
                 let first = match receiver.split_once('.') {
@@ -2600,7 +2753,15 @@ fn rewrite_let(
                 return Ok(());
             }
             let actuals = vec![None; args.len()];
-            *name = instance_full(functions, name, &actuals, &|_, _| None, Some(*annotation))?;
+            *name = instance_full(
+                functions,
+                name,
+                &actuals,
+                &|_, _| None,
+                Some(*annotation),
+                &[],
+                0,
+            )?;
             Ok(())
         }
         Instruction::If(_, yes, no) => {
@@ -5181,6 +5342,18 @@ impl Parser {
             name.push_str(&self.member()?);
         }
         if !self.symbol('(') {
+            if !name
+                .rsplit('.')
+                .next()
+                .is_some_and(|n| n.starts_with(char::is_uppercase))
+            {
+                if let Some(types) = self.try_call_type_args() {
+                    self.expect('(')?;
+                    let args = self.arguments()?;
+                    return self
+                        .after_call(Expr::WithTypes(types, Box::new(Expr::Call(name, args))));
+                }
+            }
             if self.symbol('[') {
                 // Python 的切片 `xs[a:b]`、`xs[:b]`、`s[a:]`：等于 `xs.slice(a, b)`，复制出一段。
                 let from = if self.peek() == Some(&Token::Symbol(':')) {
@@ -5219,17 +5392,34 @@ impl Parser {
                     ));
                 }
                 let field = self.field_path()?;
-                if !field.is_empty() && self.symbol('(') {
-                    let (field, method) = field.rsplit_once('.').unwrap_or(("", &field));
-                    let args = self.arguments()?;
-                    // 和普通调用一样，后面可以接 `?`、`catch` 与链式方法：`args[1].parse_i64()?`。
-                    return self.after_call(Expr::ElementMethod(
-                        name,
-                        Box::new(index),
-                        field.to_owned(),
-                        method.to_owned(),
-                        args,
-                    ));
+                if !field.is_empty() {
+                    if let Some(types) = self.try_call_type_args() {
+                        self.expect('(')?;
+                        let args = self.arguments()?;
+                        let (field, method) = field.rsplit_once('.').unwrap_or(("", &field));
+                        return self.after_call(Expr::WithTypes(
+                            types,
+                            Box::new(Expr::ElementMethod(
+                                name,
+                                Box::new(index),
+                                field.to_owned(),
+                                method.to_owned(),
+                                args,
+                            )),
+                        ));
+                    }
+                    if self.symbol('(') {
+                        let (field, method) = field.rsplit_once('.').unwrap_or(("", &field));
+                        let args = self.arguments()?;
+                        // 和普通调用一样，后面可以接 `?`、`catch` 与链式方法：`args[1].parse_i64()?`。
+                        return self.after_call(Expr::ElementMethod(
+                            name,
+                            Box::new(index),
+                            field.to_owned(),
+                            method.to_owned(),
+                            args,
+                        ));
+                    }
                 }
                 if !field.is_empty() {
                     return Ok(Expr::IndexField(name, Box::new(index), field));
@@ -5292,6 +5482,44 @@ impl Parser {
         let args = self.arguments()?;
         self.after_call(Expr::Call(name, args))
     }
+    /// 调用点处的显式类型实参 `[T, U]`（后面必须紧跟 `(` 才是 `f[T](...)`，否则回退成下标/切片）。
+    fn try_call_type_args(&mut self) -> Option<Vec<Type>> {
+        if self.peek() != Some(&Token::Symbol('[')) {
+            return None;
+        }
+        let saved_pos = self.position;
+        let saved_names = self.type_names.clone();
+        self.take();
+        let mut args = Vec::new();
+        loop {
+            let Ok(arg) = self.ty() else {
+                self.position = saved_pos;
+                self.type_names = saved_names;
+                return None;
+            };
+            if arg.is_reference() || matches!(arg, Type::Unit | Type::ArrayInt(_)) {
+                self.position = saved_pos;
+                self.type_names = saved_names;
+                return None;
+            }
+            args.push(arg);
+            if self.symbol(']') {
+                break;
+            }
+            if !self.symbol(',') {
+                self.position = saved_pos;
+                self.type_names = saved_names;
+                return None;
+            }
+        }
+        if !args.is_empty() && self.peek() == Some(&Token::Symbol('(')) {
+            Some(args)
+        } else {
+            self.position = saved_pos;
+            self.type_names = saved_names;
+            None
+        }
+    }
     /// 调用后面可以接 `?`、`catch e:`，或在结果上接着调用方法。
     fn after_call(&mut self, mut call: Expr) -> Result<Expr, String> {
         // `?` 只作用于调用；其他位置的 `?` 不是合法语法。
@@ -5326,6 +5554,26 @@ impl Parser {
                 let args = self.arguments()?;
                 call = Expr::Chain(Box::new(call), method, args);
                 chained = true;
+            } else if self.peek() == Some(&Token::Symbol('.'))
+                && matches!(self.tokens.get(self.position + 1), Some(Token::Word(_)))
+                && self.tokens.get(self.position + 2) == Some(&Token::Symbol('['))
+            {
+                let saved_pos = self.position;
+                self.take();
+                let method = self.word()?;
+                if let Some(types) = self.try_call_type_args() {
+                    self.expect('(')?;
+                    let args = self.arguments()?;
+                    call =
+                        Expr::WithTypes(types, Box::new(Expr::Chain(Box::new(call), method, args)));
+                    chained = true;
+                } else {
+                    self.position = saved_pos;
+                    self.take();
+                    let field = self.word()?;
+                    call = Expr::Chain(Box::new(call), format!("$field.{field}"), Vec::new());
+                    chained = true;
+                }
             } else if self.peek() == Some(&Token::Symbol('.'))
                 && matches!(self.tokens.get(self.position + 1), Some(Token::Word(_)))
             {
@@ -6144,6 +6392,7 @@ impl Parser {
                     | Expr::ElementMethod(_, _, _, _, _)
                     | Expr::Chain(_, _, _)
                     | Expr::Invoke(_, _)
+                    | Expr::WithTypes(_, _)
             ) {
                 // `write(&p)?` 这类语句：不是函数的最后一个值表达式，就只求值、不返回。
                 if result != Type::Unit && last.unwrap_or_else(|| self.at_end()) {
@@ -6971,7 +7220,7 @@ pub fn encode(module: &Module) -> Vec<u8> {
         .map(|(name, constant)| (name, constant.public, &constant.value))
         .collect();
     format!(
-        "ZAM-IR-38\n{declarations:?}\n{constants:?}\n{:?}\n{:?}\n{:?}\n",
+        "ZAM-IR-39\n{declarations:?}\n{constants:?}\n{:?}\n{:?}\n{:?}\n",
         module.type_names, module.imports, module.functions
     )
     .into_bytes()
@@ -7290,10 +7539,21 @@ impl<'a> Checker<'a> {
         })?;
         Ok((key, mutable, params, result))
     }
-    /// 被调函数的实际名字：`abs`/`min`/`max` 按第一个参数的类型选版本。
     /// 被调函数的实际名字：`abs`/`min`/`max` 按第一个参数的类型选版本，泛型函数按实参类型
-    /// 选（并生成）专门的副本。推断失败时返回原名，由调用处报错。
+    /// 与显式类型实参选（并生成）专门的副本。推断失败时返回原名，由调用处报错。
     fn callee(&self, name: &str, args: &[Expr]) -> String {
+        self.callee_with(name, args, &[])
+    }
+    fn callee_with(&self, name: &str, args: &[Expr], explicit: &[Type]) -> String {
+        self.resolve_callee(name, args, explicit)
+            .unwrap_or_else(|_| name.to_owned())
+    }
+    fn resolve_callee(
+        &self,
+        name: &str,
+        args: &[Expr],
+        explicit: &[Type],
+    ) -> Result<String, String> {
         // `2 ** 0.5`：乘方只要有一边是浮点数就按浮点算，与 Python 相同。
         let float_power = name == "std/core:pow"
             && args
@@ -7305,14 +7565,18 @@ impl<'a> Checker<'a> {
             args.first().and_then(|arg| self.ty(arg).ok())
         };
         let name = overload(name, first);
-        self.generic_instance(name, args)
-            .unwrap_or_else(|_| name.to_owned())
+        self.generic_instance_with(name, args, explicit)
     }
-    /// 泛型函数推断不出类型参数时的报错。
+    /// 泛型函数推断不出或显式类型实参有误时的报错。
     fn generic_error(&self, name: &str, args: &[Expr]) -> Option<String> {
-        self.generic_instance(name, args).err()
+        self.generic_instance_with(name, args, &[]).err()
     }
-    fn generic_instance(&self, name: &str, args: &[Expr]) -> Result<String, String> {
+    fn generic_instance_with(
+        &self,
+        name: &str,
+        args: &[Expr],
+        explicit: &[Type],
+    ) -> Result<String, String> {
         let actuals: Vec<Option<Type>> = args.iter().map(|arg| self.value_type(arg).ok()).collect();
         // 没写参数类型的匿名函数：参数类型由其他实参推断出的类型参数决定，返回类型由函数体决定。
         let late = |index: usize, params: Vec<Type>| {
@@ -7325,17 +7589,33 @@ impl<'a> Checker<'a> {
                 .ok()?;
             Some(Type::FuncRef(id))
         };
-        instance_with(self.functions, name, &actuals, &late)
+        instance_explicit(self.functions, name, &actuals, &late, explicit)
     }
     /// 调用的目标函数与实参：普通调用原样返回；结构体的方法改写成 `Owner.m(接收者, ...)`。
     /// 列表、字典的方法与不是调用的表达式返回 None。
     fn call_target(&self, expr: &Expr) -> Result<Option<(String, Vec<Expr>)>, String> {
+        let (explicit, inner) = match expr {
+            Expr::WithTypes(types, inner) => (types.as_slice(), inner.as_ref()),
+            other => (&[][..], other),
+        };
         // `text.parse_i64()?`、`data.decode()?`：字符串与 bytes 上的方法就是标准库函数。
-        if let Ok(Some(Expr::Call(name, args))) = self.string_call(expr) {
+        if let Ok(Some(Expr::Call(name, args))) = self.string_call(inner) {
+            if !explicit.is_empty() {
+                let method = match inner {
+                    Expr::Method(_, m, _)
+                    | Expr::ElementMethod(_, _, _, m, _)
+                    | Expr::Chain(_, m, _) => m.as_str(),
+                    _ => name.as_str(),
+                };
+                return Err(format!("{method} does not take type arguments"));
+            }
             return Ok(Some((self.callee(&name, &args), args)));
         }
-        let (receiver, ty, method, args) = match expr {
-            Expr::Call(name, args) => return Ok(Some((self.callee(name, args), args.clone()))),
+        let (receiver, ty, method, args) = match inner {
+            Expr::Call(name, args) => {
+                let resolved = self.resolve_callee(name, args, explicit)?;
+                return Ok(Some((resolved, args.clone())));
+            }
             Expr::Method(path, method, args) => {
                 let ty = self.place(path)?.1;
                 (Receiver::Path(path, ty), ty, method, args)
@@ -7364,8 +7644,11 @@ impl<'a> Checker<'a> {
             }
         }
         let Some((name, callee)) =
-            record_method_with(self.structs, self.functions, ty, method, &actuals)?
+            record_method_explicit(self.structs, self.functions, ty, method, &actuals, explicit)?
         else {
+            if !explicit.is_empty() {
+                return Err(format!("{method} does not take type arguments"));
+            }
             return Ok(None);
         };
         if !callee.public && name.split(':').next() != Some(self.module) {
@@ -7379,8 +7662,15 @@ impl<'a> Checker<'a> {
     }
     /// 结构体方法调用（不是列表、字典的方法）。
     fn record_call(&self, expr: &Expr) -> bool {
+        let inner = match expr {
+            Expr::WithTypes(_, inner) => inner.as_ref(),
+            other => other,
+        };
+        if self.field_call(inner).is_some() {
+            return false;
+        }
         matches!(
-            expr,
+            inner,
             Expr::Method(..) | Expr::ElementMethod(..) | Expr::Chain(..)
         ) && !matches!(self.call_target(expr), Ok(None))
     }
@@ -8040,6 +8330,24 @@ impl<'a> Checker<'a> {
                 .get(&self.callee(name, args))
                 .map(|f| f.result)
                 .ok_or_else(|| format!("unknown function {name}")),
+            Expr::WithTypes(types, inner) => match inner.as_ref() {
+                Expr::Call(name, _) if name == COPY => {
+                    Err("copy does not take type arguments".into())
+                }
+                Expr::Call(name, args) => {
+                    let resolved = self.resolve_callee(name, args, types)?;
+                    self.functions
+                        .get(&resolved)
+                        .map(|f| f.result)
+                        .ok_or_else(|| format!("unknown function {name}"))
+                }
+                Expr::Method(_, method, _)
+                | Expr::ElementMethod(_, _, _, method, _)
+                | Expr::Chain(_, method, _) => Err(format!("{method} does not take type arguments")),
+                Expr::Apply(path, _) => Err(format!("{path} does not take type arguments")),
+                Expr::Invoke(..) => Err("this function value does not take type arguments".into()),
+                _ => self.ty(inner),
+            },
             // `?` 的值就是被调函数的成功值。
             Expr::Try(inner) => self.ty(inner),
             // `catch` 的成功路径同样拿到被调函数的成功值。
@@ -8900,7 +9208,7 @@ impl<'a> Checker<'a> {
                 Ok(())
             }
             // 调用结果（临时结构体）借给 `&T` 参数：只活到语句结束，比如 `make().norm()`。
-            Expr::Call(_, _) | Expr::Try(_) | Expr::Chain(_, _, _)
+            Expr::Call(_, _) | Expr::Try(_) | Expr::Chain(_, _, _) | Expr::WithTypes(_, _)
                 if matches!(expected, Type::RecordRef(_, _)) =>
             {
                 let owned = expected.borrowable().expect("reference").0;
@@ -9060,6 +9368,34 @@ impl<'a> Checker<'a> {
                 }
                 self.call(name, &callee, args, expected, loans)
             }
+            Expr::WithTypes(types, inner) => match inner.as_ref() {
+                Expr::Call(name, _) if name == COPY => {
+                    Err("copy does not take type arguments".into())
+                }
+                Expr::Call(name, args) => {
+                    let resolved = self.resolve_callee(name, args, types)?;
+                    let callee = self
+                        .functions
+                        .get(&resolved)
+                        .ok_or_else(|| format!("unknown function {resolved}"))?
+                        .clone();
+                    if callee.error.is_some() {
+                        return Err(format!(
+                            "fallible call {} must be handled with ?",
+                            called(&resolved)
+                        ));
+                    }
+                    self.call(&resolved, &callee, args, expected, loans)
+                }
+                Expr::Method(_, method, _)
+                | Expr::ElementMethod(_, _, _, method, _)
+                | Expr::Chain(_, method, _) => {
+                    Err(format!("{method} does not take type arguments"))
+                }
+                Expr::Apply(path, _) => Err(format!("{path} does not take type arguments")),
+                Expr::Invoke(..) => Err("this function value does not take type arguments".into()),
+                _ => self.expr(inner, expected, loans),
+            },
             Expr::Try(inner) => {
                 if let Some((label, error, _)) = self.value_call(inner, expected, loans)? {
                     if Some(error) != self.error {
@@ -9875,6 +10211,7 @@ impl<'a> Checker<'a> {
                             | Expr::Chain(_, _, _)
                             | Expr::Apply(_, _)
                             | Expr::Invoke(_, _)
+                            | Expr::WithTypes(_, _)
                     ) {
                         self.ty(expr)?
                     } else {

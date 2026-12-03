@@ -304,6 +304,7 @@ impl Analysis {
                 }
                 Interval::TOP
             }
+            Expr::WithTypes(_, inner) => self.expr(inner, env, collect),
             Expr::Variable(name) => env.get(name).map_or(Interval::TOP, |f| f.value),
             Expr::Unary('-', inner) => {
                 let range = self.expr(inner, env, collect);

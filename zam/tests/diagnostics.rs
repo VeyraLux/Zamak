@@ -777,3 +777,23 @@ fn python_habits_get_the_zamak_spelling() {
     }
     let _ = fs::remove_file(path);
 }
+
+#[test]
+fn explicit_type_arg_error_is_translated_to_chinese() {
+    let path = std::env::temp_dir().join(format!("zam-tyargs-zh-{}.zm", std::process::id()));
+    fs::write(
+        &path,
+        "fn foo(x: i64) -> i64: x\nfn main():\n    println(foo[i64](1))\n",
+    )
+    .unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_zam"))
+        .arg("check")
+        .arg(&path)
+        .env("ZAMAK_LANG", "zh")
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success());
+    assert!(stderr.contains("不接受类型实参"), "{stderr}");
+    let _ = fs::remove_file(path);
+}

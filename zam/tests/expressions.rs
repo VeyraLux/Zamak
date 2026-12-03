@@ -960,3 +960,107 @@ fn option_convenience_methods_handle_scalars_owned_and_none() {
         assert!(!out.status.success(), "accepted {bad}");
     }
 }
+
+#[test]
+fn explicit_type_arguments_at_call_sites() {
+    let case = Case::new("expressions", "explicit-type-args");
+    let source = r#"
+const IDX = 1
+
+struct Box[T]:
+    value: T
+
+    pub fn map[U](&self, f: fn(T) -> U) -> Box[U]:
+        Box(value: f(copy(&self.value)))
+
+struct Pair[A, B]:
+    first: A
+    second: B
+
+interface Named:
+    fn label(&self) -> string
+
+struct Tag:
+    text: string
+
+    fn label(&self) -> string:
+        copy(&self.text)
+
+fn make_box[T](v: T) -> Box[T]:
+    Box(value: v)
+
+fn make_pair[A, B](a: A, b: B) -> Pair[A, B]:
+    Pair(first: a, second: b)
+
+fn identity[T](v: T) -> T:
+    v
+
+fn render_named[T: Named](item: &T) -> string:
+    item.label()
+
+fn wrap_map[T, U](b: &Box[T], f: fn(T) -> U) -> U:
+    b.map[U](f).value
+
+fn inc(n: i64) -> i64: n + 1
+fn dbl(n: i64) -> i64: n * 2
+
+fn main():
+    let b = make_box[i64](10)
+    let mapped = b.map[string](fn(n: i64) -> string: f"v={n}")
+    println(mapped.value)
+
+    let chained = make_box[i64](21).map[string](fn(n: i64) -> string: f"c={n}")
+    println(chained.value)
+
+    let boxes: [Box[i64]] = [make_box[i64](5)]
+    println(boxes[0].map[string](fn(n: i64) -> string: f"e={n}").value)
+
+    let p = make_pair[i64, string](7, "seven")
+    println(f"{p.first}:{p.second}")
+    println(identity[string]("ok"))
+    println(render_named[Tag](&Tag(text: "tagged")))
+    println(wrap_map[i64, string](&b, fn(n: i64) -> string: f"w={n}"))
+
+    let handlers: [fn(i64) -> i64] = [inc, dbl]
+    println(handlers[0](5))
+    println(handlers[IDX](5))
+    let idx = 1
+    println(handlers[idx](6))
+    let cmds: {string: fn(i64) -> i64} = {"inc": inc, "dbl": dbl}
+    println(cmds["dbl"](8))
+"#;
+    let output = case.run(source);
+    assert_eq!(
+        stdout(&output),
+        "v=10\nc=21\ne=5\n7:seven\nok\ntagged\nw=10\n6\n10\n12\n16\n"
+    );
+
+    // 非泛型函数、类型参数个数不对、显式与实参/期望类型冲突都要报错。
+    for (bad, needle) in [
+        (
+            "fn foo(x: i64) -> i64: x\nfn main():\n    println(foo[i64](1))\n",
+            "does not take type arguments",
+        ),
+        (
+            "fn pair_it[A, B](a: A, b: B) -> i64: 1\nfn main():\n    println(pair_it[i64](1, \"a\"))\n",
+            "type argument count mismatch",
+        ),
+        (
+            "fn id[T](x: T) -> T: x\nfn main():\n    println(id[string](42))\n",
+            "type mismatch",
+        ),
+        (
+            "struct B[T]:\n    v: T\nfn mk[T](v: T) -> B[T]:\n    B(v: v)\nfn main():\n    let x: B[string] = mk[i64](1)\n    println(x.v)\n",
+            "type mismatch",
+        ),
+        (
+            "fn main():\n    let xs: [i64] = [1, 2]\n    println(xs.len[i64]())\n",
+            "does not take type arguments",
+        ),
+    ] {
+        let out = case.run(bad);
+        assert!(!out.status.success(), "accepted {bad}");
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert!(err.contains(needle), "expected {needle} in {err}");
+    }
+}

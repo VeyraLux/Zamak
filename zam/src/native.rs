@@ -1,11 +1,11 @@
 use crate::compiler::{
     auto_borrow, bitwise, block_roots, borrow_of, bytes_method, captured_view, char_at, compound,
     constructed, copied, each_bindings, elem_from, field_function, field_path, func_error,
-    func_sig, func_type, func_type_full, generic_value, instance_of, instance_with, is_bytes,
+    func_sig, func_type, func_type_full, generic_value, instance_explicit, instance_of, is_bytes,
     is_string, lambda_body, lambda_prints, linked_tuple, loop_list, membership, method_args,
-    method_signature, nest, nested, numeric, overload, promote, record_id, record_method_with,
-    record_order, sort_by_type, string_method, terminates, tuple_fields, Block, Elem, Expr,
-    Instruction, Module, Pattern, Receiver, Type, COPY, SET,
+    method_signature, nest, nested, numeric, overload, promote, record_id, record_method_explicit,
+    record_method_with, record_order, sort_by_type, string_method, terminates, tuple_fields, Block,
+    Elem, Expr, Instruction, Module, Pattern, Receiver, Type, COPY, SET,
 };
 use crate::project::Result;
 use std::collections::BTreeMap;
@@ -6235,6 +6235,12 @@ impl<'a> Generator<'a> {
             }
             Expr::Call(name, args) if name == COPY => self.value_type(&args[0]),
             Expr::Call(name, args) => self.module.functions[&self.callee(name, args)].result,
+            Expr::WithTypes(types, inner) => match inner.as_ref() {
+                Expr::Call(name, args) => {
+                    self.module.functions[&self.callee_with(name, args, types)].result
+                }
+                other => self.ty(other),
+            },
             Expr::Try(inner) => self.ty(inner),
             Expr::Catch(inner, _, _) => self.ty(inner),
             Expr::Unary('!', _) => Type::Bool,
@@ -7141,6 +7147,19 @@ impl<'a> Generator<'a> {
                 let call = self.raw_call(name, args, symbol.as_deref());
                 self.call_value(&call, result)
             }
+            Expr::WithTypes(types, inner) => match inner.as_ref() {
+                Expr::Call(name, args) => {
+                    let resolved = &self.callee_with(name, args, types);
+                    let result = self.module.functions[resolved].result;
+                    let symbol = self
+                        .call_targets
+                        .get(&(inner.as_ref() as *const Expr as usize))
+                        .cloned();
+                    let call = self.raw_call(resolved, args, symbol.as_deref());
+                    self.call_value(&call, result)
+                }
+                other => self.expr(other),
+            },
             Expr::Try(inner) => {
                 let (call, result, error) = match self.value_call(inner) {
                     Some((call, result, error)) => (call, result, Some(error)),
@@ -7480,8 +7499,11 @@ impl<'a> Generator<'a> {
         }
     }
     /// 被调函数的实际名字：`abs`/`min`/`max` 按第一个参数的类型选版本。
-    /// 被调函数的实际名字：`abs`/`min`/`max` 按第一个参数的类型选版本，泛型函数按实参类型选副本。
+    /// 被调函数的实际名字：`abs`/`min`/`max` 按第一个参数的类型选版本，泛型函数按实参类型与显式类型实参选副本。
     fn callee(&self, name: &str, args: &[Expr]) -> String {
+        self.callee_with(name, args, &[])
+    }
+    fn callee_with(&self, name: &str, args: &[Expr], explicit: &[Type]) -> String {
         // `Maybe.Nothing` 这类实参自己推断不出类型，和检查器一样不参与推断。
         let known = |arg: &&Expr| {
             !matches!(arg, Expr::Record(..) | Expr::Variant(..)) || self.constructed(arg).is_some()
@@ -7511,15 +7533,22 @@ impl<'a> Generator<'a> {
             self.lambda_type(params, *result, body, Some(known))
                 .map(Type::FuncRef)
         };
-        instance_with(&self.module.functions, name, &actuals, &late).expect("checked generic call")
+        instance_explicit(&self.module.functions, name, &actuals, &late, explicit)
+            .expect("checked generic call")
     }
     /// 调用的目标函数与实参：普通调用原样返回，结构体的方法改写成 `Owner.m(接收者, ...)`。
     fn call_target(&self, expr: &Expr) -> Option<(String, Vec<Expr>)> {
-        if let Some(Expr::Call(name, args)) = self.string_call(expr) {
+        let (explicit, inner) = match expr {
+            Expr::WithTypes(types, inner) => (types.as_slice(), inner.as_ref()),
+            other => (&[][..], other),
+        };
+        if let Some(Expr::Call(name, args)) = self.string_call(inner) {
             return Some((self.callee(&name, &args), args));
         }
-        let (receiver, ty, method, args) = match expr {
-            Expr::Call(name, args) => return Some((self.callee(name, args), args.clone())),
+        let (receiver, ty, method, args) = match inner {
+            Expr::Call(name, args) => {
+                return Some((self.callee_with(name, args, explicit), args.clone()))
+            }
             Expr::Method(path, method, args) => {
                 let ty = self.place_ty(path);
                 (Receiver::Path(path, ty), ty, method, args)
@@ -7575,12 +7604,13 @@ impl<'a> Generator<'a> {
             } else {
                 Vec::new()
             };
-            record_method_with(
+            record_method_explicit(
                 &self.module.structs,
                 &self.module.functions,
                 ty,
                 method,
                 &actuals,
+                explicit,
             )
             .ok()??
         };
@@ -7649,8 +7679,15 @@ impl<'a> Generator<'a> {
         )
     }
     fn record_call(&self, expr: &Expr) -> bool {
+        let inner = match expr {
+            Expr::WithTypes(_, inner) => inner.as_ref(),
+            other => other,
+        };
+        if self.field_call(inner).is_some() {
+            return false;
+        }
         matches!(
-            expr,
+            inner,
             Expr::Method(..) | Expr::ElementMethod(..) | Expr::Chain(..)
         ) && self.call_target(expr).is_some()
     }
@@ -8336,6 +8373,7 @@ fn visit_exprs<'a>(body: &'a Block, visit: &mut impl FnMut(&'a Expr)) {
                     expr(arg, visit);
                 }
             }
+            Expr::WithTypes(_, inner) => expr(inner, visit),
             Expr::Call(_, args)
             | Expr::Method(_, _, args)
             | Expr::Variant(_, _, args)

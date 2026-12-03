@@ -519,6 +519,7 @@ static TABLE: &[(&str, &str)] = &[
     ("argument count mismatch for copy: copy takes one borrowed value, such as copy(&x)", "copy 的参数个数不对：copy 只接受一个借用，例如 copy(&x)"),
     ("argument count mismatch: the function takes % parameter(s), but this fn has %", "参数个数不对：函数类型有 {0} 个参数，这个 fn 有 {1} 个"),
     ("type argument count mismatch for %: it takes %", "{0} 的类型实参个数不对：它需要 {1} 个"),
+    ("% does not take type arguments", "{0} 不接受类型实参"),
     ("% takes % type argument(s)", "{0} 需要 {1} 个类型实参"),
     ("write it as %[%]", "写成 {0}[{1}]"),
     ("% is not generic", "{0} 不是泛型"),

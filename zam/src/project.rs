@@ -12,7 +12,7 @@ use std::time::Instant;
 
 pub type Result<T> = std::result::Result<T, String>;
 static TEMP_ID: AtomicU64 = AtomicU64::new(0);
-const VERSION: &str = concat!("zam-", env!("CARGO_PKG_VERSION"), "-native-c-77");
+const VERSION: &str = concat!("zam-", env!("CARGO_PKG_VERSION"), "-native-c-78");
 
 pub fn hash(parts: &[&[u8]]) -> String {
     let mut digest = Sha256::new();
@@ -1566,6 +1566,34 @@ impl Project {
                     self.resolve_expr(module, locals, arg)?;
                 }
             }
+            Expr::WithTypes(types, inner) => {
+                if let [compiler::Type::Record(id)] = types.as_slice() {
+                    if let Some(raw) = self.modules[module].module.type_names.get(id).cloned() {
+                        if !raw.starts_with("$param:") {
+                            let mut probe = compiler::Type::Record(*id);
+                            if self.resolve_type(module, &mut probe).is_err() {
+                                let target = match raw.split_once('.') {
+                                    Some((root, field)) => Expr::Field(root.into(), field.into()),
+                                    None => Expr::Variable(raw),
+                                };
+                                if let Some(index) = self.constant_use(module, locals, &target)? {
+                                    if let Expr::Call(name, args) = inner.as_mut() {
+                                        *expr = Expr::Invoke(
+                                            Box::new(Expr::Index(name.clone(), Box::new(index))),
+                                            std::mem::take(args),
+                                        );
+                                        return self.resolve_expr(module, locals, expr);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                for ty in types {
+                    self.resolve_type(module, ty)?;
+                }
+                self.resolve_expr(module, locals, inner)?;
+            }
             Expr::Record(name, fields) => {
                 let (target, short) = if let Some((alias, short)) = name.split_once('.') {
                     let imports: Vec<_> = self.modules[module]
@@ -2555,6 +2583,7 @@ fn declared(body: &Block, names: &mut BTreeSet<String>) {
                 expr(callee, names);
                 values.iter().for_each(|value| expr(value, names));
             }
+            Expr::WithTypes(_, inner) => expr(inner, names),
             Expr::Catch(inner, binding, block) => {
                 names.insert(binding.clone());
                 declared(block, names);

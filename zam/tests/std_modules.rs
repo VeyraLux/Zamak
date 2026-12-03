@@ -431,3 +431,49 @@ fn json_converts_structs_lists_maps_options_and_enums() {
     let output = case.run("use std/json\n\nstruct S:\n    f: fn(i64) -> i64\n\nfn twice(n: i64) -> i64: n * 2\n\nfn main():\n    println(json.encode(S(f: twice)))\n");
     assert!(stderr(&output).contains("cannot be converted to or from JSON"));
 }
+
+#[test]
+fn explicit_type_args_work_with_json_sqlite_and_cli() {
+    let case = Case::new("std", "explicit-type-args");
+    let source = r#"
+use std/cli
+use std/json
+use std/sqlite
+
+struct User:
+    name: string
+    age: i64
+
+struct Row:
+    id: i64
+    title: string
+
+struct Opts:
+    port: i64
+    verbose: bool
+
+fn parse_it[T](text: &string) -> T!string:
+    json.decode[T](text)?
+
+fn main() -> !string:
+    let u = json.decode[User](r"""{"name": "ada", "age": 30}""")?
+    let u2 = parse_it[User](r"""{"name": "lin", "age": 28}""")?
+    println(f"{u.name}:{u.age} {u2.name}:{u2.age}")
+
+    let db = sqlite.connect(":memory:")?
+    db.execute_script("CREATE TABLE items (id INTEGER, title TEXT); INSERT INTO items VALUES (1, 'first');")?
+    let rows = db.query[Row]("SELECT id, title FROM items", [])?
+    println(f"{rows.len()} {rows[0].id}:{rows[0].title}")
+
+    let argv = ["--port", "8080", "--verbose"]
+    let opts = cli.parse[Opts](&argv)?
+    println(f"{opts.port} {opts.verbose}")
+"#;
+    let output = case.run(source);
+    assert_eq!(
+        stdout(&output),
+        "ada:30 lin:28\n1 1:first\n8080 true\n",
+        "{}",
+        stderr(&output)
+    );
+}
