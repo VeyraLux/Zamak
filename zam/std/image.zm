@@ -1,0 +1,1371 @@
+# 图像读写与像素操作：纯 Zamak 实现 PNG 与基线 JPEG 编解码，不依赖外部 C 图像库。
+# 像素按行优先存成 RGBA（每像素 4 字节：红、绿、蓝、不透明度）：
+#
+#     let img = image.load("photo.png")?
+#     let thumb = img.resize(128, 128)?
+#     thumb.save("thumb.jpg", quality=85)?
+use std/fs
+use std/math
+use std/string
+use std/zlib
+
+pub struct Image:
+    width: i64
+    height: i64
+    pixels: bytes
+
+    # 读取 (x, y) 处的 RGBA 像素。坐标越界时失败。
+    pub fn get_pixel(&self, x: i64, y: i64) -> (i64, i64, i64, i64)!string:
+        if x < 0 or x >= self.width or y < 0 or y >= self.height:
+            fail f"pixel coordinate ({x}, {y}) out of bounds for {self.width}x{self.height} image"
+
+        let off = (y * self.width + x) * 4
+        (self.pixels[off], self.pixels[off + 1], self.pixels[off + 2], self.pixels[off + 3])
+
+    # 设置 (x, y) 处的 RGBA 像素；a 默认 255。坐标或通道值越界时失败。
+    pub fn set_pixel(&mut self, x: i64, y: i64, r: i64, g: i64, b: i64, a: i64 = 255) -> !string:
+        if x < 0 or x >= self.width or y < 0 or y >= self.height:
+            fail f"pixel coordinate ({x}, {y}) out of bounds for {self.width}x{self.height} image"
+
+        check_rgba(r, g, b, a)?
+        let off = (y * self.width + x) * 4
+        self.pixels[off] = r
+        self.pixels[off + 1] = g
+        self.pixels[off + 2] = b
+        self.pixels[off + 3] = a
+
+    # 用固定颜色填充整张图片。
+    pub fn fill(&mut self, r: i64, g: i64, b: i64, a: i64 = 255) -> !string:
+        check_rgba(r, g, b, a)?
+        let total = self.width * self.height
+        let mut off = 0
+
+        for _ in range(total):
+            self.pixels[off] = r
+            self.pixels[off + 1] = g
+            self.pixels[off + 2] = b
+            self.pixels[off + 3] = a
+            off += 4
+
+    # 裁剪从 (x, y) 开始、宽 width 高 height 的子矩形。
+    pub fn crop(&self, x: i64, y: i64, width: i64, height: i64) -> Image!string:
+        if width <= 0 or height <= 0:
+            fail f"invalid crop size {width}x{height}"
+
+        if x < 0 or y < 0 or x + width > self.width or y + height > self.height:
+            fail f"crop region ({x}, {y}, {width}, {height}) exceeds {self.width}x{self.height} image"
+
+        let mut out: bytes = []
+
+        for row in range(height):
+            let start = ((y + row) * self.width + x) * 4
+            out.extend(self.pixels[start:start + width * 4])
+
+        Image(width: width, height: height, pixels: out)
+
+    # 双线性插值缩放到指定宽高。
+    pub fn resize(&self, width: i64, height: i64) -> Image!string:
+        if width <= 0 or height <= 0:
+            fail f"invalid resize size {width}x{height}"
+
+        let sw = self.width
+        let sh = self.height
+        let mut out: bytes = []
+
+        for dy in range(height):
+            let sy = if height == 1: 0.0 else: f64(dy) * f64(sh - 1) / f64(height - 1)
+            let y0 = i64(math.floor(sy))
+            let y1 = if y0 + 1 < sh: y0 + 1 else: y0
+            let fy = sy - f64(y0)
+            let wy0 = 1.0 - fy
+
+            for dx in range(width):
+                let sx = if width == 1: 0.0 else: f64(dx) * f64(sw - 1) / f64(width - 1)
+                let x0 = i64(math.floor(sx))
+                let x1 = if x0 + 1 < sw: x0 + 1 else: x0
+                let fx = sx - f64(x0)
+                let wx0 = 1.0 - fx
+                let o00 = (y0 * sw + x0) * 4
+                let o10 = (y0 * sw + x1) * 4
+                let o01 = (y1 * sw + x0) * 4
+                let o11 = (y1 * sw + x1) * 4
+
+                for c in range(4):
+                    let v00 = f64(self.pixels[o00 + c])
+                    let v10 = f64(self.pixels[o10 + c])
+                    let v01 = f64(self.pixels[o01 + c])
+                    let v11 = f64(self.pixels[o11 + c])
+                    let top = v00 * wx0 + v10 * fx
+                    let bot = v01 * wx0 + v11 * fx
+                    let val = i64(math.round(top * wy0 + bot * fy))
+                    out.push(clamp_byte(val))
+
+        Image(width: width, height: height, pixels: out)
+
+    # 水平翻转。
+    pub fn flip_horizontal(&self) -> Image:
+        let w = self.width
+        let h = self.height
+        let mut out: bytes = []
+
+        for y in range(h):
+            let row = y * w * 4
+            let mut x = w - 1
+
+            while x >= 0:
+                let off = row + x * 4
+                out.push(self.pixels[off])
+                out.push(self.pixels[off + 1])
+                out.push(self.pixels[off + 2])
+                out.push(self.pixels[off + 3])
+                x -= 1
+
+        Image(width: w, height: h, pixels: out)
+
+    # 垂直翻转。
+    pub fn flip_vertical(&self) -> Image:
+        let w = self.width
+        let h = self.height
+        let stride = w * 4
+        let mut out: bytes = []
+        let mut y = h - 1
+
+        while y >= 0:
+            let start = y * stride
+            out.extend(self.pixels[start:start + stride])
+            y -= 1
+
+        Image(width: w, height: h, pixels: out)
+
+    # 按文件扩展名（.png、.jpg、.jpeg）保存图片；JPEG 默认质量 85（1..100）。
+    pub fn save(&self, path: &string, quality: i64 = 85) -> !string:
+        write_image_file(self, path, quality)?
+
+# 创建宽 width 高 height 的纯色图片（默认不透明黑色）。
+pub fn new(width: i64, height: i64, r: i64 = 0, g: i64 = 0, b: i64 = 0, a: i64 = 255) -> Image!string:
+    if width <= 0 or height <= 0:
+        fail f"invalid image dimensions {width}x{height}"
+
+    check_rgba(r, g, b, a)?
+    let mut pixels: bytes = []
+    let total = width * height
+
+    for _ in range(total):
+        pixels.push(r)
+        pixels.push(g)
+        pixels.push(b)
+        pixels.push(a)
+
+    Image(width: width, height: height, pixels: pixels)
+
+# 用已有的 RGBA8 字节数组包装成 Image，检查长度等于 width * height * 4。
+pub fn from_rgba(width: i64, height: i64, pixels: bytes) -> Image!string:
+    if width <= 0 or height <= 0:
+        fail f"invalid image dimensions {width}x{height}"
+
+    let want = width * height * 4
+
+    if len(pixels) != want:
+        fail f"RGBA pixel buffer length {len(pixels)} does not match {width}x{height}x4 ({want})"
+
+    Image(width: width, height: height, pixels: pixels)
+
+# 自动识别 PNG 或 JPEG 字节并解码。
+pub fn decode(data: &bytes) -> Image!string:
+    if len(data) >= 8 and data[0] == 137 and data[1] == 80 and data[2] == 78 and data[3] == 71 and data[4] == 13 and data[5] == 10 and data[6] == 26 and data[7] == 10:
+        return decode_png(data)?
+
+    if len(data) >= 2 and data[0] == 0xff and data[1] == 0xd8:
+        return decode_jpeg(data)?
+
+    fail "unsupported image format: expected PNG or JPEG"
+
+# 从文件读取并自动按内容识别解码。
+pub fn load(path: &string) -> Image!string:
+    let raw = fs.read_bytes(path)?
+    decode(&raw)?
+
+# 保存图片到文件，按扩展名（.png / .jpg / .jpeg）编码。
+pub fn save(img: &Image, path: &string, quality: i64 = 85) -> !string:
+    write_image_file(img, path, quality)?
+
+fn write_image_file(img: &Image, path: &string, quality: i64) -> !string:
+    let lower = path.lower()
+    let mut encoded: bytes = []
+
+    if lower.ends_with(".png"):
+        encoded = encode_png(img)?
+    elif lower.ends_with(".jpg") or lower.ends_with(".jpeg"):
+        encoded = encode_jpeg(img, quality=quality)?
+    else:
+        fail f"unsupported image extension for {path}: expected .png, .jpg or .jpeg"
+
+    fs.write_bytes(path, encoded)?
+
+fn check_rgba(r: i64, g: i64, b: i64, a: i64) -> !string:
+    if r < 0 or r > 255 or g < 0 or g > 255 or b < 0 or b > 255 or a < 0 or a > 255:
+        fail "RGBA channel values must be in range 0..255"
+
+fn clamp_byte(v: i64) -> i64:
+    if v < 0: 0 elif v > 255: 255 else: v
+
+fn read_u16_be(data: &bytes, at: i64) -> i64:
+    (data[at] << 8) | data[at + 1]
+
+fn read_u32_be(data: &bytes, at: i64) -> i64:
+    (data[at] << 24) | (data[at + 1] << 16) | (data[at + 2] << 8) | data[at + 3]
+
+fn push_u16_be(out: &mut bytes, v: i64):
+    out.push((v >> 8) & 0xff)
+    out.push(v & 0xff)
+
+fn push_u32_be(out: &mut bytes, v: i64):
+    out.push((v >> 24) & 0xff)
+    out.push((v >> 16) & 0xff)
+    out.push((v >> 8) & 0xff)
+    out.push(v & 0xff)
+
+# ---- PNG 解码与编码 ----
+
+fn paeth(a: i64, b: i64, c: i64) -> i64:
+    let p = a + b - c
+    let pa = abs(p - a)
+    let pb = abs(p - b)
+    let pc = abs(p - c)
+
+    if pa <= pb and pa <= pc: a elif pb <= pc: b else: c
+
+fn unfilter_scanlines(raw: &bytes, offset: i64, width: i64, height: i64, bpp: i64, row_bytes: i64) -> (bytes, i64)!string:
+    let mut out: bytes = []
+    let needed = height * (1 + row_bytes)
+
+    if offset + needed > len(raw):
+        fail "truncated PNG image scanline data"
+
+    let mut pos = offset
+
+    for y in range(height):
+        let ftype = raw[pos]
+        pos += 1
+        let row_start = y * row_bytes
+        let prev_start = (y - 1) * row_bytes
+
+        if ftype == 0:
+            for i in range(row_bytes):
+                out.push(raw[pos + i])
+        elif ftype == 1:
+            for i in range(row_bytes):
+                let a = if i >= bpp: out[row_start + i - bpp] else: 0
+                out.push((raw[pos + i] + a) & 0xff)
+        elif ftype == 2:
+            for i in range(row_bytes):
+                let b = if y > 0: out[prev_start + i] else: 0
+                out.push((raw[pos + i] + b) & 0xff)
+        elif ftype == 3:
+            for i in range(row_bytes):
+                let a = if i >= bpp: out[row_start + i - bpp] else: 0
+                let b = if y > 0: out[prev_start + i] else: 0
+                out.push((raw[pos + i] + ((a + b) >> 1)) & 0xff)
+        elif ftype == 4:
+            for i in range(row_bytes):
+                let a = if i >= bpp: out[row_start + i - bpp] else: 0
+                let b = if y > 0: out[prev_start + i] else: 0
+                let c = if y > 0 and i >= bpp: out[prev_start + i - bpp] else: 0
+                out.push((raw[pos + i] + paeth(a, b, c)) & 0xff)
+        else:
+            fail f"unsupported PNG filter type {ftype}"
+
+        pos += row_bytes
+
+    (out, pos)
+
+fn sample_scale(val: i64, bit_depth: i64) -> i64:
+    if bit_depth == 8:
+        val
+    elif bit_depth == 1:
+        if val == 0: 0 else: 255
+    elif bit_depth == 2:
+        val * 85
+    elif bit_depth == 4:
+        val * 17
+    else:
+        val
+
+fn read_sample(rows: &bytes, row_start: i64, x: i64, chan: i64, channels: i64, bit_depth: i64) -> i64:
+    let idx = x * channels + chan
+
+    if bit_depth == 8:
+        return rows[row_start + idx]
+
+    if bit_depth == 16:
+        # 大端 16-bit 采样，取高 8 位。
+        return rows[row_start + idx * 2]
+
+    let per_byte = 8 // bit_depth
+    let b = rows[row_start + idx // per_byte]
+    let shift = (per_byte - 1 - (idx % per_byte)) * bit_depth
+    let mask = (1 << bit_depth) - 1
+    (b >> shift) & mask
+
+fn write_pass_pixels(rows: &bytes, pw: i64, ph: i64, row_bytes: i64, channels: i64, color_type: i64, bit_depth: i64, plte: &bytes, trns: &bytes, has_trns: bool, tr_g: i64, tr_r: i64, tr_b: i64, x0: i64, y0: i64, x_step: i64, y_step: i64, full_w: i64, rgba: &mut bytes) -> !string:
+    let tr_cmp_g = if bit_depth == 16: tr_g >> 8 else: tr_g
+    let tr_cmp_r = if bit_depth == 16: tr_r >> 8 else: tr_r
+    let tr_cmp_b = if bit_depth == 16: tr_b >> 8 else: tr_b
+    let mut pr = 0
+
+    for y in range(ph):
+        let row_start = y * row_bytes
+        let dst_y = y0 + y * y_step
+
+        for x in range(pw):
+            let dst_x = x0 + x * x_step
+            let out_off = (dst_y * full_w + dst_x) * 4
+
+            if color_type == 0:
+                let raw_v = read_sample(rows, row_start, x, 0, 1, bit_depth)
+                let v = sample_scale(raw_v, bit_depth)
+                let alpha = if has_trns and raw_v == tr_cmp_g: 0 else: 255
+                rgba[out_off] = v
+                rgba[out_off + 1] = v
+                rgba[out_off + 2] = v
+                rgba[out_off + 3] = alpha
+            elif color_type == 2:
+                let r = read_sample(rows, row_start, x, 0, 3, bit_depth)
+                let g = read_sample(rows, row_start, x, 1, 3, bit_depth)
+                let b = read_sample(rows, row_start, x, 2, 3, bit_depth)
+                let alpha = if has_trns and r == tr_cmp_r and g == tr_cmp_g and b == tr_cmp_b: 0 else: 255
+                rgba[out_off] = r
+                rgba[out_off + 1] = g
+                rgba[out_off + 2] = b
+                rgba[out_off + 3] = alpha
+            elif color_type == 3:
+                let p_idx = read_sample(rows, row_start, x, 0, 1, bit_depth)
+
+                if p_idx * 3 + 2 >= len(plte):
+                    fail "PNG palette index out of range"
+
+                let alpha = if has_trns and p_idx < len(trns): trns[p_idx] else: 255
+                rgba[out_off] = plte[p_idx * 3]
+                rgba[out_off + 1] = plte[p_idx * 3 + 1]
+                rgba[out_off + 2] = plte[p_idx * 3 + 2]
+                rgba[out_off + 3] = alpha
+            elif color_type == 4:
+                let v = read_sample(rows, row_start, x, 0, 2, bit_depth)
+                let a = read_sample(rows, row_start, x, 1, 2, bit_depth)
+                rgba[out_off] = v
+                rgba[out_off + 1] = v
+                rgba[out_off + 2] = v
+                rgba[out_off + 3] = a
+            else:
+                rgba[out_off] = read_sample(rows, row_start, x, 0, 4, bit_depth)
+                rgba[out_off + 1] = read_sample(rows, row_start, x, 1, 4, bit_depth)
+                rgba[out_off + 2] = read_sample(rows, row_start, x, 2, 4, bit_depth)
+                rgba[out_off + 3] = read_sample(rows, row_start, x, 3, 4, bit_depth)
+
+            pr += 1
+
+fn png_channels(color_type: i64, bit_depth: i64) -> i64!string:
+    if color_type == 0:
+        if bit_depth != 1 and bit_depth != 2 and bit_depth != 4 and bit_depth != 8 and bit_depth != 16:
+            fail f"invalid PNG bit depth {bit_depth} for grayscale"
+
+        return 1
+
+    if color_type == 2:
+        if bit_depth != 8 and bit_depth != 16:
+            fail f"invalid PNG bit depth {bit_depth} for RGB"
+
+        return 3
+
+    if color_type == 3:
+        if bit_depth != 1 and bit_depth != 2 and bit_depth != 4 and bit_depth != 8:
+            fail f"invalid PNG bit depth {bit_depth} for indexed palette"
+
+        return 1
+
+    if color_type == 4:
+        if bit_depth != 8 and bit_depth != 16:
+            fail f"invalid PNG bit depth {bit_depth} for grayscale+alpha"
+
+        return 2
+
+    if color_type == 6:
+        if bit_depth != 8 and bit_depth != 16:
+            fail f"invalid PNG bit depth {bit_depth} for RGBA"
+
+        return 4
+
+    fail f"unsupported PNG color type {color_type}"
+
+# 解码 PNG 图片成 RGBA8。支持灰阶、RGB、调色板、透明通道（tRNS/Alpha）、1/2/4/8/16 位深以及 Adam7 隔行。
+pub fn decode_png(data: &bytes) -> Image!string:
+    let n = len(data)
+
+    if n < 33 or data[0] != 137 or data[1] != 80 or data[2] != 78 or data[3] != 71 or data[4] != 13 or data[5] != 10 or data[6] != 26 or data[7] != 10:
+        fail "invalid PNG signature"
+
+    let mut pos = 8
+    let mut has_ihdr = false
+    let mut width = 0
+    let mut height = 0
+    let mut bit_depth = 0
+    let mut color_type = 0
+    let mut interlace = 0
+    let mut plte: bytes = []
+    let mut trns: bytes = []
+    let mut has_trns = false
+    let mut idat: bytes = []
+    let mut saw_iend = false
+
+    while pos < n:
+        if pos + 12 > n:
+            fail "truncated PNG chunk header"
+
+        let clen = read_u32_be(data, pos)
+        let ctype = data[pos + 4:pos + 8]
+        let payload_start = pos + 8
+
+        if payload_start + clen + 4 > n:
+            fail "truncated PNG chunk payload"
+
+        let want_crc = read_u32_be(data, payload_start + clen)
+
+        if zlib.crc32(data[pos + 4:payload_start + clen]) != want_crc:
+            fail "corrupt PNG chunk: CRC-32 mismatch"
+
+        let payload = data[payload_start:payload_start + clen]
+        let tag = ctype.decode() catch e: ""
+
+        if tag == "IHDR":
+            if has_ihdr or clen != 13:
+                fail "invalid PNG IHDR chunk"
+
+            width = read_u32_be(&payload, 0)
+            height = read_u32_be(&payload, 4)
+            bit_depth = payload[8]
+            color_type = payload[9]
+            let comp = payload[10]
+            let flt = payload[11]
+            interlace = payload[12]
+
+            if width <= 0 or height <= 0:
+                fail "invalid PNG image dimensions"
+
+            if comp != 0 or flt != 0 or (interlace != 0 and interlace != 1):
+                fail "unsupported PNG IHDR compression/filter/interlace mode"
+
+            has_ihdr = true
+        elif tag == "PLTE":
+            if clen == 0 or (clen % 3) != 0:
+                fail "invalid PNG PLTE chunk length"
+
+            plte = payload
+        elif tag == "tRNS":
+            trns = payload
+            has_trns = true
+        elif tag == "IDAT":
+            if not has_ihdr:
+                fail "PNG IDAT before IHDR"
+
+            idat.extend(payload)
+        elif tag == "IEND":
+            saw_iend = true
+            break
+
+        pos = payload_start + clen + 4
+
+    if not has_ihdr or not saw_iend:
+        fail "incomplete PNG stream: missing IHDR or IEND"
+
+    if color_type == 3 and len(plte) == 0:
+        fail "PNG indexed image missing PLTE chunk"
+
+    let channels = png_channels(color_type, bit_depth)?
+    let mut tr_g = -1
+    let mut tr_r = -1
+    let mut tr_b = -1
+
+    if has_trns:
+        if color_type == 0 and len(trns) >= 2:
+            tr_g = read_u16_be(&trns, 0)
+        elif color_type == 2 and len(trns) >= 6:
+            tr_r = read_u16_be(&trns, 0)
+            tr_g = read_u16_be(&trns, 2)
+            tr_b = read_u16_be(&trns, 4)
+
+    let raw = zlib.decompress(&idat)?
+    let bpp = max(1, (channels * bit_depth + 7) // 8)
+    let mut rgba: bytes = []
+
+    for _ in range(width * height * 4):
+        rgba.push(0)
+
+    if interlace == 0:
+        let row_bytes = (width * channels * bit_depth + 7) // 8
+        let (rows, _) = unfilter_scanlines(&raw, 0, width, height, bpp, row_bytes)?
+        write_pass_pixels(&rows, width, height, row_bytes, channels, color_type, bit_depth, &plte, &trns, has_trns, tr_g, tr_r, tr_b, 0, 0, 1, 1, width, &mut rgba)?
+    else:
+        let x_start = [0, 4, 0, 2, 0, 1, 0]
+        let y_start = [0, 0, 4, 0, 2, 0, 1]
+        let x_step = [8, 8, 4, 4, 2, 2, 1]
+        let y_step = [8, 8, 8, 4, 4, 2, 2]
+        let mut at = 0
+
+        for pass in range(7):
+            let xs = x_start[pass]
+            let ys = y_start[pass]
+            let xst = x_step[pass]
+            let yst = y_step[pass]
+
+            if xs >= width or ys >= height:
+                continue
+
+            let pw = (width - xs + xst - 1) // xst
+            let ph = (height - ys + yst - 1) // yst
+            let row_bytes = (pw * channels * bit_depth + 7) // 8
+            let (rows, next_at) = unfilter_scanlines(&raw, at, pw, ph, bpp, row_bytes)?
+            at = next_at
+            write_pass_pixels(&rows, pw, ph, row_bytes, channels, color_type, bit_depth, &plte, &trns, has_trns, tr_g, tr_r, tr_b, xs, ys, xst, yst, width, &mut rgba)?
+
+    Image(width: width, height: height, pixels: rgba)
+
+fn push_png_chunk(out: &mut bytes, tag: &string, payload: &bytes):
+    push_u32_be(out, len(payload))
+    let mut crc_input = tag.encode()
+    crc_input.extend(copy(payload))
+    let crc = zlib.crc32(&crc_input)
+    out.extend(crc_input)
+    push_u32_be(out, crc)
+
+fn filter_score(cand: &bytes) -> i64:
+    let mut score = 0
+
+    for b in cand:
+        let signed = if b > 127: 256 - b else: b
+        score += signed
+
+    score
+
+# 把图片编码成 RGBA8 PNG 字节串，每行自适应选择最佳滤波方式。
+pub fn encode_png(img: &Image) -> bytes!string:
+    let w = img.width
+    let h = img.height
+
+    if w <= 0 or h <= 0 or len(img.pixels) != w * h * 4:
+        fail "invalid Image dimensions or pixel buffer length"
+
+    let mut out: bytes = [137, 80, 78, 71, 13, 10, 26, 10]
+    let mut ihdr: bytes = []
+    push_u32_be(&mut ihdr, w)
+    push_u32_be(&mut ihdr, h)
+    ihdr.push(8)
+    ihdr.push(6)
+    ihdr.push(0)
+    ihdr.push(0)
+    ihdr.push(0)
+    push_png_chunk(&mut out, "IHDR", &ihdr)
+
+    let row_bytes = w * 4
+    let mut raw: bytes = []
+
+    for y in range(h):
+        let row = y * row_bytes
+        let prev = (y - 1) * row_bytes
+        let mut best_type = 0
+        let mut best_row: bytes = []
+
+        for ftype in range(5):
+            let mut cand: bytes = []
+
+            for i in range(row_bytes):
+                let cur = img.pixels[row + i]
+                let a = if i >= 4: img.pixels[row + i - 4] else: 0
+                let b = if y > 0: img.pixels[prev + i] else: 0
+                let c = if y > 0 and i >= 4: img.pixels[prev + i - 4] else: 0
+                let pred = if ftype == 0: 0 elif ftype == 1: a elif ftype == 2: b elif ftype == 3: (a + b) >> 1 else: paeth(a, b, c)
+                cand.push((cur - pred) & 0xff)
+
+            if ftype == 0 or filter_score(&cand) < filter_score(&best_row):
+                best_type = ftype
+                best_row = cand
+
+        raw.push(best_type)
+        raw.extend(best_row)
+
+    let idat = zlib.compress(&raw, 6)?
+    push_png_chunk(&mut out, "IDAT", &idat)
+    push_png_chunk(&mut out, "IEND", b"")
+    out
+
+# ---- JPEG 解码与编码（Baseline DCT SOF0）----
+
+struct JpegHuff:
+    counts: [i64]
+    syms: [i64]
+
+struct JpegReader:
+    pos: i64
+    buf: i64
+    cnt: i64
+    eoi: bool
+
+fn make_cos_table() -> [f64]:
+    let mut tab: [f64] = []
+    let c0 = 1.0 / math.sqrt(2.0)
+
+    for u in range(8):
+        let cu = if u == 0: c0 else: 1.0
+
+        for x in range(8):
+            tab.push(0.5 * cu * math.cos(f64(2 * x + 1) * f64(u) * math.pi / 16.0))
+
+    tab
+
+fn make_zigzag() -> [i64]:
+    [0, 1, 8, 16, 9, 2, 3, 10, 17, 24, 32, 25, 18, 11, 4, 5, 12, 19, 26, 33, 40, 48, 41, 34, 27, 20, 13, 6, 7, 14, 21, 28, 35, 42, 49, 56, 57, 50, 43, 36, 29, 22, 15, 23, 30, 37, 44, 51, 58, 59, 52, 45, 38, 31, 39, 46, 53, 60, 61, 54, 47, 55, 62, 63]
+
+fn jr_next_byte(data: &bytes, jr: &mut JpegReader) -> i64!string:
+    if jr.eoi:
+        fail "unexpected end of JPEG entropy data"
+
+    let n = len(data)
+
+    while jr.pos < n:
+        let b = data[jr.pos]
+        jr.pos += 1
+
+        if b != 0xff:
+            return b
+
+        while jr.pos < n and data[jr.pos] == 0xff:
+            jr.pos += 1
+
+        if jr.pos >= n:
+            fail "unexpected end of JPEG stream after 0xFF"
+
+        let marker = data[jr.pos]
+        jr.pos += 1
+
+        if marker == 0x00:
+            return 0xff
+
+        if marker == 0xd9:
+            jr.eoi = true
+            fail "unexpected JPEG EOI marker inside entropy scan"
+
+        if marker >= 0xd0 and marker <= 0xd7:
+            # 遇到意外 RST 标记（正常情况下在 MCU 边界同步清除），视作 0 填充继续。
+            continue
+
+        fail f"unexpected JPEG marker {marker} in scan"
+
+    fail "unexpected end of JPEG entropy data"
+
+fn jr_read_bits(data: &bytes, jr: &mut JpegReader, count: i64) -> i64!string:
+    if count == 0:
+        return 0
+
+    let mut out = 0
+
+    for _ in range(count):
+        if jr.cnt == 0:
+            jr.buf = jr_next_byte(data, jr)?
+            jr.cnt = 8
+
+        out = (out << 1) | ((jr.buf >> (jr.cnt - 1)) & 1)
+        jr.cnt -= 1
+
+    out
+
+fn jr_decode_huff(data: &bytes, jr: &mut JpegReader, tbl: &JpegHuff) -> i64!string:
+    if len(tbl.counts) == 0:
+        fail "missing JPEG Huffman table"
+
+    let mut code = 0
+    let mut first = 0
+    let mut idx = 0
+
+    for bits in range(1, 17):
+        if jr.cnt == 0:
+            jr.buf = jr_next_byte(data, jr)?
+            jr.cnt = 8
+
+        let bit = (jr.buf >> (jr.cnt - 1)) & 1
+        jr.cnt -= 1
+        code = (code << 1) | bit
+        let c = tbl.counts[bits]
+
+        if code - c < first:
+            return tbl.syms[idx + (code - first)]
+
+        idx += c
+        first = (first + c) << 1
+
+    fail "invalid JPEG Huffman code"
+
+fn jpeg_extend(v: i64, ssss: i64) -> i64:
+    if ssss == 0:
+        return 0
+
+    let vt = 1 << (ssss - 1)
+
+    if v < vt:
+        v + ((-1) << ssss) + 1
+    else:
+        v
+
+fn idct_8x8(block: &[i64], cos_tab: &[f64]) -> [i64]:
+    let mut tmp: [f64] = []
+
+    for y in range(8):
+        for u in range(8):
+            let mut sum = 0.0
+
+            for v in range(8):
+                sum += f64(block[v * 8 + u]) * cos_tab[v * 8 + y]
+
+            tmp.push(sum)
+
+    let mut out: [i64] = []
+
+    for y in range(8):
+        for x in range(8):
+            let mut sum = 0.0
+
+            for u in range(8):
+                sum += tmp[y * 8 + u] * cos_tab[u * 8 + x]
+
+            out.push(clamp_byte(i64(math.round(sum)) + 128))
+
+    out
+
+fn fdct_8x8(pixels: &[i64], cos_tab: &[f64]) -> [f64]:
+    let mut tmp: [f64] = []
+
+    for v in range(8):
+        for x in range(8):
+            let mut sum = 0.0
+
+            for y in range(8):
+                sum += f64(pixels[y * 8 + x] - 128) * cos_tab[v * 8 + y]
+
+            tmp.push(sum)
+
+    let mut coeff: [f64] = []
+
+    for v in range(8):
+        for u in range(8):
+            let mut sum = 0.0
+
+            for x in range(8):
+                sum += tmp[v * 8 + x] * cos_tab[u * 8 + x]
+
+            coeff.push(sum)
+
+    coeff
+
+fn empty_huff() -> JpegHuff:
+    JpegHuff(counts: [], syms: [])
+
+fn decode_jpeg_block(data: &bytes, jr: &mut JpegReader, zz: &[i64], qt: &[[i64]], qt_idx: i64, dc_tbl: &[JpegHuff], dc_idx: i64, ac_tbl: &[JpegHuff], ac_idx: i64, prev_dc: i64) -> ([i64], i64)!string:
+    let mut block: [i64] = []
+
+    for _ in range(64):
+        block.push(0)
+
+    let ssss = jr_decode_huff(data, jr, &dc_tbl[dc_idx])?
+
+    if ssss > 11:
+        fail "invalid JPEG DC category"
+
+    let diff = jpeg_extend(jr_read_bits(data, jr, ssss)?, ssss)
+    let new_dc = prev_dc + diff
+    block[zz[0]] = new_dc * qt[qt_idx][0]
+    let mut k = 1
+
+    while k < 64:
+        let rs = jr_decode_huff(data, jr, &ac_tbl[ac_idx])?
+
+        if rs == 0:
+            break
+
+        let run = rs >> 4
+        let ac_cat = rs & 0x0f
+
+        if rs == 0xf0:
+            k += 16
+        elif ac_cat == 0:
+            fail "invalid JPEG AC symbol"
+        else:
+            k += run
+
+            if k >= 64:
+                fail "JPEG AC coefficient out of 8x8 bounds"
+
+            let val = jpeg_extend(jr_read_bits(data, jr, ac_cat)?, ac_cat)
+            block[zz[k]] = val * qt[qt_idx][k]
+            k += 1
+
+    (block, new_dc)
+
+fn blit_block(samples: &[i64], planes: &mut [bytes], c: i64, padded_w: i64, base_x: i64, base_y: i64, step_x: i64, step_y: i64):
+    for py in range(8):
+        for px in range(8):
+            let sample = samples[py * 8 + px]
+
+            for sy in range(step_y):
+                let dst_y = base_y + py * step_y + sy
+                let row_off = dst_y * padded_w + base_x + px * step_x
+
+                for sx in range(step_x):
+                    planes[c][row_off + sx] = sample
+
+fn ycbcr_to_rgba(planes: &[bytes], width: i64, height: i64, padded_w: i64, num_comp: i64) -> bytes:
+    let mut rgba: bytes = []
+
+    for y in range(height):
+        let row_off = y * padded_w
+
+        for x in range(width):
+            let p = row_off + x
+
+            if num_comp == 1:
+                let yy = planes[0][p]
+                rgba.push(yy)
+                rgba.push(yy)
+                rgba.push(yy)
+                rgba.push(255)
+            else:
+                let yy = f64(planes[0][p])
+                let cb = f64(planes[1][p] - 128)
+                let cr = f64(planes[2][p] - 128)
+                rgba.push(clamp_byte(i64(math.round(yy + 1.402 * cr))))
+                rgba.push(clamp_byte(i64(math.round(yy - 0.344136 * cb - 0.714136 * cr))))
+                rgba.push(clamp_byte(i64(math.round(yy + 1.772 * cb))))
+                rgba.push(255)
+
+    rgba
+
+fn decode_jpeg_scan(data: &bytes, seg_start: i64, seg_end: i64, width: i64, height: i64, num_comp: i64, comp_id: &[i64], comp_h: &[i64], comp_v: &[i64], comp_qt: &[i64], qt: &[[i64]], qt_present: &[bool], dc_tbl: &[JpegHuff], ac_tbl: &[JpegHuff], restart_interval: i64, zz: &[i64]) -> Image!string:
+    let n = len(data)
+    let ns = data[seg_start]
+
+    if ns != num_comp or seg_start + 1 + ns * 2 + 3 > seg_end:
+        fail "unsupported JPEG scan component layout"
+
+    let mut scan_dc = [0, 0, 0]
+    let mut scan_ac = [0, 0, 0]
+
+    for s in range(ns):
+        let cid = data[seg_start + 1 + s * 2]
+        let tdta = data[seg_start + 2 + s * 2]
+        let mut found = -1
+
+        for c in range(num_comp):
+            if comp_id[c] == cid:
+                found = c
+
+        if found < 0:
+            fail "JPEG SOS references unknown component"
+
+        let dc_i = tdta >> 4
+        let ac_i = tdta & 0x0f
+
+        if dc_i > 3 or ac_i > 3:
+            fail "invalid JPEG scan Huffman selector"
+
+        scan_dc[found] = dc_i
+        scan_ac[found] = ac_i
+
+    for c in range(num_comp):
+        if not qt_present[comp_qt[c]]:
+            fail "missing JPEG quantization table"
+
+    let mut max_h = 1
+    let mut max_v = 1
+
+    for c in range(num_comp):
+        if comp_h[c] > max_h:
+            max_h = comp_h[c]
+
+        if comp_v[c] > max_v:
+            max_v = comp_v[c]
+
+    let mcu_w = max_h * 8
+    let mcu_h = max_v * 8
+    let mcus_x = (width + mcu_w - 1) // mcu_w
+    let mcus_y = (height + mcu_h - 1) // mcu_h
+    let padded_w = mcus_x * mcu_w
+    let padded_h = mcus_y * mcu_h
+    let mut planes: [bytes] = []
+
+    for ci in range(num_comp):
+        let mut plane: bytes = []
+
+        for pi in range(padded_w * padded_h):
+            plane.push(0)
+
+        planes.push(plane)
+
+    let cos_tab = make_cos_table()
+    let mut jr = JpegReader(pos: seg_end, buf: 0, cnt: 0, eoi: false)
+    let mut prev_dc = [0, 0, 0]
+    let mut mcu_done = 0
+
+    for my in range(mcus_y):
+        for mx in range(mcus_x):
+            if restart_interval > 0 and mcu_done > 0 and (mcu_done % restart_interval) == 0:
+                jr.buf = 0
+                jr.cnt = 0
+                prev_dc = [0, 0, 0]
+
+                if jr.pos + 1 < n and data[jr.pos] == 0xff and data[jr.pos + 1] >= 0xd0 and data[jr.pos + 1] <= 0xd7:
+                    jr.pos += 2
+
+            for c in range(num_comp):
+                let hs = comp_h[c]
+                let vs = comp_v[c]
+                let step_x = max_h // hs
+                let step_y = max_v // vs
+
+                for bv in range(vs):
+                    for bh in range(hs):
+                        let (block, new_dc) = decode_jpeg_block(data, &mut jr, zz, qt, comp_qt[c], dc_tbl, scan_dc[c], ac_tbl, scan_ac[c], prev_dc[c])?
+                        prev_dc[c] = new_dc
+                        let samples = idct_8x8(&block, &cos_tab)
+                        let base_x = mx * mcu_w + bh * 8 * step_x
+                        let base_y = my * mcu_h + bv * 8 * step_y
+                        blit_block(&samples, &mut planes, c, padded_w, base_x, base_y, step_x, step_y)
+
+            mcu_done += 1
+
+    Image(width: width, height: height, pixels: ycbcr_to_rgba(&planes, width, height, padded_w, num_comp))
+
+# 解码基线 JPEG（SOF0，8 位灰度与 YCbCr 4:4:4 / 4:2:2 / 4:2:0）。渐进式 SOF2 明确报错。
+pub fn decode_jpeg(data: &bytes) -> Image!string:
+    let n = len(data)
+
+    if n < 4 or data[0] != 0xff or data[1] != 0xd8:
+        fail "invalid JPEG signature"
+
+    let zz = make_zigzag()
+    let mut qt: [[i64]] = []
+
+    for qi in range(4):
+        let mut q: [i64] = []
+
+        for k in range(64):
+            q.push(1)
+
+        qt.push(q)
+
+    let mut qt_present = [false, false, false, false]
+    let mut dc_tbl: [JpegHuff] = [empty_huff(), empty_huff(), empty_huff(), empty_huff()]
+    let mut ac_tbl: [JpegHuff] = [empty_huff(), empty_huff(), empty_huff(), empty_huff()]
+    let mut has_sof = false
+    let mut width = 0
+    let mut height = 0
+    let mut num_comp = 0
+    let mut comp_id: [i64] = []
+    let mut comp_h: [i64] = []
+    let mut comp_v: [i64] = []
+    let mut comp_qt: [i64] = []
+    let mut restart_interval = 0
+    let mut pos = 2
+
+    while pos < n:
+        if data[pos] != 0xff:
+            fail "corrupt JPEG marker stream"
+
+        while pos < n and data[pos] == 0xff:
+            pos += 1
+
+        if pos >= n:
+            fail "truncated JPEG marker"
+
+        let marker = data[pos]
+        pos += 1
+
+        if marker == 0xd9:
+            fail "JPEG stream ended before SOS image data"
+
+        if marker == 0x00 or (marker >= 0xd0 and marker <= 0xd8):
+            continue
+
+        if pos + 2 > n:
+            fail "truncated JPEG segment length"
+
+        let seg_len = read_u16_be(data, pos)
+
+        if seg_len < 2 or pos + seg_len > n:
+            fail "corrupt JPEG segment length"
+
+        let seg_start = pos + 2
+        let seg_end = pos + seg_len
+
+        if marker == 0xdb:
+            let mut p = seg_start
+
+            while p < seg_end:
+                let info = data[p]
+                p += 1
+                let pq = info >> 4
+                let tq = info & 0x0f
+
+                if tq >= 4 or (pq != 0 and pq != 1):
+                    fail "invalid JPEG DQT header"
+
+                if pq == 0:
+                    if p + 64 > seg_end:
+                        fail "truncated JPEG DQT table"
+
+                    for k in range(64):
+                        qt[tq][k] = data[p + k]
+
+                    p += 64
+                else:
+                    if p + 128 > seg_end:
+                        fail "truncated JPEG 16-bit DQT table"
+
+                    for k in range(64):
+                        qt[tq][k] = read_u16_be(data, p + k * 2)
+
+                    p += 128
+
+                qt_present[tq] = true
+        elif marker == 0xc4:
+            let mut p = seg_start
+
+            while p < seg_end:
+                let info = data[p]
+                p += 1
+                let tc = info >> 4
+                let th = info & 0x0f
+
+                if tc > 1 or th > 3 or p + 16 > seg_end:
+                    fail "invalid JPEG DHT header"
+
+                let mut counts = [0]
+                let mut total_syms = 0
+
+                for i in range(16):
+                    let c = data[p + i]
+                    counts.push(c)
+                    total_syms += c
+
+                p += 16
+
+                if p + total_syms > seg_end:
+                    fail "truncated JPEG DHT symbol table"
+
+                let mut syms: [i64] = []
+
+                for i in range(total_syms):
+                    syms.push(data[p + i])
+
+                p += total_syms
+                let huff = JpegHuff(counts: counts, syms: syms)
+
+                if tc == 0:
+                    dc_tbl[th] = huff
+                else:
+                    ac_tbl[th] = huff
+        elif marker == 0xc0:
+            if has_sof or seg_len < 8:
+                fail "invalid JPEG SOF0 header"
+
+            let prec = data[seg_start]
+            height = read_u16_be(data, seg_start + 1)
+            width = read_u16_be(data, seg_start + 3)
+            num_comp = data[seg_start + 5]
+
+            if prec != 8 or width <= 0 or height <= 0 or (num_comp != 1 and num_comp != 3):
+                fail "unsupported JPEG sample precision or component count"
+
+            if seg_start + 6 + num_comp * 3 > seg_end:
+                fail "truncated JPEG SOF0 component table"
+
+            for c in range(num_comp):
+                let base = seg_start + 6 + c * 3
+                let cid = data[base]
+                let hv = data[base + 1]
+                let qid = data[base + 2]
+                let hs = hv >> 4
+                let vs = hv & 0x0f
+
+                if hs <= 0 or vs <= 0 or qid >= 4:
+                    fail "invalid JPEG component sampling factor"
+
+                comp_id.push(cid)
+                comp_h.push(hs)
+                comp_v.push(vs)
+                comp_qt.push(qid)
+
+            has_sof = true
+        elif marker == 0xc2:
+            fail "unsupported JPEG mode: progressive JPEG (SOF2) is not supported"
+        elif marker >= 0xc1 and marker <= 0xcf and marker != 0xc4 and marker != 0xc8 and marker != 0xcc:
+            fail f"unsupported JPEG frame marker {marker}"
+        elif marker == 0xdd:
+            if seg_len != 4:
+                fail "invalid JPEG DRI segment"
+
+            restart_interval = read_u16_be(data, seg_start)
+        elif marker == 0xda:
+            if not has_sof:
+                fail "JPEG SOS marker before SOF0"
+
+            return decode_jpeg_scan(data, seg_start, seg_end, width, height, num_comp, &comp_id, &comp_h, &comp_v, &comp_qt, &qt, &qt_present, &dc_tbl, &ac_tbl, restart_interval, &zz)?
+
+        pos = seg_end
+
+    fail "JPEG stream missing SOS scan data"
+
+struct JpegWriter:
+    out: bytes
+    buf: i64
+    cnt: i64
+
+fn jw_write_bits(jw: &mut JpegWriter, val: i64, nbits: i64):
+    let mut i = nbits - 1
+
+    while i >= 0:
+        jw.buf = (jw.buf << 1) | ((val >> i) & 1)
+        jw.cnt += 1
+
+        if jw.cnt == 8:
+            let byte = jw.buf & 0xff
+            jw.out.push(byte)
+
+            if byte == 0xff:
+                jw.out.push(0x00)
+
+            jw.buf = 0
+            jw.cnt = 0
+
+        i -= 1
+
+fn jw_flush(jw: &mut JpegWriter):
+    if jw.cnt > 0:
+        let pad = 8 - jw.cnt
+        let byte = ((jw.buf << pad) | ((1 << pad) - 1)) & 0xff
+        jw.out.push(byte)
+
+        if byte == 0xff:
+            jw.out.push(0x00)
+
+        jw.buf = 0
+        jw.cnt = 0
+
+fn build_jpeg_encode_table(counts: &[i64], syms: &[i64]) -> ([i64], [i64]):
+    let mut codes: [i64] = []
+    let mut lens: [i64] = []
+
+    for _ in range(256):
+        codes.push(0)
+        lens.push(0)
+
+    let mut code = 0
+    let mut si = 0
+
+    for bits in range(1, 17):
+        let c = counts[bits - 1]
+
+        for _ in range(c):
+            let s = syms[si]
+            codes[s] = code
+            lens[s] = bits
+            code += 1
+            si += 1
+
+        code = code << 1
+
+    (codes, lens)
+
+fn jpeg_category(v: i64) -> i64:
+    let mut mag = abs(v)
+    let mut s = 0
+
+    while mag > 0:
+        mag = mag >> 1
+        s += 1
+
+    s
+
+fn jpeg_encode_block(jw: &mut JpegWriter, block_px: &[i64], cos_tab: &[f64], zz: &[i64], qt_nat: &[i64], dc_codes: &[i64], dc_lens: &[i64], ac_codes: &[i64], ac_lens: &[i64], prev_dc: i64) -> i64:
+    let coeff = fdct_8x8(block_px, cos_tab)
+    let mut qzz: [i64] = []
+
+    for k in range(64):
+        let nat = zz[k]
+        let q = qt_nat[nat]
+        qzz.push(i64(math.round(coeff[nat] / f64(q))))
+
+    let dc = qzz[0]
+    let diff = dc - prev_dc
+    let dc_cat = jpeg_category(diff)
+    jw_write_bits(jw, dc_codes[dc_cat], dc_lens[dc_cat])
+
+    if dc_cat > 0:
+        let dc_bits = if diff < 0: diff + (1 << dc_cat) - 1 else: diff
+        jw_write_bits(jw, dc_bits, dc_cat)
+
+    let mut zero_run = 0
+
+    for k in range(1, 64):
+        let v = qzz[k]
+
+        if v == 0:
+            zero_run += 1
+        else:
+            while zero_run >= 16:
+                jw_write_bits(jw, ac_codes[0xf0], ac_lens[0xf0])
+                zero_run -= 16
+
+            let ac_cat = jpeg_category(v)
+            let sym = (zero_run << 4) | ac_cat
+            jw_write_bits(jw, ac_codes[sym], ac_lens[sym])
+            let ac_bits = if v < 0: v + (1 << ac_cat) - 1 else: v
+            jw_write_bits(jw, ac_bits, ac_cat)
+            zero_run = 0
+
+    if zero_run > 0:
+        jw_write_bits(jw, ac_codes[0x00], ac_lens[0x00])
+
+    dc
+
+fn scale_qtable(base: &[i64], quality: i64) -> [i64]:
+    let scale = if quality < 50: 5000 // quality else: 200 - quality * 2
+    let mut out: [i64] = []
+
+    for v in base:
+        let mut s = (v * scale + 50) // 100
+
+        if s < 1:
+            s = 1
+        elif s > 255:
+            s = 255
+
+        out.push(s)
+
+    out
+
+fn push_dht(out: &mut bytes, class_id: i64, counts: &[i64], syms: &[i64]):
+    out.push(0xff)
+    out.push(0xc4)
+    push_u16_be(out, 2 + 1 + 16 + len(syms))
+    out.push(class_id)
+
+    for c in counts:
+        out.push(c)
+
+    for s in syms:
+        out.push(s)
+
+# 把图片编码成基线 4:4:4 JPEG 字节串（quality 在 1..100 之间，默认 85）。
+pub fn encode_jpeg(img: &Image, quality: i64 = 85) -> bytes!string:
+    let w = img.width
+    let h = img.height
+
+    if w <= 0 or h <= 0 or len(img.pixels) != w * h * 4:
+        fail "invalid Image dimensions or pixel buffer length"
+
+    if quality < 1 or quality > 100:
+        fail f"invalid JPEG quality {quality}: expected 1..100"
+
+    let lum_base = [16, 11, 10, 16, 24, 40, 51, 61, 12, 12, 14, 19, 26, 58, 60, 55, 14, 13, 16, 24, 40, 57, 69, 56, 14, 17, 22, 29, 51, 87, 80, 62, 18, 22, 37, 56, 68, 109, 103, 77, 24, 35, 55, 64, 81, 104, 113, 92, 49, 64, 78, 87, 103, 121, 120, 101, 72, 92, 95, 98, 112, 100, 103, 99]
+    let chr_base = [17, 18, 24, 47, 99, 99, 99, 99, 18, 21, 26, 66, 99, 99, 99, 99, 24, 26, 56, 99, 99, 99, 99, 99, 47, 66, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99]
+    let lum_qt = scale_qtable(&lum_base, quality)
+    let chr_qt = scale_qtable(&chr_base, quality)
+    let zz = make_zigzag()
+    let cos_tab = make_cos_table()
+
+    let c_dc_l = [0, 1, 5, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0]
+    let s_dc_l = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
+    let c_dc_c = [0, 3, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0]
+    let s_dc_c = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
+    let c_ac_l = [0, 2, 1, 3, 3, 2, 4, 3, 5, 5, 4, 4, 0, 0, 1, 125]
+    let s_ac_l = [1, 2, 3, 0, 4, 17, 5, 18, 33, 49, 65, 6, 19, 81, 97, 7, 34, 113, 20, 50, 129, 145, 161, 8, 35, 66, 177, 193, 21, 82, 209, 240, 36, 51, 98, 114, 130, 9, 10, 22, 23, 24, 25, 26, 37, 38, 39, 40, 41, 42, 52, 53, 54, 55, 56, 57, 58, 67, 68, 69, 70, 71, 72, 73, 74, 83, 84, 85, 86, 87, 88, 89, 90, 99, 100, 101, 102, 103, 104, 105, 106, 115, 116, 117, 118, 119, 120, 121, 122, 131, 132, 133, 134, 135, 136, 137, 138, 146, 147, 148, 149, 150, 151, 152, 153, 154, 162, 163, 164, 165, 166, 167, 168, 169, 170, 178, 179, 180, 181, 182, 183, 184, 185, 186, 194, 195, 196, 197, 198, 199, 200, 201, 202, 210, 211, 212, 213, 214, 215, 216, 217, 218, 225, 226, 227, 228, 229, 230, 231, 232, 233, 234, 241, 242, 243, 244, 245, 246, 247, 248, 249, 250]
+    let c_ac_c = [0, 2, 1, 2, 4, 4, 3, 4, 7, 5, 4, 4, 0, 1, 2, 119]
+    let s_ac_c = [0, 1, 2, 3, 17, 4, 5, 33, 49, 6, 18, 65, 81, 7, 97, 113, 19, 34, 50, 129, 8, 20, 66, 145, 161, 177, 193, 9, 35, 51, 82, 240, 21, 98, 114, 209, 10, 22, 36, 52, 225, 37, 241, 23, 24, 25, 26, 38, 39, 40, 41, 42, 53, 54, 55, 56, 57, 58, 67, 68, 69, 70, 71, 72, 73, 74, 83, 84, 85, 86, 87, 88, 89, 90, 99, 100, 101, 102, 103, 104, 105, 106, 115, 116, 117, 118, 119, 120, 121, 122, 130, 131, 132, 133, 134, 135, 136, 137, 138, 146, 147, 148, 149, 150, 151, 152, 153, 154, 162, 163, 164, 165, 166, 167, 168, 169, 170, 178, 179, 180, 181, 182, 183, 184, 185, 186, 194, 195, 196, 197, 198, 199, 200, 201, 202, 210, 211, 212, 213, 214, 215, 216, 217, 218, 226, 227, 228, 229, 230, 231, 232, 233, 234, 242, 243, 244, 245, 246, 247, 248, 249, 250]
+
+    let (dc_l_c, dc_l_l) = build_jpeg_encode_table(&c_dc_l, &s_dc_l)
+    let (dc_c_c, dc_c_l) = build_jpeg_encode_table(&c_dc_c, &s_dc_c)
+    let (ac_l_c, ac_l_l) = build_jpeg_encode_table(&c_ac_l, &s_ac_l)
+    let (ac_c_c, ac_c_l) = build_jpeg_encode_table(&c_ac_c, &s_ac_c)
+
+    let mut out: bytes = [0xff, 0xd8]
+    # APP0 JFIF 头。
+    out.extend([0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01, 0x01, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00])
+    # DQT（亮度 0，色度 1）。
+    out.push(0xff)
+    out.push(0xdb)
+    push_u16_be(&mut out, 2 + 65 + 65)
+    out.push(0)
+
+    for k in range(64):
+        out.push(lum_qt[zz[k]])
+
+    out.push(1)
+
+    for k in range(64):
+        out.push(chr_qt[zz[k]])
+
+    # SOF0（基线 4:4:4）。
+    out.push(0xff)
+    out.push(0xc0)
+    push_u16_be(&mut out, 17)
+    out.push(8)
+    push_u16_be(&mut out, h)
+    push_u16_be(&mut out, w)
+    out.push(3)
+    out.extend([1, 0x11, 0, 2, 0x11, 1, 3, 0x11, 1])
+
+    # DHT 四张表。
+    push_dht(&mut out, 0x00, &c_dc_l, &s_dc_l)
+    push_dht(&mut out, 0x10, &c_ac_l, &s_ac_l)
+    push_dht(&mut out, 0x01, &c_dc_c, &s_dc_c)
+    push_dht(&mut out, 0x11, &c_ac_c, &s_ac_c)
+
+    # SOS。
+    out.push(0xff)
+    out.push(0xda)
+    push_u16_be(&mut out, 12)
+    out.push(3)
+    out.extend([1, 0x00, 2, 0x11, 3, 0x11])
+    out.extend([0, 63, 0])
+
+    let mut jw = JpegWriter(out: out, buf: 0, cnt: 0)
+    let mut prev_y = 0
+    let mut prev_cb = 0
+    let mut prev_cr = 0
+    let mcus_x = (w + 7) // 8
+    let mcus_y = (h + 7) // 8
+
+    for my in range(mcus_y):
+        for mx in range(mcus_x):
+            let mut by: [i64] = []
+            let mut bcb: [i64] = []
+            let mut bcr: [i64] = []
+
+            for py in range(8):
+                let sy = if my * 8 + py < h: my * 8 + py else: h - 1
+
+                for px in range(8):
+                    let sx = if mx * 8 + px < w: mx * 8 + px else: w - 1
+                    let off = (sy * w + sx) * 4
+                    let r = f64(img.pixels[off])
+                    let g = f64(img.pixels[off + 1])
+                    let b = f64(img.pixels[off + 2])
+                    by.push(clamp_byte(i64(math.round(0.299 * r + 0.587 * g + 0.114 * b))))
+                    bcb.push(clamp_byte(i64(math.round(-0.168736 * r - 0.331264 * g + 0.5 * b + 128.0))))
+                    bcr.push(clamp_byte(i64(math.round(0.5 * r - 0.418688 * g - 0.081312 * b + 128.0))))
+
+            prev_y = jpeg_encode_block(&mut jw, &by, &cos_tab, &zz, &lum_qt, &dc_l_c, &dc_l_l, &ac_l_c, &ac_l_l, prev_y)
+            prev_cb = jpeg_encode_block(&mut jw, &bcb, &cos_tab, &zz, &chr_qt, &dc_c_c, &dc_c_l, &ac_c_c, &ac_c_l, prev_cb)
+            prev_cr = jpeg_encode_block(&mut jw, &bcr, &cos_tab, &zz, &chr_qt, &dc_c_c, &dc_c_l, &ac_c_c, &ac_c_l, prev_cr)
+
+    jw_flush(&mut jw)
+    jw.out.push(0xff)
+    jw.out.push(0xd9)
+    jw.out

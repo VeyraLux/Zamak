@@ -213,6 +213,7 @@ const STD_SOURCES: &[(&str, &str)] = &[
     ("std/cli", include_str!("../std/cli.zm")),
     ("std/bigint", include_str!("../std/bigint.zm")),
     ("std/zlib", include_str!("../std/zlib.zm")),
+    ("std/image", include_str!("../std/image.zm")),
 ];
 
 /// Mbed TLS 的源码（vendor/mbedtls，build.rs 压缩后嵌进来）：程序用到 std/net 时解压到缓存编译。
