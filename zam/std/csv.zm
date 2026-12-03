@@ -1,0 +1,206 @@
+# RFC 4180 CSV 解析与生成：全部用 Zamak 实现，支持引号字段、跨行字段、转义引号 `""`、自定义分隔符与表头字典。
+#
+#     let rows = csv.parse("name,score\nAda,95\n\"Bob, Jr.\",88\n")?
+#     let records = csv.parse_dicts("name,score\nAda,95\n")?
+use std/fs
+use std/string
+
+fn check_delimiter(delimiter: &string) -> i64!string:
+    if string.byte_len(delimiter) != 1:
+        fail f"invalid CSV delimiter '{delimiter}': expected a single ASCII character"
+
+    let b = delimiter.encode()[0]
+
+    if b == 34 or b == 10 or b == 13 or b >= 128:
+        fail f"invalid CSV delimiter '{delimiter}': cannot be quote, newline or non-ASCII"
+
+    b
+
+# 把 CSV 文本解析成二维字符串列表，遵循 RFC 4180。支持 LF、CRLF 与可选 UTF-8 BOM。
+pub fn parse(text: &string, delimiter: &string = ",") -> [[string]]!string:
+    let sep = check_delimiter(delimiter)?
+    let raw = text.encode()
+    let n = len(raw)
+
+    if n == 0:
+        return []
+
+    let mut pos = 0
+
+    # 跳过可选 UTF-8 BOM (EF BB BF)。
+    if n >= 3 and raw[0] == 0xef and raw[1] == 0xbb and raw[2] == 0xbf:
+        pos = 3
+
+    if pos >= n:
+        return []
+
+    let mut rows: [[string]] = []
+
+    while pos < n:
+        let mut row: [string] = []
+
+        while true:
+            if pos < n and raw[pos] == 34:
+                # 带引号的字段：引号内的分隔符与换行符保留，两个连续 "" 还原成一个 "。
+                pos += 1
+                let mut field: bytes = []
+                let mut closed = false
+
+                while pos < n:
+                    let b = raw[pos]
+
+                    if b == 34:
+                        if pos + 1 < n and raw[pos + 1] == 34:
+                            field.push(34)
+                            pos += 2
+                        else:
+                            pos += 1
+                            closed = true
+                            break
+                    else:
+                        field.push(b)
+                        pos += 1
+
+                if not closed:
+                    fail "unterminated quoted CSV field"
+
+                row.push(field.decode()?)
+
+                if pos < n:
+                    let next = raw[pos]
+
+                    if next == sep:
+                        pos += 1
+
+                        if pos >= n:
+                            row.push("")
+                            break
+                    elif next == 13:
+                        pos += 1
+
+                        if pos < n and raw[pos] == 10:
+                            pos += 1
+
+                        break
+                    elif next == 10:
+                        pos += 1
+                        break
+                    else:
+                        fail "unexpected character after closing quote in CSV field"
+                else:
+                    break
+            else:
+                let start = pos
+
+                while pos < n and raw[pos] != sep and raw[pos] != 10 and raw[pos] != 13:
+                    if raw[pos] == 34:
+                        fail "unexpected quote inside unquoted CSV field"
+
+                    pos += 1
+
+                row.push(raw[start:pos].decode()?)
+
+                if pos < n and raw[pos] == sep:
+                    pos += 1
+
+                    if pos >= n:
+                        row.push("")
+                        break
+                elif pos < n and raw[pos] == 13:
+                    pos += 1
+
+                    if pos < n and raw[pos] == 10:
+                        pos += 1
+
+                    break
+                elif pos < n and raw[pos] == 10:
+                    pos += 1
+                    break
+                else:
+                    break
+
+        rows.push(row)
+
+    rows
+
+# 按首行表头把 CSV 解析成字典列表。数据行列数与表头不同步时报错。
+pub fn parse_dicts(text: &string, delimiter: &string = ",") -> [{string: string}]!string:
+    let rows = parse(text, delimiter=delimiter)?
+
+    if len(rows) == 0:
+        return []
+
+    let headers = copy(&rows[0])
+    let hcount = len(headers)
+    let mut out: [{string: string}] = []
+
+    for r in range(1, len(rows)):
+        let row = &rows[r]
+        let rlen = len(row)
+
+        if rlen != hcount:
+            fail f"CSV row {r + 1} has {rlen} column(s), expected {hcount}"
+
+        let mut item: {string: string} = {}
+
+        for c in range(hcount):
+            item[copy(&headers[c])] = copy(&row[c])
+
+        out.push(item)
+
+    out
+
+fn format_cell(cell: &string, sep_text: &string) -> string:
+    if cell.contains(sep_text) or cell.contains("\"") or cell.contains("\n") or cell.contains("\r"):
+        let escaped = cell.replace("\"", "\"\"")
+        return f"\"{escaped}\""
+
+    copy(cell)
+
+# 把二维字符串列表格式化成 CSV 文本（必要字段自动加引号并转义 `""`）。
+pub fn format(rows: &[[string]], delimiter: &string = ",") -> string!string:
+    check_delimiter(delimiter)?
+    let mut lines: [string] = []
+
+    for row in rows:
+        let mut cells: [string] = []
+
+        for cell in row:
+            cells.push(format_cell(cell, delimiter))
+
+        lines.push(delimiter.join(&cells))
+
+    if len(lines) == 0:
+        return ""
+
+    "\n".join(&lines) + "\n"
+
+# 按指定表头列表格式化字典列表为 CSV 文本；缺少的键按空字符串写出。
+pub fn format_dicts(rows: &[{string: string}], headers: &[string], delimiter: &string = ",") -> string!string:
+    let mut table: [[string]] = [copy(headers)]
+
+    for row in rows:
+        let mut line: [string] = []
+
+        for h in headers:
+            let val = row.get(h, "")
+            line.push(val)
+
+        table.push(line)
+
+    format(&table, delimiter=delimiter)?
+
+# 从文件读取并解析 CSV。
+pub fn read(path: &string, delimiter: &string = ",") -> [[string]]!string:
+    let text = fs.read(path)?
+    parse(&text, delimiter=delimiter)?
+
+# 从文件读取并按首行表头解析为字典列表。
+pub fn read_dicts(path: &string, delimiter: &string = ",") -> [{string: string}]!string:
+    let text = fs.read(path)?
+    parse_dicts(&text, delimiter=delimiter)?
+
+# 把二维字符串列表格式化并写入文件。
+pub fn write(path: &string, rows: &[[string]], delimiter: &string = ",") -> !string:
+    let text = format(rows, delimiter=delimiter)?
+    fs.write(path, text)?
