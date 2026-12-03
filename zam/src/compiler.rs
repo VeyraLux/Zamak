@@ -3106,6 +3106,50 @@ pub fn option() -> Struct {
     }
 }
 
+/// 内置 `Option[T]` 的常用方法：`is_some`、`is_none`、`unwrap`、`unwrap_or`。
+pub fn option_methods() -> Vec<(String, Function)> {
+    let t = Type::Record(type_param("T"));
+    let opt = struct_instance(OPTION, vec![t]);
+    let method = |name: &str, params: Vec<(String, Type)>, result: Type| {
+        (
+            format!("{OPTION}.{name}"),
+            Function {
+                public: true,
+                params,
+                result,
+                error: None,
+                body: Vec::new(),
+                position: (0, 0),
+                builtin: true,
+                generics: vec!["T".into()],
+                external: false,
+                wrapping: false,
+                defaults: Vec::new(),
+                dispatch: false,
+                bounds: Vec::new(),
+            },
+        )
+    };
+    vec![
+        method(
+            "is_some",
+            vec![("self".into(), Type::RecordRef(opt, false))],
+            Type::Bool,
+        ),
+        method(
+            "is_none",
+            vec![("self".into(), Type::RecordRef(opt, false))],
+            Type::Bool,
+        ),
+        method("unwrap", vec![("self".into(), Type::Record(opt))], t),
+        method(
+            "unwrap_or",
+            vec![("self".into(), Type::Record(opt)), ("default".into(), t)],
+            t,
+        ),
+    ]
+}
+
 /// 顶层常量：值在解析时算好，是整数、浮点、布尔或字符串字面量；用到的地方直接换成这个字面量。
 #[derive(Clone, Debug)]
 pub struct Constant {

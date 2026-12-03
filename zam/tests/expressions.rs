@@ -925,3 +925,38 @@ fn main() -> !string:
         "a\n[\"b\", \"c\"]\nC\n8\n008\n3\nbad input\n.\n5\n"
     );
 }
+
+#[test]
+fn option_convenience_methods_handle_scalars_owned_and_none() {
+    let case = Case::new("expressions", "option-methods");
+    let source = "struct Item:\n    name: string\n    xs: [i64]\n\nfn find_text(xs: &[string], target: &string) -> Option[string]:\n    for x in xs:\n        if x == target:\n            return Option.Some(copy(x))\n    Option.None\n\nfn main():\n    let some_num: Option[i64] = Option.Some(42)\n    let none_num: Option[i64] = Option.None\n    println(f\"{some_num.is_some()} {some_num.is_none()} {none_num.is_some()} {none_num.is_none()}\")\n    println(some_num.unwrap())\n    println(none_num.unwrap_or(99))\n\n    let some_str: Option[string] = Option.Some(\"ok\")\n    let none_str: Option[string] = Option.None\n    println(some_str.unwrap_or(\"fallback\"))\n    println(none_str.unwrap_or(\"fallback\"))\n    let keep: Option[string] = Option.Some(\"stay\")\n    println(keep.unwrap())\n\n    let words = [\"alpha\", \"beta\"]\n    println(find_text(&words, \"missing\").unwrap_or(\"none\"))\n    println(find_text(&words, \"beta\").unwrap())\n\n    let item: Option[Item] = Option.Some(Item(name: \"box\", xs: [1, 2]))\n    let unwrapped = item.unwrap()\n    println(f\"{unwrapped.name} {unwrapped.xs}\")\n    let empty_list: Option[[i64]] = Option.None\n    println(empty_list.unwrap_or([7, 8]))\n\n    let list_of_opts: [Option[string]] = [Option.Some(\"a\"), Option.None]\n    println(f\"{list_of_opts[0].is_some()} {list_of_opts[1].is_none()}\")\n";
+    let output = case.run(source);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(
+        stdout(&output),
+        "true false false true\n42\n99\nok\nfallback\nstay\nnone\nbeta\nbox [1, 2]\n[7, 8]\ntrue true\n"
+    );
+
+    // 对 Option.None 调 unwrap() 时运行期终止。
+    let panic =
+        case.run("fn main():\n    let n: Option[string] = Option.None\n    println(n.unwrap())\n");
+    assert!(!panic.status.success());
+    assert!(
+        String::from_utf8_lossy(&panic.stderr).contains("zam: called unwrap on Option.None"),
+        "{}",
+        String::from_utf8_lossy(&panic.stderr)
+    );
+
+    // 所有权检查：unwrap 消费 Option，unwrap 后再使用或从列表元素移出含字符串的值都要报错。
+    for bad in [
+        "fn main():\n    let o: Option[string] = Option.Some(\"x\")\n    let a = o.unwrap()\n    println(o.is_some())\n",
+        "fn main():\n    let xs: [Option[string]] = [Option.Some(\"x\")]\n    println(xs[0].unwrap())\n",
+    ] {
+        let out = case.run(bad);
+        assert!(!out.status.success(), "accepted {bad}");
+    }
+}

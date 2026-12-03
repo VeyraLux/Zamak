@@ -1009,6 +1009,9 @@ impl Project {
         linked
             .structs
             .insert(compiler::OPTION.into(), compiler::option());
+        for (name, function) in compiler::option_methods() {
+            linked.functions.entry(name).or_insert(function);
+        }
         // 泛型结构体与枚举按用到的类型实参生成实例（`Option[Int]`），字段里的类型参数换成实参。
         // 实例的字段可能又用到新的实例，检查循环会再链接一遍。
         if compiler::struct_instance_count() > 10_000 {

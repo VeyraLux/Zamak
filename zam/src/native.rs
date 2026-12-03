@@ -8677,7 +8677,7 @@ pub fn generate_with(
                             .iter()
                             .filter(|(name, function)| {
                                 (name.ends_with(&suffix) || name.contains(&instance))
-                                    && !function.builtin
+                                    && (!function.builtin || name.starts_with("std/core:Option."))
                                     && function.generics.is_empty()
                             })
                             .map(|(name, _)| name.clone()),
@@ -8727,7 +8727,7 @@ pub fn generate_with(
                             .iter()
                             .filter(|(name, function)| {
                                 (name.ends_with(&suffix) || name.contains(&instance))
-                                    && !function.builtin
+                                    && (!function.builtin || name.starts_with("std/core:Option."))
                                     && function.generics.is_empty()
                             })
                             .map(|(name, _)| name.clone()),
@@ -9212,6 +9212,12 @@ pub fn generate_with(
                 signature(name),
                 builtin.body
             ));
+        } else if name.starts_with("std/core:Option.") {
+            if let Some((helpers, body)) = intrinsic(name, &module.functions[name], &symbols[name])
+            {
+                source.push_str(&helpers);
+                source.push_str(&format!("static {} {{\n{body}}}\n", signature(name)));
+            }
         } else {
             source.push_str(&format!("{};\n", signature(name)));
         }
@@ -9654,6 +9660,23 @@ fn intrinsic(
                     list_suffix(elem),
                     ty = ctype(elem.ty())
                 ),
+            ))
+        }
+        "std/core:Option.is_some" => Some((String::new(), "return p0->m0 == 0;\n".into())),
+        "std/core:Option.is_none" => Some((String::new(), "return p0->m0 != 0;\n".into())),
+        "std/core:Option.unwrap" => Some((
+            String::new(),
+            "if (p0.m0 != 0) { zam_panic_one(\"called unwrap on Option.None\"); exit(1); }\nreturn p0.m1;\n".into(),
+        )),
+        "std/core:Option.unwrap_or" => {
+            let drop_default = if owned(function.result) {
+                format!("{}(&p1); ", drop_fn(function.result))
+            } else {
+                String::new()
+            };
+            Some((
+                String::new(),
+                format!("if (p0.m0 == 0) {{ {drop_default}return p0.m1; }}\nreturn p1;\n"),
             ))
         }
         _ => None,
