@@ -2670,6 +2670,23 @@ pub fn rewrite_block(
         }
         Ok(())
     })?;
+    visit_exprs_mut(block, &mut |expr| {
+        let Expr::WithTypes(types, inner) = expr else {
+            return Ok(());
+        };
+        let Expr::Call(name, args) = inner.as_mut() else {
+            return Ok(());
+        };
+        if name != SPAWN {
+            return Ok(());
+        }
+        let Some(Expr::FnRef(target)) = args.first_mut() else {
+            return Err("thread.spawn takes the name of a function, then its arguments, such as thread.spawn(work, 1)".into());
+        };
+        *target = instance_explicit(functions, target, &[], &|_, _| None, types)?;
+        *expr = std::mem::replace(inner.as_mut(), Expr::Bool(false));
+        Ok(())
+    })?;
     visit_exprs_mut(block, &mut |expr| rewrite_spawn(functions, expr))
 }
 
@@ -2806,6 +2823,14 @@ fn rewrite_spawn(functions: &BTreeMap<String, Function>, expr: &mut Expr) -> Res
     let short = target.rsplit(':').next().unwrap_or(target).to_owned();
     let function = functions
         .get(target.as_str())
+        .cloned()
+        .or_else(|| {
+            INSTANCES
+                .read()
+                .expect("instance table")
+                .get(target.as_str())
+                .cloned()
+        })
         .ok_or_else(|| format!("unknown function {short}"))?;
     if !function.generics.is_empty() {
         return Err(format!(

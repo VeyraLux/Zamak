@@ -11,6 +11,7 @@ pub struct Response:
     reason: string
     headers: {string: string}
     body: bytes
+    url: string
 
     # 响应体按 UTF-8 解码成文字。
     pub fn text(&self) -> string!string:
@@ -211,7 +212,7 @@ fn send(method: &string, url: &string, body: &bytes, headers: &{string: string},
     if len(body) > 0:
         conn.send(body)?
 
-    parse_response(conn.recv_all()?)?
+    parse_response(conn.recv_all()?, url)?
 
 # 在 host 的 port 端口上一直处理请求：每个请求交给 handler，把它返回的响应发回去。
 # workers 个线程同时处理请求（0 表示按处理器个数决定，至少 8 个），所以一个慢请求不会挡住别的请求；
@@ -229,6 +230,20 @@ pub fn serve(host: &string, port: i64, handler: kept fn(&Request) -> Response, c
         let conn = listener.accept() catch e: continue
         jobs.put(conn)?
 
+# 带共享只读初始状态（每个工作线程各有一份副本）的并发服务：handler 可以失败（fail），出错时返回 500 响应。
+pub fn serve_with[S](host: &string, port: i64, state: S, handler: kept fn(&S, &Request) -> Response!string, cert_file: &string = "", key_file: &string = "", workers: i64 = 0) -> !string:
+    let listener = net.listen(host, port)?
+    let count = if workers > 0: workers else: max(8, thread.cpu_count() * 2)
+    let jobs: thread.Queue[net.Conn] = thread.queue()
+    let mut pool: [thread.Thread] = []
+
+    for _ in range(count):
+        pool.append(thread.spawn[S](work_with, jobs.clone(), copy(&state), handler, copy(cert_file), copy(key_file)))
+
+    while true:
+        let conn = listener.accept() catch e: continue
+        jobs.put(conn)?
+
 # 工作线程：从队列里取连接，握手（HTTPS 时）后处理一个请求。出错的连接直接关掉。
 fn work(jobs: thread.Queue[net.Conn], handler: kept fn(&Request) -> Response, cert_file: string, key_file: string):
     while true:
@@ -240,13 +255,28 @@ fn work(jobs: thread.Queue[net.Conn], handler: kept fn(&Request) -> Response, ce
                 answer(conn, handler) catch e: continue
             None: break
 
+# 带状态的工作线程。
+fn work_with[S](jobs: thread.Queue[net.Conn], state: S, handler: kept fn(&S, &Request) -> Response!string, cert_file: string, key_file: string):
+    while true:
+        match jobs.get():
+            Some(conn):
+                if cert_file != "":
+                    conn.accept_tls(cert_file, key_file) catch e: continue
+
+                answer_with(conn, &state, handler) catch e: continue
+            None: break
+
 # 接受一条连接、处理一个请求，在当前线程里。测试或自己控制循环时用。
 pub fn serve_one(listener: &net.Listener, handler: fn(&Request) -> Response, cert_file: &string = "", key_file: &string = "") -> !string:
     let conn = if cert_file == "": listener.accept()? else: listener.accept_tls(cert_file, key_file)?
     answer(conn, handler)?
 
-# 在一条连接上读一个请求、交给 handler、把响应发回去。
-fn answer(conn: &net.Conn, handler: fn(&Request) -> Response) -> !string:
+# 接受一条连接并用带状态、可失败的 handler 处理一个请求。handler 出错时返回 500 响应。
+pub fn serve_one_with[S](listener: &net.Listener, state: &S, handler: fn(&S, &Request) -> Response!string, cert_file: &string = "", key_file: &string = "") -> !string:
+    let conn = if cert_file == "": listener.accept()? else: listener.accept_tls(cert_file, key_file)?
+    answer_with(conn, state, handler)?
+
+fn read_request(conn: &net.Conn) -> Request!string:
     conn.set_timeout(30.0)
     let mut raw: bytes = []
     let mut end = -1
@@ -283,8 +313,9 @@ fn answer(conn: &net.Conn, handler: fn(&Request) -> Response) -> !string:
     let mark = full.find("?")
     let path = if mark < 0: copy(&full) else: full[:mark]
     let query = if mark < 0: "" else: full[mark + 1:]
-    let req = Request(method=copy(&first[0]), path=path, query=query, headers=headers, body=body)
-    let response = handler(req)
+    Request(method=copy(&first[0]), path=path, query=query, headers=headers, body=body)
+
+fn write_response(conn: &net.Conn, response: &Response) -> !string:
     let mut out: [string] = [f"HTTP/1.1 {response.status} {response.reason}", f"Content-Length: {len(response.body)}", "Connection: close"]
 
     for key, value in response.headers:
@@ -293,11 +324,23 @@ fn answer(conn: &net.Conn, handler: fn(&Request) -> Response) -> !string:
     conn.send(("\r\n".join(out) + "\r\n\r\n").encode())?
     conn.send(response.body)?
 
+# 在一条连接上读一个请求、交给 handler、把响应发回去。
+fn answer(conn: &net.Conn, handler: fn(&Request) -> Response) -> !string:
+    let req = read_request(conn)?
+    let response = handler(req)
+    write_response(conn, &response)?
+
+# 在一条连接上读一个请求、交给带状态的可失败 handler、出错时返回 500。
+fn answer_with[S](conn: &net.Conn, state: &S, handler: fn(&S, &Request) -> Response!string) -> !string:
+    let req = read_request(conn)?
+    let response = handler(state, req) catch e: respond(500, e)
+    write_response(conn, &response)?
+
 # 文字响应。
 pub fn respond(status: i64, body: &string, content_type: &string = "text/plain; charset=utf-8") -> Response:
     let mut headers: {string: string} = {}
     headers["content-type"] = content_type
-    Response(status=status, reason=reason(status), headers=headers, body=body.encode())
+    Response(status=status, reason=reason(status), headers=headers, body=body.encode(), url="")
 
 # JSON 响应：value 可以是 Json，也可以是结构体、列表等任何能写成 JSON 的值。
 pub fn respond_json[T](status: i64, value: &T) -> Response:
@@ -455,7 +498,7 @@ fn parse_headers(lines: &[string]) -> {string: string}:
 
     headers
 
-fn parse_response(raw: bytes) -> Response!string:
+fn parse_response(raw: bytes, url: &string) -> Response!string:
     let end = find_blank_line(raw)
 
     if end < 0:
@@ -483,7 +526,7 @@ fn parse_response(raw: bytes) -> Response!string:
         if size < len(body):
             body = body[:size]
 
-    Response(status=status, reason=reason, headers=headers, body=body)
+    Response(status=status, reason=reason, headers=headers, body=body, url=copy(url))
 
 # chunked 传输编码：每块是“十六进制长度\r\n数据\r\n”，长度为 0 的块结束。
 fn unchunk(data: bytes) -> bytes!string:

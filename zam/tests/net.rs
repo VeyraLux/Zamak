@@ -1,7 +1,7 @@
 mod common;
 
 use common::Case;
-use std::io::{Read, Write};
+use std::io::{BufRead, Read, Write};
 use std::net::TcpListener;
 
 fn stdout(output: &std::process::Output) -> String {
@@ -263,5 +263,213 @@ fn main():
     assert_eq!(
         stdout(&output),
         "https://a.com/x/y/b.html\nhttps://a.com/x/c\nhttps://a.com/x/y/d/\nhttps://a.com/root\nhttps://cdn.com/s.js\nhttps://a.com/x/y/page.html?z=2\nhttps://a.com/x/y/page.html?q=1#sec\nhttps://o.org/p\nhttps://a.com/up\nhttps://a.com/x/y/f\nhttps://a.com/x/y/page.html?q=1#top\nhttps://a.com/x\n"
+    );
+}
+
+#[test]
+fn http_response_records_final_url_after_redirect() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let case = Case::new("net", "redirect-url");
+    let source = case.path("main.zm");
+    std::fs::write(
+        &source,
+        format!(
+            "use std/http\n\nfn main() -> !string:\n    let r = http.get(\"http://127.0.0.1:{port}/start\")?\n    println(f\"{{r.status}} {{r.url}} {{r.text()?}}\")\n    let direct = http.get(\"http://127.0.0.1:{port}/direct\")?\n    println(f\"{{direct.status}} {{direct.url}}\")\n"
+        ),
+    )
+    .unwrap();
+    let build = std::process::Command::new(env!("CARGO_BIN_EXE_zam"))
+        .arg("build")
+        .arg(&source)
+        .env("ZAMAK_CACHE_DIR", case.path("cache"))
+        .env("ZAMAK_LANG", "en")
+        .output()
+        .unwrap();
+    assert!(
+        build.status.success(),
+        "{}",
+        String::from_utf8_lossy(&build.stderr)
+    );
+    let binary = String::from_utf8_lossy(&build.stderr)
+        .lines()
+        .find_map(|line| line.strip_prefix("OUTPUT "))
+        .expect("OUTPUT line from zam build")
+        .trim()
+        .to_owned();
+
+    let server = std::thread::spawn(move || {
+        let replies = [
+            "HTTP/1.1 302 Found\r\nLocation: /final?done=1\r\nContent-Length: 0\r\n\r\n",
+            "HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\nland",
+            "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok",
+        ];
+        for reply in replies {
+            let (mut stream, _) = listener.accept().unwrap();
+            let _ = stream.set_read_timeout(Some(std::time::Duration::from_secs(30)));
+            let mut seen = Vec::new();
+            let mut buf = [0u8; 4096];
+            loop {
+                let n = stream.read(&mut buf).unwrap();
+                seen.extend_from_slice(&buf[..n]);
+                if seen.windows(4).any(|w| w == b"\r\n\r\n") || n == 0 {
+                    break;
+                }
+            }
+            stream.write_all(reply.as_bytes()).unwrap();
+            let _ = stream.flush();
+            let _ = stream.shutdown(std::net::Shutdown::Write);
+        }
+    });
+
+    let output = std::process::Command::new(&binary).output().unwrap();
+    server.join().unwrap();
+    assert_eq!(
+        stdout(&output),
+        format!(
+            "200 http://127.0.0.1:{port}/final?done=1 land\n200 http://127.0.0.1:{port}/direct\n"
+        )
+    );
+}
+
+#[test]
+fn http_serve_one_with_and_serve_with_handle_state_and_errors() {
+    let case = Case::new("net", "serve-with");
+    let server_source = case.path("server.zm");
+    std::fs::write(
+        &server_source,
+        r#"use std/http
+use std/io
+use std/net
+
+struct AppState:
+    greeting: string
+    tags: [string]
+
+fn handle(state: &AppState, req: &http.Request) -> http.Response!string:
+    if req.path == "/fail":
+        fail "boom"
+    http.respond(200, f"{state.greeting}:{state.tags.len()}:{req.path}")
+
+fn main() -> !string:
+    let listener = net.listen("127.0.0.1", 0)?
+    let state = AppState(greeting: "hi", tags: ["a", "b"])
+    io.eprintln(f"port {listener.port()}")
+    http.serve_one_with(listener, &state, handle)?
+    http.serve_one_with(listener, &state, handle)?
+"#,
+    )
+    .unwrap();
+    let client_source = case.path("client.zm");
+    let cache = case.path("cache");
+    let build = |path: &std::path::Path| {
+        let out = std::process::Command::new(env!("CARGO_BIN_EXE_zam"))
+            .arg("build")
+            .arg(path)
+            .env("ZAMAK_CACHE_DIR", &cache)
+            .env("ZAMAK_LANG", "en")
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        String::from_utf8_lossy(&out.stderr)
+            .lines()
+            .find_map(|line| line.strip_prefix("OUTPUT "))
+            .expect("OUTPUT line")
+            .trim()
+            .to_owned()
+    };
+    let server_bin = build(&server_source);
+    let mut child = std::process::Command::new(&server_bin)
+        .stderr(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut port = String::new();
+    for line in std::io::BufReader::new(child.stderr.take().unwrap()).lines() {
+        let line = line.unwrap();
+        if let Some(found) = line.strip_prefix("port ") {
+            port = found.to_owned();
+            break;
+        }
+    }
+    assert!(!port.is_empty());
+    std::fs::write(
+        &client_source,
+        format!(
+            "use std/http\n\nfn main() -> !string:\n    let a = http.get(\"http://127.0.0.1:{port}/ok\")?\n    let b = http.get(\"http://127.0.0.1:{port}/fail\")?\n    println(f\"{{a.status}} {{a.text()?}}\")\n    println(f\"{{b.status}} {{b.text()?}}\")\n"
+        ),
+    )
+    .unwrap();
+    let client_bin = build(&client_source);
+    let client_out = std::process::Command::new(&client_bin).output().unwrap();
+    let server_out = child.wait_with_output().unwrap();
+    assert!(
+        server_out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&server_out.stderr)
+    );
+    assert_eq!(stdout(&client_out), "200 hi:2:/ok\n500 boom\n");
+
+    // 验证 serve_with（带工作线程池与 thread.spawn[S]）在真实进程里并发响应与错误映射为 500。
+    let probe = TcpListener::bind("127.0.0.1:0").unwrap();
+    let pool_port = probe.local_addr().unwrap().port();
+    drop(probe);
+    let pool_source = case.path("pool.zm");
+    std::fs::write(
+        &pool_source,
+        format!(
+            r#"use std/http
+
+struct PoolState:
+    prefix: string
+
+fn handle(state: &PoolState, req: &http.Request) -> http.Response!string:
+    if req.path == "/err":
+        fail "pool-err"
+    http.respond(200, f"{{state.prefix}}:{{req.path}}")
+
+fn main() -> !string:
+    http.serve_with("127.0.0.1", {pool_port}, PoolState(prefix: "pool"), handle, workers=2)?
+"#
+        ),
+    )
+    .unwrap();
+    let pool_bin = build(&pool_source);
+    let mut pool_child = std::process::Command::new(&pool_bin)
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+    let mut connected = None;
+    for _ in 0..80 {
+        if let Ok(stream) = std::net::TcpStream::connect(format!("127.0.0.1:{pool_port}")) {
+            connected = Some(stream);
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(25));
+    }
+    let mut s1 = connected.expect("serve_with did not start listening");
+    s1.write_all(b"GET /one HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
+        .unwrap();
+    let mut r1 = String::new();
+    s1.read_to_string(&mut r1).unwrap();
+    let mut s2 = std::net::TcpStream::connect(format!("127.0.0.1:{pool_port}")).unwrap();
+    s2.write_all(b"GET /err HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
+        .unwrap();
+    let mut r2 = String::new();
+    s2.read_to_string(&mut r2).unwrap();
+    let _ = pool_child.kill();
+    let _ = pool_child.wait();
+    assert!(
+        r1.starts_with("HTTP/1.1 200 OK") && r1.ends_with("pool:/one"),
+        "{r1}"
+    );
+    assert!(
+        r2.starts_with("HTTP/1.1 500 ") && r2.ends_with("pool-err"),
+        "{r2}"
     );
 }
