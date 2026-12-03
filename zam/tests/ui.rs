@@ -105,6 +105,17 @@ fn draw(s: &mut S, p: &ui.Painter):
     let empty: [f64] = []
     widgets.draw_line_chart(p, ui.rect(0.0, 0.0, 10.0, 10.0), empty, t)
     widgets.draw_badge(p, body.x, body.y + 225.0, "badge", t.good)
+    let tab_items: [string] = ["General", "Details"]
+    widgets.draw_tabs(p, ui.rect(body.x, body.y, 206.0, 32.0), tab_items, 0, t, hover=1)
+    widgets.draw_text_field(p, ui.rect(body.x, body.y + 40.0, 190.0, 34.0), "hello", "Type...", t, focused=true)
+    widgets.draw_text_field(p, ui.rect(body.x, body.y + 80.0, 190.0, 34.0), "", "Empty", t, focused=true)
+    let dd_items: [string] = ["Fast", "Balanced", "Accurate"]
+    widgets.draw_dropdown(p, ui.rect(body.x, body.y + 120.0, 180.0, 32.0), dd_items, 1, true, t, hover=2)
+    let hdrs: [string] = ["Name", "Val"]
+    let trows: [[string]] = [["a", "1"], ["b", "2"]]
+    widgets.draw_table(p, ui.rect(body.x + 200.0, body.y, 170.0, 110.0), hdrs, trows, 0, t, hover=1)
+    widgets.draw_image_box(p, ui.rect(body.x + 200.0, body.y + 120.0, 90.0, 70.0), s.img.width, s.img.height, &s.img.pixels, t, caption="img")
+    widgets.draw_tooltip(p, body.x + 10.0, body.y + 10.0, "tip", t)
     p.save()
     p.translate(200.0, 150.0)
     p.rotate(0.5)
@@ -142,13 +153,24 @@ fn main() -> !string:
     println(r.contains(110.0, 30.0))
     println(r.inset(5.0).w)
     println(widgets.slider_value(109.0, ui.rect(0.0, 0.0, 218.0, 24.0)))
+    println(widgets.tab_at(125.0, 16.0, ui.rect(0.0, 0.0, 206.0, 32.0), 2))
+    println(widgets.dropdown_item_at(20.0, 70.0, ui.rect(0.0, 0.0, 180.0, 32.0), 3))
+    println(widgets.table_row_at(20.0, 70.0, ui.rect(0.0, 0.0, 200.0, 120.0), 3))
+    println(widgets.table_row_at(20.0, 10.0, ui.rect(0.0, 0.0, 200.0, 120.0), 3))
+    println(widgets.lerp(10.0, 20.0, 0.25))
+    println(widgets.ease_in_out_cubic(0.5))
+    println(widgets.clamp01(1.5))
+    println(widgets.ease_in(0.5))
+    println(widgets.ease_out(0.5))
+    println(widgets.ease_in_out(0.5))
+    println(widgets.ease_out_cubic(0.0))
 "#,
     ) else {
         return;
     };
     assert_eq!(
         stdout,
-        "true\ntrue\ntrue\n0.600 0.700 0.800 1.0\ntrue\nfalse\n90.0\n0.5\n"
+        "true\ntrue\ntrue\n0.600 0.700 0.800 1.0\ntrue\nfalse\n90.0\n0.5\n1\n1\n1\n-1\n12.5\n0.5\n1.0\n0.25\n0.75\n0.5\n0.0\n"
     );
 }
 

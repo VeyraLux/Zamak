@@ -20,9 +20,20 @@ struct Demo:
     progress: f64
     ticks: i64
     values: [f64]
+    tab: i64
+    tab_hover: i64
+    query: string
+    field_focused: bool
+    field_hover: bool
+    mode: i64
+    dropdown_open: bool
+    dropdown_hover: i64
+    table_selected: i64
+    table_hover: i64
 
 # 各个可以点的区域，画和判断点击都用这一份，保证对得上。
 struct Layout:
+    tabs: ui.Rect
     settings: ui.Rect
     stats: ui.Rect
     chart: ui.Rect
@@ -31,6 +42,11 @@ struct Layout:
     slider: ui.Rect
     check: ui.Rect
     button: ui.Rect
+    form_card: ui.Rect
+    table_card: ui.Rect
+    field: ui.Rect
+    dropdown: ui.Rect
+    table: ui.Rect
 
 # 鼠标停在哪个组件上（Demo.hover）。
 const NOTHING = 0
@@ -41,10 +57,13 @@ const CHECK = 4
 const SAVE = 5
 
 fn layout(w: f64, h: f64) -> Layout:
+    let tabs = ui.rect(20.0, 14.0, 260.0, 34.0)
     let half = (w - 60.0) / 2.0
-    let settings = ui.rect(20.0, 20.0, half, 250.0)
+    let settings = ui.rect(20.0, 60.0, half, 240.0)
     let inner = ui.rect(settings.x + 16.0, settings.y + 40.0, settings.w - 32.0, 0.0)
-    Layout(settings: settings, stats: ui.rect(40.0 + half, 20.0, half, 250.0), chart: ui.rect(20.0, 290.0, w - 40.0, max(160.0, h - 310.0)), dark_row: ui.rect(inner.x, inner.y, inner.w, 32.0), notify_row: ui.rect(inner.x, inner.y + 40.0, inner.w, 32.0), slider: ui.rect(inner.x, inner.y + 100.0, inner.w, 24.0), check: ui.rect(inner.x, inner.y + 140.0, 18.0, 18.0), button: ui.rect(inner.right() - 96.0, inner.y + 162.0, 96.0, 34.0))
+    let form_card = ui.rect(20.0, 60.0, 300.0, max(240.0, h - 80.0))
+    let table_card = ui.rect(340.0, 60.0, max(240.0, w - 360.0), max(240.0, h - 80.0))
+    Layout(tabs: tabs, settings: settings, stats: ui.rect(40.0 + half, 60.0, half, 240.0), chart: ui.rect(20.0, 316.0, w - 40.0, max(160.0, h - 336.0)), dark_row: ui.rect(inner.x, inner.y, inner.w, 32.0), notify_row: ui.rect(inner.x, inner.y + 40.0, inner.w, 32.0), slider: ui.rect(inner.x, inner.y + 96.0, inner.w, 24.0), check: ui.rect(inner.x, inner.y + 136.0, 18.0, 18.0), button: ui.rect(inner.right() - 96.0, inner.y + 156.0, 96.0, 34.0), form_card: form_card, table_card: table_card, field: ui.rect(form_card.x + 16.0, form_card.y + 68.0, form_card.w - 32.0, 34.0), dropdown: ui.rect(form_card.x + 16.0, form_card.y + 136.0, form_card.w - 32.0, 34.0), table: ui.rect(table_card.x + 16.0, table_card.y + 44.0, table_card.w - 32.0, table_card.h - 60.0))
 
 fn theme(s: &Demo) -> widgets.Theme:
     let light = widgets.light()
@@ -56,8 +75,8 @@ fn theme(s: &Demo) -> widgets.Theme:
     if s.knob >= 1.0:
         return dark
 
-    # 切换主题时颜色也跟着开关的圆点渐变。
-    let k = s.knob
+    # 切换主题时颜色也跟着缓动曲线渐变。
+    let k = widgets.ease_in_out_cubic(s.knob)
     widgets.Theme(background: light.background.mix(dark.background, k), surface: light.surface.mix(dark.surface, k), border: light.border.mix(dark.border, k), text: light.text.mix(dark.text, k), muted: light.muted.mix(dark.muted, k), accent: light.accent.mix(dark.accent, k), good: light.good.mix(dark.good, k), bad: light.bad.mix(dark.bad, k), radius: light.radius)
 
 fn draw(s: &mut Demo, p: &ui.Painter):
@@ -66,6 +85,32 @@ fn draw(s: &mut Demo, p: &ui.Painter):
     let t = theme(s)
     let l = layout(s.width, s.height)
     widgets.draw_background(p, t)
+
+    let tab_labels: [string] = ["Controls", "Inputs & Table"]
+    widgets.draw_tabs(p, l.tabs, tab_labels, s.tab, t, hover=s.tab_hover)
+
+    if s.tab == 1:
+        let modes: [string] = ["Fast", "Balanced", "Accurate"]
+        let headers: [string] = ["Module", "Type", "Status"]
+        let rows: [[string]] = [
+            ["std/zlib", "Pure Zamak", "Ready"],
+            ["std/image", "Pure Zamak", "Ready"],
+            ["std/csv", "Pure Zamak", "Ready"],
+            ["std/widgets", "Immediate UI", "Active"],
+        ]
+        widgets.draw_card(p, l.form_card, "Form", t)
+        p.text(l.field.x, l.field.y - 20.0, "Filter query", t.muted, size=12.0)
+        widgets.draw_text_field(p, l.field, s.query, "Type to search...", t, focused=s.field_focused, hover=s.field_hover)
+        p.text(l.dropdown.x, l.dropdown.y - 20.0, "Preset mode", t.muted, size=12.0)
+        widgets.draw_card(p, l.table_card, "Modules", t)
+        widgets.draw_table(p, l.table, headers, rows, s.table_selected, t, hover=s.table_hover)
+        widgets.draw_dropdown(p, l.dropdown, modes, s.mode, s.dropdown_open, t, hover=s.dropdown_hover)
+
+        if s.table_hover >= 0 and s.table_hover < len(rows):
+            let row = &rows[s.table_hover]
+            widgets.draw_tooltip(p, l.table.x + 12.0, l.table.y + 32.0 + float(s.table_hover) * 28.0 + 30.0, f"{row[0]}: {row[1]}", t)
+
+        return
 
     widgets.draw_card(p, l.settings, "Settings", t)
     widgets.draw_switch_row(p, l.dark_row, "Dark mode", s.dark, t, hover=s.hover == DARK, knob=s.knob)
@@ -118,10 +163,53 @@ fn hit(s: &Demo, x: f64, y: f64) -> i64:
 # 状态真的变了才重画：鼠标在画布上移动会来很多事件，大多数什么也没改变。
 fn mouse(s: &mut Demo, m: &ui.Mouse):
     let l = layout(s.width, s.height)
+    let prev_tab_hover = s.tab_hover
+    s.tab_hover = widgets.tab_at(m.x(), m.y(), l.tabs, 2)
+    let mut changed = s.tab_hover != prev_tab_hover
+
+    if m.down() == 1 and s.tab_hover >= 0:
+        s.tab = s.tab_hover
+        s.dropdown_open = false
+        s.canvas.redraw()
+        return
+
+    if s.tab == 1:
+        let prev_fh = s.field_hover
+        let prev_dh = s.dropdown_hover
+        let prev_th = s.table_hover
+        s.field_hover = l.field.contains(m.x(), m.y())
+        s.dropdown_hover = if s.dropdown_open: widgets.dropdown_item_at(m.x(), m.y(), l.dropdown, 3) else: -1
+        s.table_hover = widgets.table_row_at(m.x(), m.y(), l.table, 4)
+
+        if s.field_hover != prev_fh or s.dropdown_hover != prev_dh or s.table_hover != prev_th:
+            changed = true
+
+        if m.down() == 1:
+            changed = true
+            s.field_focused = s.field_hover
+
+            if s.dropdown_open and s.dropdown_hover >= 0:
+                s.mode = s.dropdown_hover
+                s.dropdown_open = false
+            elif l.dropdown.contains(m.x(), m.y()):
+                s.dropdown_open = not s.dropdown_open
+            else:
+                s.dropdown_open = false
+
+            if s.table_hover >= 0:
+                s.table_selected = s.table_hover
+
+        if changed:
+            s.canvas.redraw()
+
+        return
+
     let before = s.hover
     let was = s.volume
     s.hover = hit(s, m.x(), m.y())
-    let mut changed = s.hover != before
+
+    if s.hover != before:
+        changed = true
 
     if m.down() == 1:
         changed = true
@@ -185,4 +273,4 @@ fn main():
     app.on_mouse(canvas, mouse)
     app.every(33, tick)
     let values: [f64] = [40.0, 42.0, 38.0, 45.0, 50.0, 47.0, 55.0, 53.0, 60.0, 58.0, 64.0, 61.0, 66.0]
-    app.run(window, Demo(canvas: canvas, width: 820.0, height: 600.0, dark: false, knob: 0.0, notify: true, volume: 0.6, remember: false, hover: NOTHING, pressed: false, dragging: false, saved: 0, progress: 0.35, ticks: 0, values: values))
+    app.run(window, Demo(canvas: canvas, width: 820.0, height: 600.0, dark: false, knob: 0.0, notify: true, volume: 0.6, remember: false, hover: NOTHING, pressed: false, dragging: false, saved: 0, progress: 0.35, ticks: 0, values: values, tab: 0, tab_hover: -1, query: "zamak", field_focused: false, field_hover: false, mode: 1, dropdown_open: false, dropdown_hover: -1, table_selected: 0, table_hover: -1))

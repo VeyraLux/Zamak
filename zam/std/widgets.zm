@@ -251,3 +251,265 @@ fn short_number(v: f64) -> string:
         return str(int(v))
 
     f"{v:.1}"
+
+# ---- 缓动与数值插值 ----
+
+# 把 t 夹在 0.0 到 1.0 之间。
+pub fn clamp01(t: f64) -> f64:
+    max(0.0, min(1.0, t))
+
+# 从 a 线性插值到 b（t=0 返回 a，t=1 返回 b）。
+pub fn lerp(a: f64, b: f64, t: f64) -> f64:
+    a + (b - a) * clamp01(t)
+
+pub fn ease_in(t: f64) -> f64:
+    let k = clamp01(t)
+    k * k
+
+pub fn ease_out(t: f64) -> f64:
+    let k = 1.0 - clamp01(t)
+    1.0 - k * k
+
+pub fn ease_in_out(t: f64) -> f64:
+    let k = clamp01(t)
+
+    if k < 0.5:
+        return 2.0 * k * k
+
+    1.0 - 2.0 * (1.0 - k) * (1.0 - k)
+
+pub fn ease_out_cubic(t: f64) -> f64:
+    let k = 1.0 - clamp01(t)
+    1.0 - k * k * k
+
+pub fn ease_in_out_cubic(t: f64) -> f64:
+    let k = clamp01(t)
+
+    if k < 0.5:
+        return 4.0 * k * k * k
+
+    let f = -2.0 * k + 2.0
+    1.0 - f * f * f / 2.0
+
+# ---- 更多常用组件 ----
+
+# 单行输入框外观：focused 为 true 时边框用强调色并画竖线光标；内容为空时显示 placeholder。
+pub fn draw_text_field(p: &ui.Painter, r: &ui.Rect, value: &string, placeholder: &string, t: &Theme, focused: bool = false, hover: bool = false):
+    let border = if focused: t.accent elif hover: t.border.darker(0.15) else: t.border
+    let bw = if focused: 1.8 else: 1.0
+    p.fill_round_rect(r, t.radius * 0.7, t.surface)
+    p.stroke_round_rect(r.inset(0.5), t.radius * 0.7, border, width=bw)
+    let inner = ui.rect(r.x + 12.0, r.y, max(0.0, r.w - 24.0), r.h)
+
+    if value == "":
+        p.text_in(inner, placeholder, t.muted, size=13.0, align=ui.LEFT)
+
+        if focused:
+            p.line(inner.x + 1.0, r.y + 7.0, inner.x + 1.0, r.bottom() - 7.0, t.accent, 1.5)
+
+        return
+
+    p.save()
+    p.begin()
+    p.add_rect(inner)
+    p.clip()
+    p.text_in(inner, value, t.text, size=13.0, align=ui.LEFT)
+
+    if focused:
+        let cx = min(inner.right() - 2.0, inner.x + ui.text_width(value, 13.0, false) + 2.0)
+        p.line(cx, r.y + 7.0, cx, r.bottom() - 7.0, t.accent, 1.5)
+
+    p.restore()
+
+# 标签页栏：items 等分宽度。active 是选中的下标，hover 是悬停的下标（-1 表示无）。
+pub fn draw_tabs(p: &ui.Painter, r: &ui.Rect, items: &[string], active: i64, t: &Theme, hover: i64 = -1):
+    let n = len(items)
+
+    if n == 0:
+        return
+
+    p.fill_round_rect(r, t.radius * 0.8, t.border.alpha(0.45))
+    let tab_w = (r.w - 6.0) / float(n)
+
+    for i, label in items:
+        let tab = ui.rect(r.x + 3.0 + float(i) * tab_w, r.y + 3.0, tab_w, max(0.0, r.h - 6.0))
+
+        if i == active:
+            p.fill_round_rect(tab, t.radius * 0.65, t.surface)
+            p.stroke_round_rect(tab.inset(0.5), t.radius * 0.65, t.border)
+            p.text_in(tab, label, t.text, size=12.5, bold=true)
+        else:
+            if i == hover:
+                p.fill_round_rect(tab, t.radius * 0.65, t.surface.alpha(0.45))
+
+            p.text_in(tab, label, t.muted, size=12.5, bold=false)
+
+# 返回坐标 (x, y) 命中的标签页下标；没点中时返回 -1。
+pub fn tab_at(x: f64, y: f64, r: &ui.Rect, count: i64) -> i64:
+    if count <= 0 or not r.contains(x, y):
+        return -1
+
+    let tab_w = (r.w - 6.0) / float(count)
+
+    if tab_w <= 0.0:
+        return -1
+
+    let idx = int((x - r.x - 3.0) / tab_w)
+
+    if idx < 0 or idx >= count:
+        return -1
+
+    idx
+
+# 下拉选择框：open 为 true 时在下方画出候选项菜单，hover 是菜单中悬停的下标（-1 表示无）。
+pub fn draw_dropdown(p: &ui.Painter, r: &ui.Rect, items: &[string], selected: i64, open: bool, t: &Theme, hover: i64 = -1):
+    let label = if selected >= 0 and selected < len(items): copy(&items[selected]) else: ""
+    let border = if open: t.accent else: t.border
+    p.fill_round_rect(r, t.radius * 0.7, t.surface)
+    p.stroke_round_rect(r.inset(0.5), t.radius * 0.7, border, width=if open: 1.5 else: 1.0)
+    p.text_in(ui.rect(r.x + 12.0, r.y, max(0.0, r.w - 34.0), r.h), label, t.text, size=13.0, align=ui.LEFT)
+    # 右侧小箭头。
+    let ax = r.right() - 16.0
+    let ay = r.center_y()
+    p.begin()
+
+    if open:
+        p.move_to(ax - 4.0, ay + 2.0)
+        p.line_to(ax, ay - 2.5)
+        p.line_to(ax + 4.0, ay + 2.0)
+    else:
+        p.move_to(ax - 4.0, ay - 2.0)
+        p.line_to(ax, ay + 2.5)
+        p.line_to(ax + 4.0, ay - 2.0)
+
+    p.stroke(t.muted, 1.6)
+
+    if not open or len(items) == 0:
+        return
+
+    let item_h = 30.0
+    let menu = ui.rect(r.x, r.bottom() + 4.0, r.w, float(len(items)) * item_h + 8.0)
+    p.fill_round_rect(ui.rect(menu.x, menu.y + 2.0, menu.w, menu.h), t.radius * 0.8, t.border.alpha(0.6))
+    p.fill_round_rect(menu, t.radius * 0.8, t.surface)
+    p.stroke_round_rect(menu.inset(0.5), t.radius * 0.8, t.border)
+
+    for i, item in items:
+        let row = ui.rect(menu.x + 4.0, menu.y + 4.0 + float(i) * item_h, max(0.0, menu.w - 8.0), item_h)
+
+        if i == selected:
+            p.fill_round_rect(row, t.radius * 0.5, t.accent.alpha(0.14))
+        elif i == hover:
+            p.fill_round_rect(row, t.radius * 0.5, t.border.alpha(0.45))
+
+        let color = if i == selected: t.accent else: t.text
+        p.text_in(ui.rect(row.x + 8.0, row.y, max(0.0, row.w - 16.0), row.h), item, color, size=12.5, bold=i == selected, align=ui.LEFT)
+
+# 返回下拉菜单里 (x, y) 命中的项下标；没点中时返回 -1。
+pub fn dropdown_item_at(x: f64, y: f64, r: &ui.Rect, count: i64) -> i64:
+    if count <= 0:
+        return -1
+
+    let item_h = 30.0
+    let menu = ui.rect(r.x, r.bottom() + 4.0, r.w, float(count) * item_h + 8.0)
+
+    if not menu.contains(x, y):
+        return -1
+
+    let idx = int((y - menu.y - 4.0) / item_h)
+
+    if idx < 0 or idx >= count:
+        return -1
+
+    idx
+
+# 悬浮提示气泡：左上角在 (x, y)，根据文字宽度自动定尺寸。
+pub fn draw_tooltip(p: &ui.Painter, x: f64, y: f64, text: &string, t: &Theme):
+    let tw = ui.text_width(text, 12.0, false)
+    let box = ui.rect(x, y, tw + 20.0, 28.0)
+    p.fill_round_rect(ui.rect(box.x, box.y + 2.0, box.w, box.h), 6.0, ui.rgba(0x000000, 0.16))
+    p.fill_round_rect(box, 6.0, t.text)
+    p.text_in(box, text, t.surface, size=12.0)
+
+# 带表头与斑马纹的数据表格：selected 是选中的行下标（-1 无），hover 是悬停行下标。
+pub fn draw_table(p: &ui.Painter, r: &ui.Rect, headers: &[string], rows: &[[string]], selected: i64, t: &Theme, hover: i64 = -1):
+    let cols = len(headers)
+
+    if cols == 0 or r.w <= 0.0 or r.h <= 0.0:
+        return
+
+    p.fill_round_rect(r, t.radius * 0.8, t.surface)
+    p.stroke_round_rect(r.inset(0.5), t.radius * 0.8, t.border)
+    let head_h = 32.0
+    let row_h = 28.0
+    let col_w = r.w / float(cols)
+
+    p.fill_round_rect(ui.rect(r.x + 1.0, r.y + 1.0, max(0.0, r.w - 2.0), head_h), t.radius * 0.7, t.background)
+    p.line(r.x, r.y + head_h, r.right(), r.y + head_h, t.border, 1.0)
+
+    for c, h in headers:
+        let cell = ui.rect(r.x + float(c) * col_w + 10.0, r.y, max(0.0, col_w - 20.0), head_h)
+        p.text_in(cell, h, t.muted, size=12.0, bold=true, align=ui.LEFT)
+
+    p.save()
+    p.begin()
+    p.add_rect(ui.rect(r.x + 1.0, r.y + head_h, max(0.0, r.w - 2.0), max(0.0, r.h - head_h - 2.0)))
+    p.clip()
+
+    for i in range(len(rows)):
+        let y = r.y + head_h + float(i) * row_h
+
+        if y > r.bottom():
+            break
+
+        let band = ui.rect(r.x + 2.0, y, max(0.0, r.w - 4.0), row_h)
+
+        if i == selected:
+            p.fill_rect(band, t.accent.alpha(0.14))
+        elif i == hover:
+            p.fill_rect(band, t.border.alpha(0.4))
+        elif i % 2 == 1:
+            p.fill_rect(band, t.background.alpha(0.55))
+
+        let row = &rows[i]
+
+        for c in range(min(cols, len(row))):
+            let cell = ui.rect(r.x + float(c) * col_w + 10.0, y, max(0.0, col_w - 20.0), row_h)
+            p.text_in(cell, row[c], if i == selected: t.accent else: t.text, size=12.5, align=ui.LEFT)
+
+    p.restore()
+
+# 返回数据表格里 (x, y) 命中的行下标（不含表头）；没点中时返回 -1。
+pub fn table_row_at(x: f64, y: f64, r: &ui.Rect, count: i64) -> i64:
+    if count <= 0 or not r.contains(x, y):
+        return -1
+
+    let head_h = 32.0
+    let row_h = 28.0
+
+    if y < r.y + head_h:
+        return -1
+
+    let idx = int((y - r.y - head_h) / row_h)
+
+    if idx < 0 or idx >= count:
+        return -1
+
+    idx
+
+# 带圆角边框的图片预览框：把 RGBA8 像素按比例居中放进预览区域，可选底部说明文字。
+pub fn draw_image_box(p: &ui.Painter, r: &ui.Rect, img_width: i64, img_height: i64, rgba: &bytes, t: &Theme, caption: &string = "", opacity: f64 = 1.0):
+    p.fill_round_rect(r, t.radius, t.surface)
+    p.stroke_round_rect(r.inset(0.5), t.radius, t.border)
+    let cap_h = if caption == "": 0.0 else: 24.0
+    let box = ui.rect(r.x + 10.0, r.y + 10.0, max(0.0, r.w - 20.0), max(0.0, r.h - 20.0 - cap_h))
+
+    if box.w > 0.0 and box.h > 0.0:
+        p.save()
+        p.begin()
+        p.add_round_rect(box, max(2.0, t.radius - 4.0))
+        p.clip()
+        p.draw_image_fit(box, img_width, img_height, rgba, opacity=opacity)
+        p.restore()
+
+    if caption != "":
+        p.text_in(ui.rect(r.x + 10.0, r.bottom() - cap_h - 4.0, max(0.0, r.w - 20.0), cap_h), caption, t.muted, size=11.5)
