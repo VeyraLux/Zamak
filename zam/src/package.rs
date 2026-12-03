@@ -366,11 +366,7 @@ fn write_lock(path: &Path, locked: &BTreeMap<String, Locked>) -> Result<()> {
     fs::write(path, text).map_err(|e| format!("{}: {e}", path.display()))
 }
 
-pub fn git(args: &[&str], dir: Option<&Path>) -> Result<String> {
-    let mut command = Command::new("git");
-    if let Some(dir) = dir {
-        command.arg("-C").arg(dir);
-    }
+fn run_git(mut command: Command, args: &[&str]) -> Result<String> {
     let output = command
         .args(args)
         .env("GIT_TERMINAL_PROMPT", "0")
@@ -384,6 +380,21 @@ pub fn git(args: &[&str], dir: Option<&Path>) -> Result<String> {
         ));
     }
     Ok(String::from_utf8_lossy(&output.stdout).trim().to_owned())
+}
+
+pub fn git(args: &[&str], dir: Option<&Path>) -> Result<String> {
+    let mut command = Command::new("git");
+    if let Some(dir) = dir {
+        command.arg("-C").arg(dir);
+    }
+    run_git(command, args)
+}
+
+/// 在裸镜像仓库里执行 git 命令：显式传 `--git-dir`，以便兼容全局 `safe.bareRepository = explicit`。
+pub fn git_bare(repo: &Path, args: &[&str]) -> Result<String> {
+    let mut command = Command::new("git");
+    command.arg("--git-dir").arg(repo);
+    run_git(command, args)
 }
 
 /// 一个依赖包在本机的目录。
@@ -654,7 +665,8 @@ pub fn mirror(store: &Path, url: &str, refresh: bool) -> Result<PathBuf> {
             let _ = fs::remove_dir_all(&scratch);
         }
     } else if refresh {
-        git(
+        git_bare(
+            &repo,
             &[
                 "fetch",
                 "--quiet",
@@ -663,7 +675,6 @@ pub fn mirror(store: &Path, url: &str, refresh: bool) -> Result<PathBuf> {
                 url,
                 "+refs/heads/*:refs/heads/*",
             ],
-            Some(&repo),
         )?;
     }
     Ok(repo)
@@ -672,9 +683,9 @@ pub fn mirror(store: &Path, url: &str, refresh: bool) -> Result<PathBuf> {
 /// 把 rev（分支、标签、提交，缺省是默认分支）解析成提交哈希。
 fn fetch_commit(store: &Path, url: &str, rev: &str) -> Result<String> {
     let repo = mirror(store, url, true)?;
-    git(
+    git_bare(
+        &repo,
         &["rev-parse", "--verify", &format!("{rev}^{{commit}}")],
-        Some(&repo),
     )
     .map_err(|_| format!("cannot find rev {rev} in {url}"))
 }
@@ -689,12 +700,7 @@ fn checkout(store: &Path, name: &str, url: &str, commit: &str) -> Result<PathBuf
         return Ok(dir);
     }
     let mut repo = mirror(store, url, false)?;
-    if git(
-        &["cat-file", "-e", &format!("{commit}^{{commit}}")],
-        Some(&repo),
-    )
-    .is_err()
-    {
+    if git_bare(&repo, &["cat-file", "-e", &format!("{commit}^{{commit}}")]).is_err() {
         repo = mirror(store, url, true)?;
     }
     fs::create_dir_all(store.join("src")).map_err(|e| e.to_string())?;

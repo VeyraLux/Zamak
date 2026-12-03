@@ -305,7 +305,7 @@ impl Index {
             return Ok(fs::read_to_string(dir.join(file)).ok());
         }
         let mirror = self.mirror()?;
-        Ok(package::git(&["show", &format!("HEAD:{file}")], Some(&mirror)).ok())
+        Ok(package::git_bare(&mirror, &["show", &format!("HEAD:{file}")]).ok())
     }
 
     /// 条目文件的原文（`zam publish` 在后面追加新版本）。
@@ -350,16 +350,13 @@ impl Index {
                 .unwrap_or_default()
         } else {
             let mirror = self.mirror()?;
-            package::git(
-                &["ls-tree", "--name-only", "HEAD", "packages/"],
-                Some(&mirror),
-            )
-            .map(|text| {
-                text.lines()
-                    .map(|line| line.trim_start_matches("packages/").to_owned())
-                    .collect()
-            })
-            .unwrap_or_default()
+            package::git_bare(&mirror, &["ls-tree", "--name-only", "HEAD", "packages/"])
+                .map(|text| {
+                    text.lines()
+                        .map(|line| line.trim_start_matches("packages/").to_owned())
+                        .collect()
+                })
+                .unwrap_or_default()
         };
         let mut names: Vec<String> = files
             .iter()

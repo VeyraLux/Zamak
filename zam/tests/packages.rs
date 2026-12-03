@@ -483,3 +483,62 @@ fn registry_versions_resolve_lock_update_and_conflict() {
     fs::rename(&geo_remote, root.join("geo-remote-gone")).unwrap();
     assert_eq!(run(), "1.1.0\ngeo on mathx 1.1.0\n");
 }
+
+#[test]
+fn bare_mirror_works_with_safe_bare_repository_explicit() {
+    let root = std::env::temp_dir().join(format!("zam-bare-explicit-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&root);
+    let _workspace = Workspace(root.clone());
+    let cache = root.join("cache");
+
+    let dep = root.join("util");
+    write(
+        &dep.join("zam.toml"),
+        "[project]\nname = \"util\"\nmodules = \"src\"\n",
+    );
+    write(
+        &dep.join("src/util.zm"),
+        "pub fn ping() -> string: \"pong-v1\"\n",
+    );
+    git(&dep, &["init", "-q"]);
+    git(&dep, &["add", "-A"]);
+    git(&dep, &["commit", "-qm", "v1"]);
+
+    let app = root.join("app");
+    write(
+        &app.join("zam.toml"),
+        "[project]\nname = \"app\"\nentry = \"src/main.zm\"\nmodules = \"src\"\n",
+    );
+    write(
+        &app.join("src/main.zm"),
+        "use util\n\nfn main(): println(util.ping())\n",
+    );
+
+    let zam_explicit = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_zam"))
+            .args(args)
+            .current_dir(&app)
+            .env("ZAMAK_CACHE_DIR", &cache)
+            .env("ZAMAK_LANG", "en")
+            .env("GIT_CONFIG_COUNT", "1")
+            .env("GIT_CONFIG_KEY_0", "safe.bareRepository")
+            .env("GIT_CONFIG_VALUE_0", "explicit")
+            .output()
+            .unwrap()
+    };
+
+    let output = zam_explicit(&["add", "util", &url(&dep)]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    assert_eq!(stdout(&zam_explicit(&["run", "."])), "pong-v1\n");
+
+    // 推送新提交并在 safe.bareRepository=explicit 下刷新已有裸镜像：必须成功。
+    write(
+        &dep.join("src/util.zm"),
+        "pub fn ping() -> string: \"pong-v2\"\n",
+    );
+    git(&dep, &["add", "-A"]);
+    git(&dep, &["commit", "-qm", "v2"]);
+    let output = zam_explicit(&["update", "."]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    assert_eq!(stdout(&zam_explicit(&["run", "."])), "pong-v2\n");
+}
