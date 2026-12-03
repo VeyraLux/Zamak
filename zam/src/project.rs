@@ -40,7 +40,7 @@ pub fn cache_dir() -> PathBuf {
         })
 }
 
-fn atomic_write(path: &Path, bytes: &[u8]) -> Result<()> {
+fn atomic_write_if_absent(path: &Path, bytes: &[u8]) -> Result<bool> {
     let parent = path.parent().ok_or("output has no parent directory")?;
     fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     let temp = parent.join(format!(
@@ -59,15 +59,8 @@ fn atomic_write(path: &Path, bytes: &[u8]) -> Result<()> {
             .map_err(|e| e.to_string())?;
         drop(file);
         match fs::hard_link(&temp, path) {
-            Ok(()) => Ok(()),
-            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
-                let existing = fs::read(path).map_err(|e| e.to_string())?;
-                if existing == bytes {
-                    Ok(())
-                } else {
-                    Err(format!("corrupt cache entry {}", path.display()))
-                }
-            }
+            Ok(()) => Ok(true),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Ok(false),
             Err(e) => Err(e.to_string()),
         }
     })();
@@ -76,6 +69,18 @@ fn atomic_write(path: &Path, bytes: &[u8]) -> Result<()> {
         cleanup.map_err(|e| e.to_string())?;
     }
     result
+}
+
+fn atomic_write(path: &Path, bytes: &[u8]) -> Result<()> {
+    if atomic_write_if_absent(path, bytes)? {
+        return Ok(());
+    }
+    let existing = fs::read(path).map_err(|e| e.to_string())?;
+    if existing == bytes {
+        Ok(())
+    } else {
+        Err(format!("corrupt cache entry {}", path.display()))
+    }
 }
 
 struct Input {
@@ -2513,9 +2518,24 @@ fn native_cached(
     let cleanup = fs::remove_dir_all(&scratch);
     let bytes = result?;
     cleanup.map_err(|e| e.to_string())?;
-    atomic_write(&checksum, hash(&[&bytes]).as_bytes())?;
-    atomic_write(&path, &bytes)?;
-    Ok((bytes, false))
+    let digest = hash(&[&bytes]);
+    if atomic_write_if_absent(&checksum, digest.as_bytes())? {
+        atomic_write(&path, &bytes)?;
+        return Ok((bytes, false));
+    }
+    let existing = fs::read(&checksum).map_err(|e| e.to_string())?;
+    if existing == digest.as_bytes() {
+        atomic_write(&path, &bytes)?;
+        return Ok((bytes, false));
+    }
+    // 另一个进程已经在并发写同一缓存键：等它落盘后通过 `cached` 校验整对条目是否自洽。
+    for _ in 0..100 {
+        if let Some(canonical) = cached(cache, key, extension)? {
+            return Ok((canonical, true));
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    Err(format!("corrupt cache entry {}", checksum.display()))
 }
 
 /// 函数里声明过的所有局部名（`let`、循环变量、`catch` 绑定），不论作用域；方法调用的

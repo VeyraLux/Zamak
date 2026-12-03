@@ -370,3 +370,42 @@ fn object_bytes_ignore_linked_cache_paths() {
     );
     drop(workspace);
 }
+
+#[test]
+fn concurrent_cold_cache_builds_with_stdlib_never_corrupt() {
+    let root = std::env::temp_dir().join(format!("zam-conc-std-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&root);
+    fs::create_dir_all(&root).unwrap();
+    let _workspace = Workspace(root.clone());
+    let cache = root.join("cache");
+    let mut children = Vec::new();
+    for index in 0..8 {
+        let dir = root.join(format!("p-{index}"));
+        fs::create_dir_all(&dir).unwrap();
+        let source = dir.join("main.zm");
+        fs::write(
+            &source,
+            "use std/json\n\nfn main() -> !string:\n    let v = json.loads(r\"\"\"{\"k\": [1, 2]}\"\"\") catch e: json.Json.Null\n    println(json.dumps(v))\n",
+        )
+        .unwrap();
+        children.push(
+            Command::new(env!("CARGO_BIN_EXE_zam"))
+                .args(["build"])
+                .arg(&source)
+                .env("ZAMAK_CACHE_DIR", &cache)
+                .env("ZAMAK_LANG", "en")
+                .stdout(std::process::Stdio::piped())
+                .stderr(std::process::Stdio::piped())
+                .spawn()
+                .unwrap(),
+        );
+    }
+    for child in children {
+        let output = child.wait_with_output().unwrap();
+        assert!(
+            output.status.success(),
+            "concurrent stdlib build failed:\n{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+}
