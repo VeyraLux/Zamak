@@ -40,7 +40,24 @@ say "hi" to 2 people
 ```
 
 - `r"..."` is a raw string: backslashes stay as written, and there is no interpolation.
-- `"""..."""` can contain double quotes, and `r"""..."""` combines both. For now, a triple-quoted string must fit on one line.
+- `"""..."""` can contain double quotes and span multiple lines, preserving newlines directly. `r"""..."""` combines raw text with multi-line triple quotes, and `b"""..."""` creates multi-line raw byte buffers.
+
+```zamak
+fn main():
+    let poem = """line 1
+"quoted"
+line 3"""
+    let tmpl = r"""{keep}\nliteral"""
+    println(poem)
+    println(tmpl)
+```
+
+```text
+line 1
+"quoted"
+line 3
+{keep}\nliteral
+```
 
 ## Interpolation
 

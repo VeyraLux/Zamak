@@ -40,7 +40,24 @@ say "hi" to 2 people
 ```
 
 - `r"..."` 是原始字符串：反斜杠原样保留，也不做插值。
-- `"""..."""` 里可以直接写双引号；`r"""..."""` 两样都有。三引号字符串目前要写在同一行里。
+- `"""..."""` 里可以直接写双引号并跨越多行，原样保留换行；`r"""..."""` 把原始文本和多行三引号合在一起，`b"""..."""` 写出多行字节串。
+
+```zamak
+fn main():
+    let poem = """line 1
+"quoted"
+line 3"""
+    let tmpl = r"""{keep}\nliteral"""
+    println(poem)
+    println(tmpl)
+```
+
+```text
+line 1
+"quoted"
+line 3
+{keep}\nliteral
+```
 
 ## 插值
 

@@ -173,6 +173,23 @@ Guido is missing
 
 Because the result is an `Option[i64]`, not an `i64`, you can't use it as a number by accident. `match` makes you decide what happens when it's missing.
 
+When you only need a quick check or fallback value, `Option[T]` also provides `is_some()`, `is_none()`, `unwrap()` (stops if `None`), and `unwrap_or(fallback)`:
+
+```zamak
+fn main():
+    let hit: Option[i64] = Option.Some(7)
+    let miss: Option[i64] = Option.None
+    println(f"{hit.is_some()} {miss.is_none()}")
+    println(hit.unwrap())
+    println(miss.unwrap_or(0))
+```
+
+```text
+true true
+7
+0
+```
+
 ## Generic enums
 
 Like structs, enums can take type parameters. `Option[T]` is one; you can declare your own:

@@ -39,8 +39,8 @@ Zamak keeps Python's names and rules wherever it can. This appendix lists what s
 | `2 ** 100` | `bigint.from_int(2).pow(100)` | `i64` has a fixed size; `std/bigint` grows as Python's `int` does. |
 | `import tkinter` | `use std/ui` | `ui.window`, `ui.button`, `app.on_click(button, f)`, `app.run(window, state)`; native controls. |
 | `import threading`, `queue`, `concurrent.futures` | `use std/thread` | `thread.spawn(f, x)`, then `t.join()?`; `thread.Queue[T]`. |
-| `import re`, `json`, `subprocess`, `hashlib`, `base64` | `use std/re`, `std/json`, `std/process`, `std/hashlib`, `std/base64` | Same function names; `re` has no backreferences or lookaround. |
-| `r"\d+"`, `"""..."""` | The same | A triple-quoted string must fit on one line for now. |
+| `import re`, `json`, `csv`, `zlib`, `gzip`, `subprocess`, `hashlib`, `base64` | `use std/re`, `std/json`, `std/csv`, `std/zlib`, `std/process`, `std/hashlib`, `std/base64` | Same function names; `re` has no backreferences or lookaround. |
+| `r"\d+"`, `"""..."""`, `r"""..."""` | The same | Multi-line triple-quoted strings (`"""..."""`, `r"""..."""`, `b"""..."""`) keep newlines as written. |
 | `{1, 2}`, `set()` | `{1, 2}`; an empty set: `let s: {i64} = {}` | Values are `i64` or `string`. |
 | `def f(x, n=1)`, `f(x, n=2)` | `fn f(x: i64, n: i64 = 1)`, `f(x, n=2)` | A default value is a constant, such as `1`, `[]`, or `{}`. |
 | `b"\x00"`, `s.encode()`, `b.decode()` | The same, and the type is `bytes` | Indexing gives an integer from 0 to 255. |

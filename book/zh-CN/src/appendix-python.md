@@ -39,8 +39,8 @@ Zamak 尽可能沿用 Python 的名字和规则。这篇附录列出哪些与 Py
 | `import datetime` | `use std/datetime` | `datetime.today()`、`date_from_iso(s)`、`end - start`、`datetime.timedelta(hours=1)`、`t.strftime(fmt)`。 |
 | `import tkinter` | `use std/ui` | `ui.window`、`ui.button`、`app.on_click(button, f)`、`app.run(window, state)`；用系统原生控件。 |
 | `import threading`、`queue`、`concurrent.futures` | `use std/thread` | `thread.spawn(f, x)` 后 `t.join()?`；`thread.Queue[T]`。 |
-| `import re`、`json`、`subprocess`、`hashlib`、`base64` | `use std/re`、`std/json`、`std/process`、`std/hashlib`、`std/base64` | 函数名同 Python；`re` 不支持反向引用与环视。 |
-| `r"\d+"`、`"""..."""` | 相同 | 三引号字符串目前要写在同一行。 |
+| `import re`、`json`、`csv`、`zlib`、`gzip`、`subprocess`、`hashlib`、`base64` | `use std/re`、`std/json`、`std/csv`、`std/zlib`、`std/process`、`std/hashlib`、`std/base64` | 函数名同 Python；`re` 不支持反向引用与环视。 |
+| `r"\d+"`、`"""..."""`、`r"""..."""` | 相同 | 三引号字符串（`"""..."""`、`r"""..."""`、`b"""..."""`）支持跨行并原样保留换行。 |
 | `{1, 2}`、`set()` | `{1, 2}`；空集合：`let s: {i64} = {}` | 值是 `i64` 或 `string`。 |
 | `def f(x, n=1)`、`f(x, n=2)` | `fn f(x: i64, n: i64 = 1)`、`f(x, n=2)` | 默认值只能是常量，如 `1`、`[]`、`{}`。 |
 | `b"\x00"`、`s.encode()`、`b.decode()` | 写法相同，类型叫 `bytes` | 下标读出 0–255 的整数。 |

@@ -521,9 +521,9 @@ fn main() -> !string:
 | `http.post(url, body, content_type="text/plain; charset=utf-8")`、`http.post_json(url, value)` | POST 文字，或把任何值写成 JSON 发出去。两者也接受 `params` 和 `headers`。 |
 | `http.request(method, url, body, headers)` | 任意方法，自己给请求头与 `bytes` 请求体。 |
 | `http.urljoin(base, link)` | 按网页地址补全链接，与 Python 的 `urllib.parse.urljoin` 相同。 |
-| `Response` | `status`、`reason`、`headers`（键是小写）、`body`，以及 `text()`、`json()`、`ok()`。 |
+| `Response` | `status`、`reason`、`url`（跟随重定向后的最终 URL）、`headers`（键是小写）、`body`，以及 `text()`、`json()`、`ok()`。 |
 
-服务端：`http.serve(host, port, handler)` 一直处理请求，每个请求交给 `handler`，它返回的 `Response` 发回给客户端。几个线程同时处理请求，一个慢请求不会挡住别的请求：
+服务端：`http.serve(host, port, handler)`（或用 `http.serve_with(host, port, state, handler)`、`http.serve_one_with` 给每个请求传入复制的状态）一直处理请求，每个请求交给 `handler`，它返回的 `Response` 发回给客户端。几个线程同时处理请求，一个慢请求不会挡住别的请求：
 
 ```zamak,ignore
 use std/http
@@ -638,12 +638,55 @@ hello
 
 `std/hashlib` 有 `sha256`、`sha1`、`md5` 和 `hmac_sha256(key, data)`，结果是 `bytes`。`std/base64` 有 `b64encode`、`b64decode` 和 URL 安全的 `urlsafe_b64encode`、`urlsafe_b64decode`。
 
+## 压缩：std/zlib
+
+```zamak
+use std/zlib
+
+fn main() -> !string:
+    println(zlib.crc32(b"123456789"))
+    let packed = zlib.gzip_compress(b"hello zamak")?
+    let back = zlib.gzip_decompress(&packed)?.decode()?
+    println(back == "hello zamak")
+```
+
+```text
+3421780262
+true
+```
+
+`std/zlib` 完全用纯 Zamak 实现，提供 `crc32`、`adler32`、`compress(data, level=6)`、`decompress`、`deflate(data, level=6)`、`inflate`、`gzip_compress` 与 `gzip_decompress`。
+
+## CSV 与图像：std/csv 和 std/image
+
+```zamak
+use std/csv
+use std/image
+
+fn main() -> !string:
+    let rows = csv.parse("item,qty\npen,3\nbook,1\n")?
+    println(f"{len(rows)} {rows[1][0]}")
+    let img = image.new(4, 2, r=10, g=20, b=30)?
+    let png = image.encode_png(&img)?
+    let dec = image.decode_png(&png)?
+    let px = dec.get_pixel(0, 0)?
+    println(f"{dec.width}x{dec.height} {px.0},{px.1},{px.2}")
+```
+
+```text
+3 pen
+4x2 10,20,30
+```
+
+- `std/csv`：按 RFC 4180 提供 `parse`、`parse_dicts`、`format`、`format_dicts`、`read`、`read_dicts` 与 `write`，支持可选 `delimiter`。
+- `std/image`：纯 Zamak 实现 RGBA8 像素的 `Image` 与 PNG、基线 JPEG 编解码（`new`、`from_rgba`、`load`、`save`、`decode`、`encode_png`、`decode_png`、`encode_jpeg`、`decode_jpeg`），以及 `crop`、`resize`、`flip_horizontal`、`flip_vertical`、`fill`、`get_pixel`、`set_pixel`。在 `std/ui` 画布里可用 `Painter.draw_image` 和 `Painter.draw_image_fit` 直接绘制。
+
 ## 小结
 
 - `len`、`int`、`sorted` 这样的内置函数不用导入。
 - `std/io`、`std/env`、`std/fs`、`std/path` 处理输入、参数和文件；`std/bytes` 处理原始字节。
 - `std/math`、`std/fmt`、`std/time`、`std/random` 处理数字、格式、时钟和随机数。
-- `std/process`、`std/json`、`std/re`、`std/hashlib`、`std/base64` 运行程序、读写 JSON、匹配文字、计算哈希。
+- `std/process`、`std/json`、`std/csv`、`std/zlib`、`std/image`、`std/re`、`std/hashlib`、`std/base64` 运行程序、读写结构化数据、压缩、编解码图像、匹配文字并计算哈希。
 - `std/sqlite` 把数据存进 SQLite 数据库，查询结果直接读成结构体。
 - `std/thread` 启动线程（`thread.spawn`），线程之间用 `Queue` 传递数据。
 - 可能失败的函数返回错误，用 `?` 或 `catch` 处理。

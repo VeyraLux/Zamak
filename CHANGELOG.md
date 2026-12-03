@@ -5,6 +5,18 @@ and this file is the source for the text of each GitHub release.
 
 <!-- 中文版在下半部分。Chinese version: scroll down or search for "## 0.1.1（中文）". -->
 
+## 0.2.3
+
+Released 2026-12-03.
+
+This release adds pure-Zamak `std/zlib`, `std/image`, and `std/csv` standard library modules, native canvas image drawing across Windows, macOS, and Linux, expanded `std/widgets` controls and easing helpers, multi-line triple-quoted strings, explicit call-site type arguments, `Option[T]` convenience methods, stateful `std/http` server handlers with `Response.url`, moved-value drop elision in C code generation, and reliability fixes for bare Git mirrors and concurrent build caches. Nothing breaks: programs that built with 0.2.2 build the same way.
+
+- **Pure-Zamak `std/zlib`, `std/image`, and `std/csv`.** `std/zlib` implements CRC-32, Adler-32, DEFLATE (`deflate`/`inflate`), zlib (`compress`/`decompress`), and gzip (`gzip_compress`/`gzip_decompress`). `std/image` provides an RGBA8 `Image` with PNG and baseline JPEG codecs (`new`, `from_rgba`, `load`, `save`, `decode`, `encode_png`/`decode_png`, `encode_jpeg`/`decode_jpeg`), plus `crop`, `resize` (bilinear), `flip_horizontal`, `flip_vertical`, `fill`, `get_pixel`, and `set_pixel`. `std/csv` parses and formats RFC 4180 CSV (`parse`, `parse_dicts`, `format`, `format_dicts`, `read`, `read_dicts`, `write`) with custom delimiters.
+- **Native canvas bitmaps and expanded `std/widgets`.** `Painter.draw_image` and `Painter.draw_image_fit` paint RGBA8 `bytes` buffers natively through Direct2D on Windows, CoreGraphics on macOS, and Cairo on Linux. `std/widgets` adds `draw_text_field`, `draw_tabs`/`tab_at`, `draw_dropdown`/`dropdown_item_at`, `draw_tooltip`, `draw_table`/`table_row_at`, `draw_image_box`, and easing/interpolation helpers (`clamp01`, `lerp`, `ease_in`, `ease_out`, `ease_in_out`, `ease_out_cubic`, `ease_in_out_cubic`). See `examples/values/image_csv.zm` and `examples/ui/image_preview.zm`.
+- **Multi-line triple-quoted strings, `Option[T]` methods, and explicit type arguments.** `"""..."""`, `r"""..."""`, and `b"""..."""` can span multiple lines while keeping newlines and interior indentation intact (`zam fmt` preserves interior and closing lines verbatim). `Option[T]` adds `is_some()`, `is_none()`, `unwrap()`, and `unwrap_or(fallback)`. Calls also accept explicit type arguments in brackets before arguments (`f[T](x)`, `obj.m[U](x)`, and `thread.spawn[T](work, args...)`), such as `json.decode[User](text)?`.
+- **`std/http` improvements.** `http.Response` records `url` with the final URL after redirects. `http.serve_with` and `http.serve_one_with` let request handlers borrow per-worker copied state and fail with `?`/`fail` (mapped to HTTP 500 responses).
+- **Performance, editor support, and reliability.** C code generation now tracks moved-out owned locals and elides redundant cleanup drops at scope exits (on `binarytrees` in the Windows GCC comparison suite, inner compute time dropped 7.2% from 291.1 ms to 270.1 ms and outer runtime from 306.7 ms to 294.2 ms, with binary size down 575 B). `package::git_bare` passes `--git-dir` so bare repository mirrors work under `safe.bareRepository = explicit`, and `native_cached` claims `.sha256` atomically and reuses intact entries written concurrently by another process. The Zed tree-sitter grammar tightens single-line vs indented block rules and adds 0.2.3 syntax alongside VS Code TextMate syntax updates.
+
 ## 0.2.2
 
 Released 2026-11-29.
@@ -383,6 +395,18 @@ interop layer, and the `zam lsp` server. Everything under "new in this release" 
 this preview.
 
 ---
+
+## 0.2.3（中文）
+
+2026-12-03 发布。
+
+这一版新增纯 Zamak 实现的 `std/zlib`、`std/image` 与 `std/csv` 标准库模块，在 Windows、macOS、Linux 上原生支持画布贴图并扩充了 `std/widgets` 组件与缓动函数，支持跨行三引号字符串、调用处显式类型实参、`Option[T]` 便利方法、`std/http` 的 `Response.url` 与带状态可失败服务端 handler，并在 C 代码生成中加入移走后抵消释放优化，同时修复裸镜像与并发构建缓存问题。没有不兼容的改动：0.2.2 能编译的程序照样能编译。
+
+- **纯 Zamak 的 `std/zlib`、`std/image` 与 `std/csv`。** `std/zlib` 实现 CRC-32、Adler-32、DEFLATE（`deflate`/`inflate`）、zlib（`compress`/`decompress`）和 gzip（`gzip_compress`/`gzip_decompress`）。`std/image` 提供 RGBA8 像素 `Image`、PNG 与基线 JPEG 编解码（`new`、`from_rgba`、`load`、`save`、`decode`、`encode_png`/`decode_png`、`encode_jpeg`/`decode_jpeg`），以及裁剪 `crop`、双线性缩放 `resize`、`flip_horizontal`、`flip_vertical`、`fill`、`get_pixel` 与 `set_pixel`。`std/csv` 按 RFC 4180 提供 `parse`、`parse_dicts`、`format`、`format_dicts`、`read`、`read_dicts` 与 `write`，支持自定义分隔符。
+- **原生画布贴图与扩充 `std/widgets`。** `Painter.draw_image` 和 `Painter.draw_image_fit` 通过 Windows Direct2D、macOS CoreGraphics 与 Linux Cairo 原生绘制 RGBA8 `bytes` 位图。`std/widgets` 新增 `draw_text_field`、`draw_tabs`/`tab_at`、`draw_dropdown`/`dropdown_item_at`、`draw_tooltip`、`draw_table`/`table_row_at`、`draw_image_box` 与缓动辅助函数（`clamp01`、`lerp`、`ease_in`、`ease_out`、`ease_in_out`、`ease_out_cubic`、`ease_in_out_cubic`）。见示例 `examples/values/image_csv.zm` 和 `examples/ui/image_preview.zm`。
+- **跨行三引号、`Option[T]` 方法与显式类型实参。** `"""..."""`、`r"""..."""`、`b"""..."""` 支持跨行，直接保留换行和内部缩进（`zam fmt` 原样保留内部与闭合行）。`Option[T]` 新增 `is_some()`、`is_none()`、`unwrap()` 和 `unwrap_or(fallback)`。函数或方法调用支持在圆括号前显式传类型实参（`f[T](x)`、`obj.m[U](x)` 与 `thread.spawn[T](work, args...)`），例如 `json.decode[User](text)?`。
+- **`std/http` 增强。** `http.Response` 记录重定向后的最终地址 `url`；`http.serve_with` 与 `http.serve_one_with` 支持为每个工作线程传入状态副本，且允许 handler 通过 `?`/`fail` 返回错误并自动映射为 HTTP 500 响应。
+- **性能、编辑器支持与可靠性。** C 代码生成器跟踪已移走的局部变量所有权，并在作用域退出时略过冗余的释放（Windows GCC 对比套件中的 `binarytrees` 内循环耗时从 291.1 ms 降至 270.1 ms，降幅 7.2%；外部运行时间从 306.7 ms 降至 294.2 ms；可执行文件体积减少 575 字节）。`package::git_bare` 通过 `--git-dir` 调用 Git，兼容全局 `safe.bareRepository = explicit`；`native_cached` 原子写入 `.sha256` 并等待并发进程完成写盘后复用缓存。Zed tree-sitter 语法收紧了同行与缩进块规则并同步 0.2.3 语法，VS Code TextMate 语法一并更新。
 
 ## 0.2.2（中文）
 

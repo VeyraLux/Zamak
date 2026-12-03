@@ -31,6 +31,19 @@ Every number in this file can be reproduced with those commands. `--languages` a
 
 The programs themselves are in [programs/](programs), one file per language per task. `programs/c/binarytrees_arena.c` is the arena variant used by `c-arena`; it is a separate file rather than a flag so the diff against `binarytrees.c` is readable.
 
+## Results (2026-12-03)
+
+Windows, zam 0.2.3 (GCC back end, `ff2c0c8` with moved-value drop elision), GCC 16.1.0, rustc 1.99.0, Go 1.26.4, OpenJDK 11.0.28, Node.js 26.3.0, Python 3.11.9 (`results/compare-20261203-214255/results.json`). Compared with the pre-optimization baseline on the same build (`results/compare-20261203-212858/results.json`), moved-value drop elision lowered Zamak `binary-trees` outer time from 306.7 ms to 294.2 ms (inner compute from 291.1 ms to 270.1 ms, -7.2%) and binary size from 79,754 B to 79,179 B. Matched-flag `c-unroll` and `c-arena` controls were not re-run in this batch; see the 2026-10-21 control measurements below for the `malloc` vs arena breakdown.
+
+| Measurement | Zamak | C | Rust | Go | Java | Node.js | Python |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| n-body | 181 ms | 154 ms | 92 ms | 186 ms | 389 ms | 371 ms | 18.71 s |
+| spectral-norm | 211 ms | 220 ms | 205 ms | 329 ms | 738 ms | 542 ms | 48.68 s |
+| fannkuch-redux | 210 ms | 203 ms | 209 ms | 221 ms | 421 ms | 350 ms | 12.35 s |
+| binary-trees | 294 ms | 1.04 s | 1.18 s | 519 ms | 417 ms | 440 ms | 2.83 s |
+| primes | 200 ms | 512 ms | 196 ms | 522 ms | 655 ms | 321 ms | 9.02 s |
+| word frequency | 148 ms | 133 ms | 255 ms | 196 ms | 705 ms | 1.04 s | 758 ms |
+
 ## Results (2026-10-21)
 
 Windows 10, zam 0.1.1 (GCC back end), GCC 16.1.0, rustc 1.99.0, Go 1.26.4, OpenJDK 11.0.28, Node.js 26.3.0, Python 3.11.9. Zamak and C report their own compute time on every program, the other languages on n-body only, and both C controls ran in the same batch as everything else.

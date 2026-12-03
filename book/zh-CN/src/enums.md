@@ -173,6 +173,23 @@ Guido is missing
 
 因为结果是 `Option[i64]` 而不是 `i64`，你不会不小心把它当数字用。`match` 迫使你决定值不存在时该怎么办。
 
+只需要简单判空或给出回退值时，`Option[T]` 还提供 `is_some()`、`is_none()`、`unwrap()`（遇到 `None` 时终止）以及 `unwrap_or(fallback)` 方法：
+
+```zamak
+fn main():
+    let hit: Option[i64] = Option.Some(7)
+    let miss: Option[i64] = Option.None
+    println(f"{hit.is_some()} {miss.is_none()}")
+    println(hit.unwrap())
+    println(miss.unwrap_or(0))
+```
+
+```text
+true true
+7
+0
+```
+
 ## 泛型枚举
 
 和结构体一样，枚举也可以带类型参数。`Option[T]` 就是一个，你也可以声明自己的：

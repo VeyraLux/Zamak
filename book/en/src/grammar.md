@@ -224,7 +224,7 @@ struct Pair[A, B]:
 let p = Pair(i64, string)(first: 1, second: "one")
 ```
 
-Generics are monomorphized today: one copy per type. The call site infers the type arguments from the arguments.
+Generics are monomorphized today: one copy per type. The call site infers type arguments from arguments, or accepts explicit type arguments in brackets such as `f[i64](x)`.
 
 See [Functions](functions.md).
 
@@ -258,6 +258,9 @@ See [Calling C](c-libraries.md).
 | `std/fmt` | Fixed decimal places |
 | `std/process` | Run other programs, read their output and exit code |
 | `std/json` | Parse and write JSON |
+| `std/csv` | Parse and format CSV rows and records |
+| `std/zlib` | DEFLATE, zlib, gzip compression and CRC-32 / Adler-32 |
+| `std/image` | RGBA8 pixel manipulation, PNG and baseline JPEG codecs |
 | `std/net`, `std/http` | TCP connections and listeners; HTTP client and server |
 | `std/re` | Regular expressions |
 | `std/thread` | Threads (`spawn`, `join`) and queues between them |

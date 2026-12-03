@@ -114,7 +114,7 @@ To make a control of your own, combine existing ones: write a function that buil
 
 `ui.canvas()` is an empty area that you draw yourself. `app.on_draw(canvas, f)` calls `f` with a `Painter` whenever the area needs drawing, and `app.on_mouse` and `app.on_key` deliver mouse and keyboard events. When your state changes, call `canvas.redraw()`, and `on_draw` runs again.
 
-`std/widgets` is a set of controls drawn this way: switches, buttons, sliders, check boxes, progress bars and rings, line and bar charts, cards, and badges, in a light and a dark theme. Each one is an ordinary function that draws from the values you pass in, so the state stays in your own struct:
+`std/widgets` is a set of controls drawn this way: switches, buttons, sliders, check boxes, text fields, tabs, dropdowns, tooltips, tables, image boxes, progress bars and rings, line and bar charts, cards, badges, and easing curves (`lerp`, `clamp01`, `ease_in_out_cubic`), in a light and a dark theme. Each one is an ordinary function that draws from the values you pass in, so the state stays in your own struct:
 
 ```zamak,ignore
 use std/ui
@@ -153,7 +153,7 @@ fn main():
     app.run(window, State(canvas: canvas, on: false, hover: false))
 ```
 
-- The `Painter` draws paths (`move_to`, `line_to`, `curve_to`, `arc`, `add_rect`, `add_round_rect`, `add_circle`) and fills them with a color, a linear gradient, or a radial gradient, or strokes them. `fill_rect`, `fill_round_rect`, `fill_circle`, `line`, `text`, and `text_in` do it in one call. `save`, `translate`, `rotate`, `scale`, `clip`, and `restore` change where you draw.
+- The `Painter` draws paths (`move_to`, `line_to`, `curve_to`, `arc`, `add_rect`, `add_round_rect`, `add_circle`) and fills them with a color, a linear gradient, or a radial gradient, or strokes them. `fill_rect`, `fill_round_rect`, `fill_circle`, `line`, `text`, `text_in`, `draw_image`, and `draw_image_fit` (for RGBA8 `bytes` buffers such as `std/image` pixels) do it in one call. `save`, `translate`, `rotate`, `scale`, `clip`, and `restore` change where you draw.
 - Colors come from `ui.rgb(0x4F6BED)` or `ui.rgba(hex, alpha)`; `color.mix(other, t)`, `lighter`, `darker`, and `alpha` derive new ones. `ui.rect(x, y, w, h)` has `contains(x, y)` for hit testing.
 - A `Mouse` has `x()`, `y()`, `down()` and `up()` (1 is the left button), `clicks()`, and `dragging()`. A `Key` has `name()`, such as `"a"` or `"Left"`, `released()`, and `modifiers()`.
 - Every widget is a few lines of code in `std/widgets`. To change how one looks, copy it into your program and edit it; to add a new one, write a function that draws on a `Painter`. Fields of `widgets.Theme` are public, so `widgets.dark()` with a different `accent` is your own theme.

@@ -224,7 +224,7 @@ struct Pair[A, B]:
 let p = Pair(i64, string)(first: 1, second: "one")
 ```
 
-泛型目前按类型各生成一份代码（单态化）。调用处按实参推断类型参数。
+泛型目前按类型各生成一份代码（单态化）。调用处按实参推断类型参数，也可以在方括号里显式写出类型实参，例如 `f[i64](x)`。
 
 详见[函数](functions.md)。
 
@@ -258,6 +258,9 @@ fn main():
 | `std/fmt` | 保留小数位 |
 | `std/process` | 运行其他程序，取得输出与退出码 |
 | `std/json` | 解析与生成 JSON |
+| `std/csv` | 解析与生成 RFC 4180 CSV 行和字典 |
+| `std/zlib` | DEFLATE、zlib、gzip 压缩与 CRC-32 / Adler-32 |
+| `std/image` | RGBA8 像素操作，PNG 与基线 JPEG 编解码 |
 | `std/net`、`std/http` | TCP 连接与监听；HTTP 客户端与服务端 |
 | `std/re` | 正则表达式 |
 | `std/thread` | 线程（`spawn`、`join`）与线程之间的队列 |

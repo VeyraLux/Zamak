@@ -150,7 +150,25 @@ fn main():
 2.5
 ```
 
-You don't name the type at the call; Zamak infers `T` from the arguments. When `T` appears only in the return type, Zamak infers it from the annotation of the variable that takes the result: `let b: Box[i64] = empty()`. It then compiles a separate version of the function for each type, so generic code runs as fast as code written for one type. The compiler checks the body for each type you use, so calling `largest` on a type that doesn't support `>` is a compile-time error.
+You don't name the type at the call by default; Zamak infers `T` from the arguments. When `T` appears only in the return type (such as `json.loads` helpers) or when you want the type explicit, pass type arguments in brackets before the call arguments:
+
+```zamak
+struct Box[T]:
+    value: T
+
+fn wrap[T](v: T) -> Box[T]:
+    Box(value: v)
+
+fn main():
+    let boxed = wrap[i64](42)
+    println(boxed.value)
+```
+
+```text
+42
+```
+
+You can also annotate the receiving variable (`let b: Box[i64] = empty()`). Zamak compiles a separate version of the function for each concrete type, so generic code runs as fast as code written for one type. The compiler checks the body for each type you use, so calling `largest` on a type that doesn't support `>` is a compile-time error.
 
 ## Functions as values
 

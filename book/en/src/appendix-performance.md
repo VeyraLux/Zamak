@@ -4,16 +4,16 @@ Zamak compiles through C, so well-written Zamak code usually runs within a few p
 
 ## Measured results
 
-The repository's [comparison benchmark](https://github.com/VeyraLux/Zamak/tree/main/bench/compare) runs the same programs in seven languages on one machine (Windows 10, with GCC compiling both C and Zamak). Run time in milliseconds from the 2026-10-21 run (lower is better):
+The repository's [comparison benchmark](https://github.com/VeyraLux/Zamak/tree/main/bench/compare) runs the same programs in seven languages on one machine (Windows, with GCC 16.1.0 compiling both C and Zamak). Run time in milliseconds from the 2026-12-03 run (`compare-20261203-214255`, lower is better):
 
 | Program | Zamak | C | Rust | Go | Java | Node.js | Python |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| n-body | 208 | 201 | 118 | 254 | 404 | 418 | 18,110 |
-| spectral-norm | 207 | 201 | 217 | 286 | 732 | 510 | 47,910 |
-| fannkuch-redux | 209 | 213 | 221 | 257 | 453 | 371 | 13,960 |
-| binary-trees | 322 | 1,040 | 1,130 | 584 | 455 | 426 | 2,410 |
-| primes | 290 | 628 | 239 | 639 | 946 | 379 | 11,340 |
-| word frequency | 158 | 165 | 191 | 213 | 997 | 1,040 | 819 |
+| n-body | 181 | 154 | 92 | 186 | 389 | 371 | 18,712 |
+| spectral-norm | 211 | 220 | 205 | 329 | 738 | 542 | 48,677 |
+| fannkuch-redux | 210 | 203 | 209 | 221 | 421 | 350 | 12,353 |
+| binary-trees | 294 | 1,035 | 1,178 | 519 | 417 | 440 | 2,828 |
+| primes | 200 | 512 | 196 | 522 | 655 | 321 | 9,018 |
+| word frequency | 148 | 133 | 255 | 196 | 705 | 1,036 | 758 |
 
 Read the table with these caveats:
 

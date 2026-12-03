@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.3
+
+- Highlighting for multi-line triple-quoted strings (`"""..."""`, `r"""..."""`, `b"""..."""`) and explicit call-site type arguments (`f[T](x)`).
+- Released alongside Zamak 0.2.3. `zam lsp` provides completion, hover, and diagnostics for `Option[T]` methods, `http.Response.url`, `http.serve_with`/`serve_one_with`, `Painter.draw_image`/`draw_image_fit`, expanded `std/widgets`, `std/zlib`, `std/image`, and `std/csv`.
+
 ## 0.2.2
 
 - Released alongside Zamak 0.2.2. `zam lsp` provides completion and hover for the new `fs.open_folder` function and the updated `process.run` signature (`show_console=false`).

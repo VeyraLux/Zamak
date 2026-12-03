@@ -521,9 +521,9 @@ fn main() -> !string:
 | `http.post(url, body, content_type="text/plain; charset=utf-8")`, `http.post_json(url, value)` | Posts text, or any value as JSON. Both take `params` and `headers` too. |
 | `http.request(method, url, body, headers)` | Any method, with your own headers and a `bytes` body. |
 | `http.urljoin(base, link)` | Resolves a link against a page's URL, like Python's `urllib.parse.urljoin`. |
-| `Response` | `status`, `reason`, `headers` (lowercase keys), and `body`, plus `text()`, `json()`, and `ok()`. |
+| `Response` | `status`, `reason`, `url` (final URL after redirects), `headers` (lowercase keys), and `body`, plus `text()`, `json()`, and `ok()`. |
 
-On the server side, `http.serve(host, port, handler)` handles requests until the program stops. Each request goes to `handler`, and the `Response` it returns goes back to the client. Several threads handle requests at the same time, so one slow request doesn't hold up the others:
+On the server side, `http.serve(host, port, handler)` (or `http.serve_with(host, port, state, handler)` to pass shared state copied to each request handler, plus `http.serve_one_with`) handles requests until the program stops. Each request goes to `handler`, and the `Response` it returns goes back to the client. Several threads handle requests at the same time, so one slow request doesn't hold up the others:
 
 ```zamak,ignore
 use std/http
@@ -638,12 +638,55 @@ hello
 
 `std/hashlib` has `sha256`, `sha1`, `md5`, and `hmac_sha256(key, data)`, which return `bytes`. `std/base64` has `b64encode`, `b64decode`, and the URL-safe `urlsafe_b64encode` and `urlsafe_b64decode`.
 
+## Compression: std/zlib
+
+```zamak
+use std/zlib
+
+fn main() -> !string:
+    println(zlib.crc32(b"123456789"))
+    let packed = zlib.gzip_compress(b"hello zamak")?
+    let back = zlib.gzip_decompress(&packed)?.decode()?
+    println(back == "hello zamak")
+```
+
+```text
+3421780262
+true
+```
+
+`std/zlib` is implemented in pure Zamak and provides `crc32`, `adler32`, `compress(data, level=6)`, `decompress`, `deflate(data, level=6)`, `inflate`, `gzip_compress`, and `gzip_decompress`.
+
+## CSV and images: std/csv and std/image
+
+```zamak
+use std/csv
+use std/image
+
+fn main() -> !string:
+    let rows = csv.parse("item,qty\npen,3\nbook,1\n")?
+    println(f"{len(rows)} {rows[1][0]}")
+    let img = image.new(4, 2, r=10, g=20, b=30)?
+    let png = image.encode_png(&img)?
+    let dec = image.decode_png(&png)?
+    let px = dec.get_pixel(0, 0)?
+    println(f"{dec.width}x{dec.height} {px.0},{px.1},{px.2}")
+```
+
+```text
+3 pen
+4x2 10,20,30
+```
+
+- `std/csv`: `parse`, `parse_dicts`, `format`, `format_dicts`, `read`, `read_dicts`, and `write` follow RFC 4180 and accept an optional `delimiter`.
+- `std/image`: pure-Zamak RGBA8 `Image` with PNG and baseline JPEG codecs (`new`, `from_rgba`, `load`, `save`, `decode`, `encode_png`, `decode_png`, `encode_jpeg`, `decode_jpeg`), plus `crop`, `resize`, `flip_horizontal`, `flip_vertical`, `fill`, `get_pixel`, and `set_pixel`. Paint images directly onto a `std/ui` canvas with `Painter.draw_image` and `Painter.draw_image_fit`.
+
 ## Summary
 
 - Built-in functions such as `len`, `int`, and `sorted` need no import.
 - `std/io`, `std/env`, `std/fs`, and `std/path` handle input, arguments, and files; `std/bytes` handles raw bytes.
 - `std/math`, `std/fmt`, `std/time`, and `std/random` handle numbers, formatting, clocks, and randomness.
-- `std/process`, `std/json`, `std/re`, `std/hashlib`, and `std/base64` run programs, read and write JSON, match text, and compute hashes.
+- `std/process`, `std/json`, `std/csv`, `std/zlib`, `std/image`, `std/re`, `std/hashlib`, and `std/base64` run programs, handle structured data, compress payloads, decode and encode images, match text, and compute hashes.
 - `std/sqlite` stores data in a SQLite database and reads rows back as structs.
 - `std/thread` starts threads with `thread.spawn`, and threads pass data through a `Queue`.
 - Functions that can fail return errors that you handle with `?` or `catch`.

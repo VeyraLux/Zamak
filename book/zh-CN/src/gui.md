@@ -114,7 +114,7 @@ match app.window.open_file():
 
 `ui.canvas()` 是一块空白区域，画什么由你决定。界面需要画它时，`app.on_draw(canvas, f)` 调用 `f` 并交给它一支 `Painter`；`app.on_mouse` 与 `app.on_key` 收到鼠标和键盘事件。状态变了就调用 `canvas.redraw()`，`on_draw` 会再执行一次。
 
-`std/widgets` 是用这种方法画出来的一套控件：开关、按钮、滑块、复选框、进度条与进度环、折线图与柱状图、卡片、徽章，配浅色和深色两套主题。每个都是普通函数，按传进来的值画，状态留在你自己的结构体里：
+`std/widgets` 是用这种方法画出来的一套控件：开关、按钮、滑块、复选框、输入框、标签页、下拉菜单、悬浮提示、表格、图片预览框、进度条与进度环、折线图与柱状图、卡片、徽章，以及插值与缓动函数（`lerp`、`clamp01`、`ease_in_out_cubic`），配浅色和深色两套主题。每个都是普通函数，按传进来的值画，状态留在你自己的结构体里：
 
 ```zamak,ignore
 use std/ui
@@ -153,7 +153,7 @@ fn main():
     app.run(window, State(canvas: canvas, on: false, hover: false))
 ```
 
-- `Painter` 能画路径（`move_to`、`line_to`、`curve_to`、`arc`、`add_rect`、`add_round_rect`、`add_circle`），用纯色、线性渐变或径向渐变填满，或者描边。`fill_rect`、`fill_round_rect`、`fill_circle`、`line`、`text`、`text_in` 一步画好。`save`、`translate`、`rotate`、`scale`、`clip`、`restore` 改变画的位置和范围。
+- `Painter` 能画路径（`move_to`、`line_to`、`curve_to`、`arc`、`add_rect`、`add_round_rect`、`add_circle`），用纯色、线性渐变或径向渐变填满，或者描边。`fill_rect`、`fill_round_rect`、`fill_circle`、`line`、`text`、`text_in`、`draw_image` 和 `draw_image_fit`（绘制 RGBA8 像素 `bytes`，例如 `std/image` 像素）一步画好。`save`、`translate`、`rotate`、`scale`、`clip`、`restore` 改变画的位置和范围。
 - 颜色用 `ui.rgb(0x4F6BED)` 或 `ui.rgba(hex, alpha)` 写；`color.mix(other, t)`、`lighter`、`darker`、`alpha` 由它得到新颜色。`ui.rect(x, y, w, h)` 的 `contains(x, y)` 用来判断点到了哪里。
 - `Mouse` 有 `x()`、`y()`、`down()` 与 `up()`（1 是左键）、`clicks()`、`dragging()`。`Key` 有 `name()`（如 `"a"`、`"Left"`）、`released()`、`modifiers()`。
 - 每个组件在 `std/widgets` 里只有几行代码。想换个样子，就把它复制进自己的程序改；想要新组件，就写一个在 `Painter` 上画的函数。`widgets.Theme` 的字段都是公开的，`widgets.dark()` 换一个 `accent` 就是你自己的主题。

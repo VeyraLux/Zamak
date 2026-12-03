@@ -95,7 +95,7 @@ drop_list_of_shapes(&shapes);
 
 Three rules make this safe, and the checker enforces all of them before any C is generated:
 
-- **Assignment moves.** `let b = a` gives the value to `b`, and using `a` afterward is a compile error. So a value can't be freed twice. Numbers, booleans, and structs made only of such plain values are copied instead, because copying them is cheap.
+- **Assignment moves.** `let b = a` gives the value to `b`, and using `a` afterward is a compile error. So a value can't be freed twice. When an owned variable is moved out on every control-flow path before its scope ends, the C back end also omits the redundant `drop` call. Numbers, booleans, and structs made only of such plain values are copied instead, because copying them is cheap.
 - **A borrow lasts for one call.** A `&` or `&mut` parameter lends the value to the function, and the loan ends when the call returns. A function can't store a borrow or return one. So no pointer outlives the value it points to, and you never write a lifetime annotation.
 - **Only one mutable borrow at a time.** While a function holds `&mut x`, nothing else can read or change `x`.
 
