@@ -336,7 +336,7 @@ dependencies = [
 
 [[package]]
 name = "zam"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "miniz_oxide",
  "serde_json",
