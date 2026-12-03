@@ -12,7 +12,7 @@
 #include <stdint.h>
 #include <string.h>
 
-enum TokenType { NEWLINE, INDENT, DEDENT, ERROR_SENTINEL };
+enum TokenType { NEWLINE, INDENT, DEDENT, SAME_LINE, ERROR_SENTINEL };
 
 typedef struct {
   Array(uint16_t) indents;
@@ -100,7 +100,13 @@ bool tree_sitter_zamak_external_scanner_scan(void *payload, TSLexer *lexer,
     }
   }
 
-  if (!found_end_of_line) return false;
+  if (!found_end_of_line) {
+    if (valid_symbols[SAME_LINE] && !error_recovery) {
+      lexer->result_symbol = SAME_LINE;
+      return true;
+    }
+    return false;
+  }
 
   uint16_t current = *array_back(&scanner->indents);
   if (valid_symbols[INDENT] && indent > current) {

@@ -311,3 +311,72 @@ fn f(a: [i64; 3], b: {string: [string]}, c: {i64}, d: (i64, string), e: kept fn(
             (identifier)))))
     (block
       (pass_statement))))
+
+==========================
+Single-line structs
+==========================
+
+struct Tag: name: string
+struct Marker: pass
+
+---
+
+(source_file
+  (struct_definition
+    (identifier)
+    (field_declaration
+      (identifier)
+      (type_identifier
+        (identifier))))
+  (struct_definition
+    (identifier)
+    (pass_statement)))
+
+===================
+Pub use is rejected
+:error
+===================
+
+pub use std/io
+
+---
+
+================================
+Interface pub fn is rejected
+:error
+================================
+
+interface S:
+    pub fn a(&self)
+
+---
+
+===========================================
+Interface type parameters are rejected
+:error
+===========================================
+
+interface S[T]:
+    fn a(&self)
+
+---
+
+===========================
+Interface pass is rejected
+:error
+===========================
+
+interface Empty:
+    pass
+
+---
+
+============================================
+Struct field pub and default are rejected
+:error
+============================================
+
+struct P:
+    pub x: i64 = 1
+
+---

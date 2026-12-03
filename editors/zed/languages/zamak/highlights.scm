@@ -137,8 +137,6 @@
   (false)
 ] @boolean
 
-(null) @constant.builtin
-
 (character) @string.special
 
 (string) @string
@@ -156,8 +154,6 @@
 (format_spec) @string.special
 
 (comment) @comment
-
-(ellipsis) @comment
 
 ; -------------------------------------------------------------------- keywords
 
@@ -225,7 +221,6 @@
   "/="
   "//="
   "%="
-  "**="
   "&="
   "|="
   "^="

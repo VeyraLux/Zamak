@@ -24,6 +24,33 @@
     "strings": {
       "patterns": [
         {
+          "name": "string.quoted.triple.raw.zamak",
+          "begin": "\\br\"\"\"",
+          "end": "\"\"\""
+        },
+        {
+          "name": "string.quoted.double.raw.zamak",
+          "begin": "\\br\"",
+          "end": "\"",
+          "patterns": [
+            {
+              "name": "constant.character.escape.raw.zamak",
+              "match": "\\\\."
+            }
+          ]
+        },
+        {
+          "name": "string.quoted.triple.bytes.zamak",
+          "begin": "\\bb\"\"\"",
+          "end": "\"\"\"",
+          "patterns": [
+            {
+              "name": "constant.character.escape.zamak",
+              "match": "\\\\(?:[nrt0\"\\\\]|x[0-9A-Fa-f]{2})"
+            }
+          ]
+        },
+        {
           "name": "string.quoted.double.bytes.zamak",
           "begin": "\\bb\"",
           "end": "\"",
@@ -35,8 +62,34 @@
           ]
         },
         {
+          "name": "string.quoted.triple.zamak",
+          "begin": "(?:\\bf)?\"\"\"",
+          "end": "\"\"\"",
+          "patterns": [
+            {
+              "name": "constant.character.escape.zamak",
+              "match": "\\\\(?:[nrt0\"\\\\]|x[0-9A-Fa-f]{2})"
+            },
+            {
+              "name": "constant.character.escape.brace.zamak",
+              "match": "\\{\\{|\\}\\}"
+            },
+            {
+              "name": "meta.interpolation.zamak",
+              "begin": "\\{",
+              "end": "\\}",
+              "patterns": [
+                {
+                  "name": "variable.other.zamak",
+                  "match": "[A-Za-z_][A-Za-z0-9_]*(?:\\.[A-Za-z_][A-Za-z0-9_]*)*"
+                }
+              ]
+            }
+          ]
+        },
+        {
           "name": "string.quoted.double.zamak",
-          "begin": "\"",
+          "begin": "(?:\\bf)?\"",
           "end": "\"",
           "patterns": [
             {
@@ -118,7 +171,7 @@
         },
         {
           "name": "entity.name.function.call.zamak",
-          "match": "\\b[A-Za-z_][A-Za-z0-9_]*(?:\\.[A-Za-z_][A-Za-z0-9_]*)*(?=\\()"
+          "match": "\\b[A-Za-z_][A-Za-z0-9_]*(?:\\.[A-Za-z_][A-Za-z0-9_]*)*(?=(?:\\[[^\\[\\]\\n]+\\])?\\()"
         }
       ]
     },

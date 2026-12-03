@@ -43,11 +43,18 @@ module.exports = grammar({
 
   word: ($) => $.identifier,
 
-  externals: ($) => [$._newline, $._indent, $._dedent, $._error_sentinel],
+  externals: ($) => [$._newline, $._indent, $._dedent, $._same_line, $._error_sentinel],
 
   extras: ($) => [$.comment, /[\s\f\uFEFF\u2060\u200B]/],
 
   supertypes: ($) => [$._expression, $._type, $._pattern],
+
+  conflicts: ($) => [
+    [$._expression, $.type_identifier],
+    [$._expression, $.scoped_type],
+    [$.expression_statement, $._value_suite],
+    [$.parameter, $.type_identifier],
+  ],
 
   rules: {
     source_file: ($) => repeat($._statement),
@@ -88,14 +95,13 @@ module.exports = grammar({
       ),
 
     // After a block header's `:`: one statement on the same line, or an indented block.
-    _suite: ($) => choice(alias($._simple_statement, $.block), seq($._indent, $.block)),
+    _suite: ($) => choice(seq($._same_line, alias($._simple_statement, $.block)), seq($._indent, $.block)),
 
     block: ($) => seq(repeat($._statement), $._dedent),
 
     // ---------------------------------------------------------------- declarations
 
-    use_declaration: ($) =>
-      seq(optional($.visibility), 'use', field('path', $.module_path)),
+    use_declaration: ($) => seq('use', field('path', $.module_path)),
 
     module_path: ($) => seq($.identifier, repeat(seq('/', $.identifier))),
 
@@ -154,10 +160,8 @@ module.exports = grammar({
     // A method in an interface: no body.
     function_signature: ($) =>
       seq(
-        optional($.visibility),
         'fn',
         field('name', $.identifier),
-        optional(field('type_parameters', $.type_parameters)),
         field('parameters', $.parameters),
         optional(seq('->', field('return_type', $._type))),
         $._newline,
@@ -186,7 +190,13 @@ module.exports = grammar({
         field('name', $.identifier),
         optional(field('type_parameters', $.type_parameters)),
         ':',
-        field('body', choice(seq($.pass_statement, $._newline), $.struct_body)),
+        field(
+          'body',
+          choice(
+            seq($._same_line, choice(seq($.pass_statement, $._newline), $.field_declaration)),
+            $.struct_body,
+          ),
+        ),
       ),
 
     struct_body: ($) =>
@@ -205,11 +215,9 @@ module.exports = grammar({
 
     field_declaration: ($) =>
       seq(
-        optional($.visibility),
         field('name', $.identifier),
         ':',
         field('type', $._type),
-        optional(seq('=', field('default', $._expression))),
         $._newline,
       ),
 
@@ -251,17 +259,11 @@ module.exports = grammar({
         optional($.visibility),
         'interface',
         field('name', $.identifier),
-        optional(field('type_parameters', $.type_parameters)),
         ':',
         field('body', $.interface_body),
       ),
 
-    interface_body: ($) =>
-      seq(
-        $._indent,
-        repeat(choice($.function_signature, seq($.pass_statement, $._newline))),
-        $._dedent,
-      ),
+    interface_body: ($) => seq($._indent, repeat1($.function_signature), $._dedent),
 
     // ------------------------------------------------------------------ statements
 
@@ -283,7 +285,7 @@ module.exports = grammar({
         field('left', $._expression),
         field(
           'operator',
-          choice('+=', '-=', '*=', '/=', '//=', '%=', '**=', '&=', '|=', '^=', '<<=', '>>='),
+          choice('+=', '-=', '*=', '/=', '//=', '%=', '&=', '|=', '^=', '<<=', '>>='),
         ),
         field('right', $._expression),
       ),
@@ -324,12 +326,12 @@ module.exports = grammar({
         'for',
         field('left', $.loop_variables),
         'in',
-        field('right', $._expression),
+        field('right', choice($._expression, $.range)),
         ':',
         field('body', $._suite),
       ),
 
-    loop_variables: ($) => seq(choice($.identifier, $.tuple_pattern), repeat(seq(',', choice($.identifier, $.tuple_pattern)))),
+    loop_variables: ($) => seq($.identifier, optional(seq(',', $.identifier))),
 
     // ----------------------------------------------------------------------- types
 
@@ -438,8 +440,6 @@ module.exports = grammar({
         $.character,
         $.true,
         $.false,
-        $.null,
-        $.ellipsis,
         $.list,
         $.dictionary,
         $.set,
@@ -455,7 +455,6 @@ module.exports = grammar({
         $.binary_expression,
         $.comparison,
         $.boolean_operator,
-        $.range,
         $.conditional_expression,
         $.if_expression,
         $.lambda,
@@ -467,9 +466,6 @@ module.exports = grammar({
     self: (_) => 'self',
     true: (_) => choice('true', 'True'),
     false: (_) => choice('false', 'False'),
-    null: (_) => 'null',
-    // `...` stands for elided code in examples.
-    ellipsis: (_) => '...',
 
     integer: (_) => token(choice(/0[xX][0-9a-fA-F_]+/, /0[bB][01_]+/, /0[oO][0-7_]+/, /[0-9][0-9_]*/)),
 
@@ -500,12 +496,12 @@ module.exports = grammar({
           ),
           token.immediate('"'),
         ),
-        // """...""" on one line; may contain `"`.
+        // """...""" (may span multiple lines and contain `"`).
         $._triple_string,
       ),
 
     _triple_string: (_) =>
-      token(seq(optional('f'), '"""', repeat(choice(/[^"\n]/, /"[^"\n]/, /""[^"\n]/)), '"""')),
+      token(seq(optional('f'), '"""', repeat(choice(/[^"]/, /"[^"]/, /""[^"]/)), '"""')),
 
     string_content: (_) => token.immediate(prec(2, /[^"\\{}\n]+/)),
 
@@ -530,18 +526,23 @@ module.exports = grammar({
     raw_string: (_) =>
       token(
         choice(
-          seq('r"""', repeat(choice(/[^"\n]/, /"[^"\n]/, /""[^"\n]/)), '"""'),
+          seq('r"""', repeat(choice(/[^"]/, /"[^"]/, /""[^"]/)), '"""'),
           seq('r"', repeat(choice(/[^"\\\n]/, /\\[^\n]/)), '"'),
         ),
       ),
 
-    // b"...": ASCII and escapes, no interpolation.
+    // b"..." and b"""...""": ASCII and escapes, no interpolation.
     bytes: ($) =>
-      seq(
-        'b"',
-        repeat(choice(alias($._bytes_content, $.string_content), $.escape_sequence)),
-        token.immediate('"'),
+      choice(
+        $._triple_bytes,
+        seq(
+          'b"',
+          repeat(choice(alias($._bytes_content, $.string_content), $.escape_sequence)),
+          token.immediate('"'),
+        ),
       ),
+
+    _triple_bytes: (_) => token(seq('b"""', repeat(choice(/[^"]/, /"[^"]/, /""[^"]/)), '"""')),
 
     _bytes_content: (_) => token.immediate(prec(2, /[^"\\\n]+/)),
 
@@ -558,8 +559,17 @@ module.exports = grammar({
 
     parenthesized_expression: ($) => seq('(', $._expression, ')'),
 
+    type_arguments: ($) => prec.dynamic(1, seq('[', commaSep1($._type), ']')),
+
     call: ($) =>
-      prec(PREC.postfix, seq(field('function', $._expression), field('arguments', $.arguments))),
+      prec(
+        PREC.postfix,
+        seq(
+          field('function', $._expression),
+          optional(field('type_arguments', $.type_arguments)),
+          field('arguments', $.arguments),
+        ),
+      ),
 
     arguments: ($) => seq('(', commaSep(choice($._expression, $.keyword_argument)), ')'),
 
@@ -576,15 +586,17 @@ module.exports = grammar({
     subscript: ($) =>
       prec(
         PREC.postfix,
-        seq(field('value', $._expression), '[', commaSep1(choice($._expression, $.slice)), ']'),
+        seq(field('value', $._expression), '[', choice($._expression, $.slice), ']'),
       ),
 
     slice: ($) => seq(optional($._expression), ':', optional($._expression)),
 
-    try_expression: ($) => prec(PREC.postfix, seq($._expression, '?')),
+    _fallible: ($) => choice($.call, $.parenthesized_expression, $.try_expression),
+
+    try_expression: ($) => prec(PREC.postfix, seq($._fallible, '?')),
 
     unary_expression: ($) =>
-      prec(PREC.unary, seq(field('operator', choice('-', '~', '+')), field('argument', $._expression))),
+      prec(PREC.unary, seq(field('operator', choice('-', '~')), field('argument', $._expression))),
 
     borrow_expression: ($) =>
       prec(PREC.unary, seq('&', optional($.mutable), field('argument', $._expression))),
@@ -631,19 +643,29 @@ module.exports = grammar({
     conditional_expression: ($) =>
       prec.right(PREC.conditional, seq($._expression, 'if', $._expression, 'else', $._expression)),
 
+    _value_suite: ($) =>
+      choice(
+        seq($._same_line, $._expression),
+        seq($._indent, $._expression, $._newline, $._dedent),
+      ),
+
     // if c: a elif d: b else: e
     if_expression: ($) =>
-      prec.right(
-        PREC.conditional,
-        seq(
-          'if',
-          field('condition', $._expression),
-          ':',
-          field('consequence', $._expression),
-          repeat(seq('elif', $._expression, ':', $._expression)),
-          'else',
-          ':',
-          field('alternative', $._expression),
+      prec.dynamic(
+        -1,
+        prec.right(
+          PREC.conditional,
+          seq(
+            'if',
+            field('condition', $._expression),
+            ':',
+            field('consequence', $._value_suite),
+            repeat(seq(optional($._newline), 'elif', $._expression, ':', $._value_suite)),
+            optional($._newline),
+            'else',
+            ':',
+            field('alternative', $._value_suite),
+          ),
         ),
       ),
 
@@ -675,18 +697,23 @@ module.exports = grammar({
       prec.right(
         PREC.catch,
         seq(
-          field('value', $._expression),
+          field('value', $._fallible),
           'catch',
-          optional(field('error', $.identifier)),
+          field('error', $.identifier),
           ':',
           field(
             'handler',
             choice(
-              $._expression,
-              $.fail_statement,
-              $.return_statement,
-              $.break_statement,
-              $.continue_statement,
+              seq(
+                $._same_line,
+                choice(
+                  $._expression,
+                  $.fail_statement,
+                  $.return_statement,
+                  $.break_statement,
+                  $.continue_statement,
+                ),
+              ),
               seq($._indent, $.block),
             ),
           ),

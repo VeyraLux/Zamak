@@ -365,3 +365,132 @@ t = f"{d["key"]}"
           (identifier)
           (string
             (string_content)))))))
+
+===============================
+Multiline triple-quoted strings
+===============================
+
+a = """line1
+"quote"
+line2"""
+b = r"""{raw}
+line2"""
+c = b"""bytes
+line2"""
+d = f"""hi
+world"""
+
+---
+
+(source_file
+  (assignment
+    (identifier)
+    (string))
+  (assignment
+    (identifier)
+    (raw_string))
+  (assignment
+    (identifier)
+    (bytes))
+  (assignment
+    (identifier)
+    (string)))
+
+===============================
+Explicit call-site type args
+===============================
+
+a = f[i64](x)
+b = json.loads[User](s)
+c = obj.get[i64, string](k)
+
+---
+
+(source_file
+  (assignment
+    (identifier)
+    (call
+      (identifier)
+      (type_arguments
+        (type_identifier
+          (identifier)))
+      (arguments
+        (identifier))))
+  (assignment
+    (identifier)
+    (call
+      (attribute
+        (identifier)
+        (identifier))
+      (type_arguments
+        (type_identifier
+          (identifier)))
+      (arguments
+        (identifier))))
+  (assignment
+    (identifier)
+    (call
+      (attribute
+        (identifier)
+        (identifier))
+      (type_arguments
+        (type_identifier
+          (identifier))
+        (type_identifier
+          (identifier)))
+      (arguments
+        (identifier)))))
+
+======================
+Unary plus is rejected
+:error
+======================
+
+let x = +a
+
+---
+
+===========================
+Ellipsis literal rejected
+:error
+===========================
+
+let x = ...
+
+---
+
+=======================================
+Catch on arbitrary expression rejected
+:error
+=======================================
+
+let x = a + b catch e: 0
+
+---
+
+===============================
+Multi-index subscript rejected
+:error
+===============================
+
+let x = xs[1, 2]
+
+---
+
+=========================
+Try on literal is rejected
+:error
+=========================
+
+let x = 1?
+
+---
+
+=========================
+Range expression rejected
+:error
+=========================
+
+let r = 0..10
+
+---

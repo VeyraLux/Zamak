@@ -353,3 +353,32 @@ f(a,
       (arguments
         (identifier)
         (identifier)))))
+
+=======================================
+Unindented body after colon is rejected
+:error
+=======================================
+
+fn f():
+x = 1
+
+---
+
+=====================================
+Power augmented assignment rejected
+:error
+=====================================
+
+x **= 2
+
+---
+
+================================
+Three loop variables rejected
+:error
+================================
+
+for a, b, c in xs:
+    pass
+
+---
