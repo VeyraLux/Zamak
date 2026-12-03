@@ -3701,7 +3701,9 @@ fn lex(source: &str) -> Result<(Vec<Token>, Vec<SourcePosition>, bool), String> 
     Ok((tokens, lines, flat))
 }
 
-fn lex_with(source: &str) -> Result<(Vec<Token>, Vec<SourcePosition>, bool, Vec<bool>), String> {
+type Lexed = (Vec<Token>, Vec<SourcePosition>, bool, Vec<bool>);
+
+fn lex_with(source: &str) -> Result<Lexed, String> {
     let physical: Vec<&str> = source.split('\n').collect();
     let count = physical.len();
     let mut tokens = Vec::new();
