@@ -1,0 +1,45 @@
+# 纯 Zamak 标准库综合示例：多行字符串、std/csv、std/zlib、std/image、Option 方法与显式类型实参。
+use std/csv
+use std/image
+use std/zlib
+
+fn pick_first[T](items: &[T]) -> Option[T]:
+    if len(items) == 0:
+        return Option.None
+
+    Option.Some(copy(&items[0]))
+
+fn main() -> !string:
+    let raw_csv = """name,role,note
+Ada,compiler,"fast, exact"
+Bob,runtime,portable"""
+    let records = csv.parse_dicts(&raw_csv)?
+    let headers: [string] = ["name", "role", "note"]
+    let first_name: Option[string] = Option.Some(records[0].get("name", ""))
+    let empty_list: [string] = []
+    let fallback_tag = pick_first[string](&empty_list).unwrap_or("none")
+    println(f"csv rows={len(records)} first={first_name.is_some()} name={first_name.unwrap()} tag={fallback_tag}")
+
+    let formatted = csv.format_dicts(&records, &headers)?
+    let gz = zlib.gzip_compress(&formatted.encode())?
+    let restored = zlib.gzip_decompress(&gz)?.decode()?
+    println(f"gzip={len(gz)}B restored_match={restored == formatted}")
+
+    let mut img = image.new(16, 12, r=20, g=40, b=80)?
+
+    for y in range(12):
+        for x in range(16):
+            let r = (x * 16) & 255
+            let g = (y * 20) & 255
+            let b = ((x + y) * 9) & 255
+            img.set_pixel(x, y, r, g, b)?
+
+    let sub = img.crop(4, 2, 8, 8)?
+    let thumb = sub.resize(4, 4)?
+    let png_data = image.encode_png(&thumb)?
+    let png_img = image.decode_png(&png_data)?
+    let jpg_data = image.encode_jpeg(&sub, quality=90)?
+    let jpg_img = image.decode_jpeg(&jpg_data)?
+    let px = png_img.get_pixel(2, 2)?
+    println(f"png={png_img.width}x{png_img.height} ({len(png_data)}B) px={px.0},{px.1},{px.2}")
+    println(f"jpg={jpg_img.width}x{jpg_img.height} ({len(jpg_data)}B)")

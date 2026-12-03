@@ -177,7 +177,7 @@ fn main() -> !string:
 #[test]
 fn ui_examples_type_check() {
     // 示例要人去点，测试只检查它们能通过 zam check（不需要图形环境）。
-    for example in ["counter", "notes", "widgets"] {
+    for example in ["counter", "notes", "widgets", "image_preview"] {
         let path = format!("../examples/ui/{example}.zm");
         let output = std::process::Command::new(env!("CARGO_BIN_EXE_zam"))
             .args(["check", &path])

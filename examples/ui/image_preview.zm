@@ -1,0 +1,125 @@
+# 原生画布图片预览：用 std/image 生成与裁剪缩放位图，并通过 std/widgets 与 DrawImage 在窗口中实时预览。
+use std/image
+use std/ui
+use std/widgets
+
+struct PreviewState:
+    canvas: ui.Canvas
+    width: f64
+    height: f64
+    dark: bool
+    knob: f64
+    opacity: f64
+    dragging: bool
+    hover_dark: bool
+    hover_slider: bool
+    original: image.Image
+    cropped: image.Image
+
+struct PreviewLayout:
+    controls: ui.Rect
+    dark_row: ui.Rect
+    slider: ui.Rect
+    left_box: ui.Rect
+    right_box: ui.Rect
+
+fn preview_layout(w: f64, h: f64) -> PreviewLayout:
+    let controls = ui.rect(20.0, 16.0, w - 40.0, 96.0)
+    let dark_row = ui.rect(controls.x + 16.0, controls.y + 42.0, 210.0, 32.0)
+    let slider = ui.rect(controls.x + 250.0, controls.y + 52.0, max(120.0, controls.w - 270.0), 24.0)
+    let box_y = controls.bottom() + 16.0
+    let box_h = max(160.0, h - box_y - 20.0)
+    let half = max(140.0, (w - 56.0) / 2.0)
+    PreviewLayout(controls: controls, dark_row: dark_row, slider: slider, left_box: ui.rect(20.0, box_y, half, box_h), right_box: ui.rect(36.0 + half, box_y, half, box_h))
+
+fn preview_theme(s: &PreviewState) -> widgets.Theme:
+    let light = widgets.light()
+    let dark = widgets.dark()
+
+    if s.knob <= 0.0:
+        return light
+
+    if s.knob >= 1.0:
+        return dark
+
+    let k = widgets.ease_in_out_cubic(s.knob)
+    widgets.Theme(background: light.background.mix(dark.background, k), surface: light.surface.mix(dark.surface, k), border: light.border.mix(dark.border, k), text: light.text.mix(dark.text, k), muted: light.muted.mix(dark.muted, k), accent: light.accent.mix(dark.accent, k), good: light.good.mix(dark.good, k), bad: light.bad.mix(dark.bad, k), radius: light.radius)
+
+fn build_sample_image() -> image.Image!string:
+    let mut img = image.new(64, 48)?
+
+    for y in range(48):
+        for x in range(64):
+            let tile = ((x // 8) + (y // 8)) % 2
+            let r = if tile == 0: 40 + x * 3 else: 220 - y * 2
+            let g = if tile == 0: 110 + y * 2 else: 170
+            let b = if tile == 0: 230 - x else: 90 + x * 2
+            img.set_pixel(x, y, r, g, b)?
+
+    img
+
+fn draw(s: &mut PreviewState, p: &ui.Painter):
+    s.width = p.width()
+    s.height = p.height()
+    let t = preview_theme(s)
+    let l = preview_layout(s.width, s.height)
+    widgets.draw_background(p, t)
+    widgets.draw_card(p, l.controls, "Image Preview", t)
+    widgets.draw_switch_row(p, l.dark_row, "Dark theme", s.dark, t, hover=s.hover_dark, knob=s.knob)
+    p.text(l.slider.x, l.slider.y - 20.0, f"Opacity {int(s.opacity * 100.0 + 0.5)}%", t.text, size=12.5)
+    widgets.draw_slider(p, l.slider, s.opacity, t, hover=s.hover_slider or s.dragging)
+    widgets.draw_image_box(p, l.left_box, s.original.width, s.original.height, &s.original.pixels, t, caption=f"Generated ({s.original.width}x{s.original.height})", opacity=s.opacity)
+    widgets.draw_image_box(p, l.right_box, s.cropped.width, s.cropped.height, &s.cropped.pixels, t, caption=f"Cropped & Resized ({s.cropped.width}x{s.cropped.height})", opacity=s.opacity)
+
+fn mouse(s: &mut PreviewState, m: &ui.Mouse):
+    let l = preview_layout(s.width, s.height)
+    let prev_dark = s.hover_dark
+    let prev_slider = s.hover_slider
+    let prev_opacity = s.opacity
+    s.hover_dark = l.dark_row.contains(m.x(), m.y())
+    s.hover_slider = l.slider.contains(m.x(), m.y())
+    let mut changed = s.hover_dark != prev_dark or s.hover_slider != prev_slider
+
+    if m.down() == 1:
+        changed = true
+
+        if s.hover_dark:
+            s.dark = not s.dark
+        elif s.hover_slider:
+            s.dragging = true
+
+    if m.up() == 1:
+        changed = true
+        s.dragging = false
+
+    if s.dragging:
+        s.opacity = widgets.slider_value(m.x(), l.slider)
+        changed = changed or s.opacity != prev_opacity
+
+    if changed:
+        s.canvas.redraw()
+
+fn tick(s: &mut PreviewState):
+    let target = if s.dark: 1.0 else: 0.0
+
+    if s.knob == target:
+        return
+
+    s.knob += (target - s.knob) * 0.25
+
+    if abs(target - s.knob) < 0.01:
+        s.knob = target
+
+    s.canvas.redraw()
+
+fn main() -> !string:
+    let original = build_sample_image()?
+    let cropped = original.crop(12, 8, 32, 24)?.resize(96, 72)?
+    let window = ui.window("Image Preview", 760, 480)
+    let canvas = ui.canvas()
+    window.set_child(canvas)
+    let app: ui.App[PreviewState] = ui.app()
+    app.on_draw(canvas, draw)
+    app.on_mouse(canvas, mouse)
+    app.every(33, tick)
+    app.run(window, PreviewState(canvas: canvas, width: 760.0, height: 480.0, dark: false, knob: 0.0, opacity: 1.0, dragging: false, hover_dark: false, hover_slider: false, original: original, cropped: cropped))
