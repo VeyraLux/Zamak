@@ -5011,6 +5011,8 @@ struct Generator<'a> {
     own: Option<(String, String, u64)>,
     // 用到的装箱：（接口, 具体类型）。模块里为每一对生成虚表与装箱函数。
     boxes: std::collections::BTreeSet<(u64, u64)>,
+    // 确定已被移走并清零的 C 局部变量名（vN/pN/aN）：作用域退出或提前返回时可省去冗余释放。
+    moved_out: std::collections::BTreeSet<String>,
 }
 /// 用到的容器：`(元素, None)` 是列表，`(键, Some(值))` 是字典。
 type Containers = std::collections::BTreeSet<(Elem, Option<Elem>)>;
@@ -5573,6 +5575,12 @@ fn ctype(ty: Type) -> String {
     }
     .into()
 }
+fn is_plain_c_local(value: &str) -> bool {
+    !value.is_empty()
+        && value
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_')
+}
 impl<'a> Generator<'a> {
     /// 同一个模块与符号表上的空白生成器：求匿名函数体的类型、生成提出去的函数。
     fn sub(&self, locals: BTreeMap<String, (String, Type)>, result: Type) -> Generator<'a> {
@@ -5599,7 +5607,49 @@ impl<'a> Generator<'a> {
             prefix: String::new(),
             own: None,
             boxes: Default::default(),
+            moved_out: Default::default(),
         }
+    }
+    fn mark_moved(&mut self, value: &str) {
+        if is_plain_c_local(value) {
+            self.moved_out.insert(value.to_owned());
+        }
+    }
+    fn mark_taken(&mut self, taken: &[String]) {
+        for value in taken {
+            self.mark_moved(value);
+        }
+    }
+    fn clear_moved_local(&mut self, name: &str) {
+        if let Some((c_name, _)) = self.locals.get(name) {
+            if is_plain_c_local(c_name) {
+                self.moved_out.remove(c_name);
+            }
+        }
+    }
+    fn clear_moved_path(&mut self, path: &str) {
+        let root = path.split('.').next().unwrap_or(path);
+        self.clear_moved_local(root);
+    }
+    fn clear_mutable_moved(&mut self) {
+        let clear: Vec<String> = self
+            .mutable_names
+            .iter()
+            .filter_map(|name| self.locals.get(name).map(|(c, _)| c.clone()))
+            .filter(|c| is_plain_c_local(c))
+            .collect();
+        for c in clear {
+            self.moved_out.remove(&c);
+        }
+    }
+    fn drop_and_truncate(&mut self, start: usize, emit_drops: bool) {
+        if emit_drops {
+            self.cleanup_from(start);
+        }
+        for (name, _) in &self.owners[start..] {
+            self.moved_out.remove(name);
+        }
+        self.owners.truncate(start);
     }
     /// 匿名函数捕获的外层变量：函数体里用到、又是当前局部变量的名字。
     fn captures(&self, params: &[(String, Option<Type>)], body: &Block) -> Vec<String> {
@@ -5703,6 +5753,7 @@ impl<'a> Generator<'a> {
         let mut fields = Vec::new();
         let mut inits = Vec::new();
         for (index, capture) in captures.iter().enumerate() {
+            self.clear_moved_local(capture);
             let (local, ty) = self.locals[capture].clone();
             let view = captured_view(ty, true).expect("checked capture");
             if by_value(ty) {
@@ -5793,8 +5844,8 @@ impl<'a> Generator<'a> {
         ));
         self.scalar(&format!("{{ {name}, &{environment} }}"), ty)
     }
-    /// `?`、`catch` 包着的函数值调用：（调用的 C 表达式, 结果类型, 错误类型）。不是时返回 None。
-    fn value_call(&mut self, inner: &Expr) -> Option<(String, Type, Type)> {
+    /// `?`、`catch` 包着的函数值调用：（调用的 C 表达式, 结果类型, 错误类型, 被移走的 C 实参）。不是时返回 None。
+    fn value_call(&mut self, inner: &Expr) -> Option<(String, Type, Type, Vec<String>)> {
         let (function, ty, args) = match inner {
             Expr::Apply(path, args) => {
                 let ty = self.place_ty(path);
@@ -5819,15 +5870,17 @@ impl<'a> Generator<'a> {
             return None;
         };
         let (params, result) = func_sig(id);
+        let mut taken = Vec::new();
         let mut values = vec![format!("{function}.env")];
         for (arg, ty) in args.iter().zip(params) {
-            values.push(self.argument(arg, ty));
+            values.push(self.argument_taken(arg, ty, &mut taken));
         }
         let error = func_error(id).expect("checked fallible function value");
         Some((
             format!("{function}.call({})", values.join(", ")),
             result,
             error,
+            taken,
         ))
     }
     /// 调用函数值：`f.call(f.env, 实参...)`。`path` 是局部变量或结构体里的函数字段。
@@ -5838,11 +5891,16 @@ impl<'a> Generator<'a> {
             if path == own {
                 // 递归调用：类型直接从函数签名取，函数体里没有这个名字的局部变量。
                 let (params, result) = func_sig(own_id);
+                let mut taken = Vec::new();
                 let mut values = vec!["envp".to_owned()];
                 for (arg, ty) in args.iter().zip(params) {
-                    values.push(self.argument(arg, ty));
+                    values.push(self.argument_taken(arg, ty, &mut taken));
                 }
-                return self.call_value(&format!("{symbol}({})", values.join(", ")), result);
+                return self.call_value_taken(
+                    &format!("{symbol}({})", values.join(", ")),
+                    result,
+                    &taken,
+                );
             }
         }
         let (Type::Func(id) | Type::FuncRef(id)) = self.place_ty(path) else {
@@ -5853,11 +5911,16 @@ impl<'a> Generator<'a> {
             None => self.locals[path].0.clone(),
         };
         let (params, result) = func_sig(id);
+        let mut taken = Vec::new();
         let mut values = vec![format!("{function}.env")];
         for (arg, ty) in args.iter().zip(params) {
-            values.push(self.argument(arg, ty));
+            values.push(self.argument_taken(arg, ty, &mut taken));
         }
-        self.call_value(&format!("{function}.call({})", values.join(", ")), result)
+        self.call_value_taken(
+            &format!("{function}.call({})", values.join(", ")),
+            result,
+            &taken,
+        )
     }
     /// `p.on_click(x)`：调用结构体里的函数字段。
     fn field_call(&self, expr: &Expr) -> Option<(String, Vec<Expr>)> {
@@ -5951,9 +6014,12 @@ impl<'a> Generator<'a> {
         }
         let item = self.scalar(&format!("&{view}"), Type::Shared);
         self.locals.insert(name.clone(), (item, Type::Shared));
+        self.clear_mutable_moved();
+        let before_loop = self.moved_out.clone();
         self.loops.push(self.owners.len());
         self.block(nested, result_type);
         self.loops.pop();
+        self.moved_out.retain(|c| before_loop.contains(c));
         self.locals.remove(name);
         self.code.push_str("}\n}\n");
     }
@@ -6163,6 +6229,7 @@ impl<'a> Generator<'a> {
                     prefix: String::new(),
                     own: None,
                     boxes: Default::default(),
+                    moved_out: Default::default(),
                 }
                 .ty(value)
             }
@@ -6369,8 +6436,8 @@ impl<'a> Generator<'a> {
             }
         }
     }
-    /// 按形参类型传值：owned 移交，标量按值，借用传指针。
-    fn argument(&mut self, arg: &Expr, ty: Type) -> String {
+    /// 按形参类型传值：owned 移交，标量按值，借用传指针（调用还未发出时把待标记移走的 C 变量先记进 taken）。
+    fn argument_taken(&mut self, arg: &Expr, ty: Type, taken: &mut Vec<String>) -> String {
         // 列表字面量借给 `&[T]`：按形参的元素类型生成临时列表，语句结束时释放。
         if let (Expr::MapLit(_), Type::MapRef(key, value, false)) = (arg, ty) {
             let value = self.expr_as(arg, Type::Map(key, value));
@@ -6382,10 +6449,16 @@ impl<'a> Generator<'a> {
         }
         if owned(ty) {
             let value = self.expr_as(arg, ty);
-            self.moved(&value, ty)
+            if !by_value(ty) {
+                taken.push(value.clone());
+            }
+            self.moved_expr(&value, ty)
         } else if by_value(ty) {
             self.expr_as(arg, ty)
         } else {
+            if let Expr::Borrow(path, true) | Expr::BorrowIndex(path, _, _, true) = arg {
+                self.clear_moved_path(path);
+            }
             self.borrowed(arg)
         }
     }
@@ -6524,10 +6597,19 @@ impl<'a> Generator<'a> {
             .expect("checked struct")
             .1
     }
-    /// 把已生成的 owned 值移交出去（实参、字段、返回值）；标量原样返回。
-    fn moved(&self, value: &str, ty: Type) -> String {
+    /// 只生成移交 C 表达式，不立即标记 moved_out（用于实参先求值、调用语句稍后发出的场景）。
+    fn moved_expr(&self, value: &str, ty: Type) -> String {
         // 纯数据的结构体与枚举按值复制，原来的变量不清零。
         if owned(ty) && !by_value(ty) {
+            format!("{}(&{value})", take_fn(ty))
+        } else {
+            value.to_owned()
+        }
+    }
+    /// 把已生成的 owned 值立即移交出去并标记为已移走；标量原样返回。
+    fn moved(&mut self, value: &str, ty: Type) -> String {
+        if owned(ty) && !by_value(ty) {
+            self.mark_moved(value);
             format!("{}(&{value})", take_fn(ty))
         } else {
             value.to_owned()
@@ -6626,11 +6708,16 @@ impl<'a> Generator<'a> {
                 };
                 let function = self.expr_as(callee, ty);
                 let (params, result) = func_sig(id);
+                let mut taken = Vec::new();
                 let mut values = vec![format!("{function}.env")];
                 for (arg, ty) in args.iter().zip(params) {
-                    values.push(self.argument(arg, ty));
+                    values.push(self.argument_taken(arg, ty, &mut taken));
                 }
-                self.call_value(&format!("{function}.call({})", values.join(", ")), result)
+                self.call_value_taken(
+                    &format!("{function}.call({})", values.join(", ")),
+                    result,
+                    &taken,
+                )
             }
             Expr::Lambda(params, _, body) => {
                 let ty = self.ty(expr);
@@ -6645,8 +6732,8 @@ impl<'a> Generator<'a> {
             _ if self.record_call(expr) => {
                 let (name, args) = self.call_target(expr).expect("record method");
                 let result = self.module.functions[&name].result;
-                let call = self.raw_call(&name, &args, None);
-                self.call_value(&call, result)
+                let (call, taken) = self.raw_call_taken(&name, &args, None);
+                self.call_value_taken(&call, result, &taken)
             }
             Expr::Record(_, fields) => {
                 let ty = self.ty(expr);
@@ -6661,8 +6748,9 @@ impl<'a> Generator<'a> {
                         .unwrap();
                     let ty = declaration.fields[index].1;
                     let value = self.expr_as(expr, ty);
+                    let moved = self.moved(&value, ty);
                     self.code
-                        .push_str(&format!("{local}.m{index} = {};\n", self.moved(&value, ty)));
+                        .push_str(&format!("{local}.m{index} = {moved};\n"));
                 }
                 local
             }
@@ -6685,7 +6773,9 @@ impl<'a> Generator<'a> {
                 if aggregate(self.locals[name].1) && !by_value(self.locals[name].1) =>
             {
                 let ty = self.locals[name].1;
+                let c_name = self.locals[name].0.clone();
                 let local = self.scalar(&format!("take{}({})", ctype(ty), self.pointer(name)), ty);
+                self.mark_moved(&c_name);
                 self.owners.push((local.clone(), ty));
                 local
             }
@@ -6726,9 +6816,12 @@ impl<'a> Generator<'a> {
                 }
                 self.scalar(&format!("*{slot}"), self.ty(expr))
             }
-            Expr::BorrowIndex(path, index, field, _) => {
+            Expr::BorrowIndex(path, index, field, mutable) => {
                 let ty = self.ty(expr);
                 let target = self.element(path, index, field);
+                if *mutable {
+                    self.clear_moved_path(path);
+                }
                 self.scalar(&format!("&{target}"), ty)
             }
             Expr::IndexField(path, index, field) => {
@@ -6745,12 +6838,14 @@ impl<'a> Generator<'a> {
                 let (_, params, result) =
                     method_signature(receiver, method).expect("checked method");
                 // 参数先求值，再取接收者指针（与检查器的借用顺序一致）。
+                let mut taken = Vec::new();
                 let mut values = Vec::new();
                 for (arg, ty) in args.iter().zip(&params) {
-                    values.push(self.argument(arg, *ty));
+                    values.push(self.argument_taken(arg, *ty, &mut taken));
                 }
+                self.clear_moved_path(path);
                 values.insert(0, self.pointer(path));
-                self.method_call(receiver, method, &values, result)
+                self.method_call_taken(receiver, method, &values, result, &taken)
             }
             Expr::Tuple(_) => {
                 let ty = self.ty(expr);
@@ -6774,23 +6869,26 @@ impl<'a> Generator<'a> {
                 let (_, params, result) = method_signature(ty, method).expect("checked method");
                 // 调用结果是临时值，登记在 owners 里，语句结束时释放。
                 let value = self.expr_as(receiver, ty);
+                let mut taken = Vec::new();
                 let mut values = vec![format!("&{value}")];
                 for (arg, ty) in args.iter().zip(&params) {
-                    values.push(self.argument(arg, *ty));
+                    values.push(self.argument_taken(arg, *ty, &mut taken));
                 }
-                self.method_call(ty, method, &values, result)
+                self.method_call_taken(ty, method, &values, result, &taken)
             }
             Expr::ElementMethod(path, index, field, method, args) => {
                 let receiver = self.element_ty(path, field);
                 let (_, params, result) =
                     method_signature(receiver, method).expect("checked method");
+                let mut taken = Vec::new();
                 let mut values = Vec::new();
                 for (arg, ty) in args.iter().zip(&params) {
-                    values.push(self.argument(arg, *ty));
+                    values.push(self.argument_taken(arg, *ty, &mut taken));
                 }
+                self.clear_moved_path(path);
                 let target = self.element(path, index, field);
                 values.insert(0, format!("&{target}"));
-                self.method_call(receiver, method, &values, result)
+                self.method_call_taken(receiver, method, &values, result, &taken)
             }
             Expr::MapLit(_) | Expr::SetLit(_) => {
                 let ty = self.ty(expr);
@@ -6901,11 +6999,9 @@ impl<'a> Generator<'a> {
                 for (j, arg) in args.iter().enumerate() {
                     let field = fields[first + j].1;
                     let value = self.expr_as(arg, field);
-                    self.code.push_str(&format!(
-                        "{local}.m{} = {};\n",
-                        first + j,
-                        self.moved(&value, field)
-                    ));
+                    let moved = self.moved(&value, field);
+                    self.code
+                        .push_str(&format!("{local}.m{} = {moved};\n", first + j));
                 }
                 local
             }
@@ -6914,17 +7010,26 @@ impl<'a> Generator<'a> {
                 let id = self.scrutinee_id(scrutinee);
                 let handle = self.scrutinee(scrutinee, id);
                 let result = self.scalar("{0}", ty);
+                let before = self.moved_out.clone();
+                let mut joined: Option<std::collections::BTreeSet<String>> = None;
                 for (index, (pattern, value)) in arms.iter().enumerate() {
                     let opener =
                         self.arm_opener(&handle, id, pattern, index, index + 1 == arms.len());
                     self.code.push_str(&opener);
+                    self.moved_out = before.clone();
                     let names = self.bind(&handle, id, pattern, false);
                     self.branch_into(&result, value, ty);
                     for name in names {
                         self.locals.remove(&name);
                     }
+                    let arm_moved = self.moved_out.clone();
+                    joined = Some(match joined {
+                        None => arm_moved,
+                        Some(acc) => acc.intersection(&arm_moved).cloned().collect(),
+                    });
                 }
                 self.code.push_str("}\n");
+                self.moved_out = joined.unwrap_or(before);
                 if owned(ty) {
                     self.owners.push((result.clone(), ty));
                 }
@@ -6934,11 +7039,14 @@ impl<'a> Generator<'a> {
                 let ty = self.ty(expr);
                 let condition = self.expr(condition);
                 let result = self.scalar("{0}", ty);
+                let before = self.moved_out.clone();
                 self.code.push_str(&format!("if ({condition}) {{\n"));
                 self.branch_into(&result, yes, ty);
+                let after_yes = std::mem::replace(&mut self.moved_out, before);
                 self.code.push_str("} else {\n");
                 self.branch_into(&result, no, ty);
                 self.code.push_str("}\n");
+                self.moved_out.retain(|c| after_yes.contains(c));
                 if owned(ty) {
                     self.owners.push((result.clone(), ty));
                 }
@@ -7050,13 +7158,12 @@ impl<'a> Generator<'a> {
                         "if ({}{value}) {{\n",
                         if op == "||" { "!" } else { "" }
                     ));
+                    let before = self.moved_out.clone();
                     let scope_start = self.owners.len();
                     let right = self.expr(right);
                     self.code.push_str(&format!("{value} = {right};\n"));
-                    for (name, ty) in &self.owners[scope_start..] {
-                        self.code.push_str(&format!("{}(&{name});\n", drop_fn(*ty)));
-                    }
-                    self.owners.truncate(scope_start);
+                    self.drop_and_truncate(scope_start, true);
+                    self.moved_out.retain(|c| before.contains(c));
                     self.code.push_str("}\n");
                     return value;
                 }
@@ -7125,8 +7232,18 @@ impl<'a> Generator<'a> {
             Expr::Variable(name) if matches!(self.locals[name].1, Type::Shared | Type::Mutable) => {
                 self.temporary(&format!("copy({})", self.pointer(name)))
             }
-            Expr::Variable(name) => self.temporary(&format!("take({})", self.pointer(name))),
-            Expr::Borrow(name, _) => self.pointer(name),
+            Expr::Variable(name) => {
+                let c_name = self.locals[name].0.clone();
+                let value = self.temporary(&format!("take({})", self.pointer(name)));
+                self.mark_moved(&c_name);
+                value
+            }
+            Expr::Borrow(name, mutable) => {
+                if *mutable {
+                    self.clear_moved_path(name);
+                }
+                self.pointer(name)
+            }
             // 泛型副本里的 `copy(v)` / `copy(&p.n)`：数值和布尔直接取值。
             Expr::Call(name, args) if name == COPY && by_value(self.value_type(&args[0])) => {
                 let ty = self.value_type(&args[0]);
@@ -7152,8 +7269,8 @@ impl<'a> Generator<'a> {
                     .call_targets
                     .get(&(expr as *const Expr as usize))
                     .cloned();
-                let call = self.raw_call(name, args, symbol.as_deref());
-                self.call_value(&call, result)
+                let (call, taken) = self.raw_call_taken(name, args, symbol.as_deref());
+                self.call_value_taken(&call, result, &taken)
             }
             Expr::WithTypes(types, inner) => match inner.as_ref() {
                 Expr::Call(name, args) => {
@@ -7163,19 +7280,20 @@ impl<'a> Generator<'a> {
                         .call_targets
                         .get(&(inner.as_ref() as *const Expr as usize))
                         .cloned();
-                    let call = self.raw_call(resolved, args, symbol.as_deref());
-                    self.call_value(&call, result)
+                    let (call, taken) = self.raw_call_taken(resolved, args, symbol.as_deref());
+                    self.call_value_taken(&call, result, &taken)
                 }
                 other => self.expr(other),
             },
             Expr::Try(inner) => {
-                let (call, result, error) = match self.value_call(inner) {
-                    Some((call, result, error)) => (call, result, Some(error)),
+                let (call, result, error, taken) = match self.value_call(inner) {
+                    Some((call, result, error, taken)) => (call, result, Some(error), taken),
                     None => {
                         let (name, args) = self.call_target(inner).expect("checked ? operand");
                         let function = &self.module.functions[&name];
                         let (result, error) = (function.result, function.error);
-                        (self.raw_call(&name, &args, None), result, error)
+                        let (call, taken) = self.raw_call_taken(&name, &args, None);
+                        (call, result, error, taken)
                     }
                 };
                 let structure = fallible_name(result, error);
@@ -7183,6 +7301,7 @@ impl<'a> Generator<'a> {
                 self.next += 1;
                 self.code
                     .push_str(&format!("{structure} {temp} = {call};\n"));
+                self.mark_taken(&taken);
                 // 失败：先把当前作用域的值都释放掉，再构造同样形状的错误结果返回。
                 self.code.push_str(&format!("if (!{temp}.ok) {{\n"));
                 let outer = fallible_err(self.result, self.error);
@@ -7196,7 +7315,7 @@ impl<'a> Generator<'a> {
                 self.result_value(&temp, result)
             }
             Expr::Catch(inner, binding, block) => {
-                let (call, result, error) = match self.value_call(inner) {
+                let (call, result, error, taken) = match self.value_call(inner) {
                     Some(found) => found,
                     None => {
                         let (name, args) = self.call_target(inner).expect("checked catch operand");
@@ -7205,7 +7324,8 @@ impl<'a> Generator<'a> {
                             function.result,
                             function.error.expect("checked fallible call"),
                         );
-                        (self.raw_call(&name, &args, None), result, error)
+                        let (call, taken) = self.raw_call_taken(&name, &args, None);
+                        (call, result, error, taken)
                     }
                 };
                 let structure = fallible_name(result, Some(error));
@@ -7213,6 +7333,8 @@ impl<'a> Generator<'a> {
                 self.next += 1;
                 self.code
                     .push_str(&format!("{structure} {temp} = {call};\n"));
+                self.mark_taken(&taken);
+                let before = self.moved_out.clone();
                 self.code.push_str(&format!("if (!{temp}.ok) {{\n"));
                 let local = format!("v{}", self.next);
                 self.next += 1;
@@ -7244,9 +7366,7 @@ impl<'a> Generator<'a> {
                     let value = self.moved(&value, result);
                     self.code
                         .push_str(&format!("{temp}.ok = 1;\n{temp}.value = {value};\n"));
-                    for (name, ty) in self.owners.split_off(scope) {
-                        self.code.push_str(&format!("{}(&{name});\n", drop_fn(ty)));
-                    }
+                    self.drop_and_truncate(scope, true);
                     false
                 } else {
                     // 有成功值时代码块在所有路径上离开（检查器保证）；没有成功值时可能走到块尾，
@@ -7255,8 +7375,14 @@ impl<'a> Generator<'a> {
                 };
                 let (local, ty) = self.owners.pop().expect("catch binding");
                 // 块走到底（没有成功值的调用或单独成句）时，错误值在这里释放。
-                if !returned {
+                if !returned && !self.moved_out.contains(&local) {
                     self.code.push_str(&format!("{}(&{local});\n", drop_fn(ty)));
+                }
+                self.moved_out.remove(&local);
+                if returned {
+                    self.moved_out = before;
+                } else {
+                    self.moved_out.retain(|c| before.contains(c));
                 }
                 self.locals.remove(binding);
                 if let Some(previous) = previous {
@@ -7403,12 +7529,13 @@ impl<'a> Generator<'a> {
         names
     }
     /// 容器方法的 C 调用；`values` 的第一项是接收者指针。
-    fn method_call(
+    fn method_call_taken(
         &mut self,
         receiver: Type,
         method: &str,
         values: &[String],
         result: Type,
+        taken: &[String],
     ) -> String {
         let container = receiver.container().expect("checked method");
         let list = matches!(container, Type::List(_));
@@ -7432,7 +7559,7 @@ impl<'a> Generator<'a> {
             other => other,
         };
         let call = format!("{name}{}({})", ctype(container), values.join(", "));
-        self.call_value(&call, result)
+        self.call_value_taken(&call, result, taken)
     }
     /// if 表达式的一个分支：求值、把结果移进 `target`，再释放分支里的临时值。
     fn branch_into(&mut self, target: &str, expr: &Expr, ty: Type) {
@@ -7440,10 +7567,7 @@ impl<'a> Generator<'a> {
         let value = self.expr_as(expr, ty);
         let value = self.moved(&value, ty);
         self.code.push_str(&format!("{target} = {value};\n"));
-        for (name, ty) in &self.owners[start..] {
-            self.code.push_str(&format!("{}(&{name});\n", drop_fn(*ty)));
-        }
-        self.owners.truncate(start);
+        self.drop_and_truncate(start, true);
     }
     // 从结果结构体里取出成功值；Unit 没有值，返回空串。
     fn result_value(&mut self, temp: &str, result: Type) -> String {
@@ -7699,30 +7823,46 @@ impl<'a> Generator<'a> {
             Expr::Method(..) | Expr::ElementMethod(..) | Expr::Chain(..)
         ) && self.call_target(expr).is_some()
     }
-    fn raw_call(&mut self, name: &str, args: &[Expr], symbol: Option<&str>) -> String {
+    fn raw_call_taken(
+        &mut self,
+        name: &str,
+        args: &[Expr],
+        symbol: Option<&str>,
+    ) -> (String, Vec<String>) {
         let function = &self.module.functions[name];
         let types: Vec<_> = function.params.iter().map(|(_, ty)| *ty).collect();
+        let mut taken = Vec::new();
         let mut values = Vec::new();
         for (arg, ty) in args.iter().zip(types) {
-            values.push(self.argument(arg, ty));
+            values.push(self.argument_taken(arg, ty, &mut taken));
         }
-        format!(
-            "{}({})",
-            symbol.unwrap_or(&self.symbols[name]),
-            values.join(", ")
+        (
+            format!(
+                "{}({})",
+                symbol.unwrap_or(&self.symbols[name]),
+                values.join(", ")
+            ),
+            taken,
         )
     }
     fn call_value(&mut self, call: &str, result: Type) -> String {
+        self.call_value_taken(call, result, &[])
+    }
+    fn call_value_taken(&mut self, call: &str, result: Type, taken: &[String]) -> String {
         if result == Type::Owned {
-            self.temporary(call)
+            let value = self.temporary(call);
+            self.mark_taken(taken);
+            value
         } else if result != Type::Unit {
             let value = self.scalar(call, result);
+            self.mark_taken(taken);
             if owned(result) {
                 self.owners.push((value.clone(), result));
             }
             value
         } else {
             self.code.push_str(&format!("{call};\n"));
+            self.mark_taken(taken);
             String::new()
         }
     }
@@ -7753,40 +7893,55 @@ impl<'a> Generator<'a> {
             match instruction {
                 Instruction::If(condition, yes, no) => {
                     let value = self.expr(condition);
+                    let before = self.moved_out.clone();
                     self.code.push_str(&format!("if ({value}) {{\n"));
                     let yes_returns = self.block(yes, result_type);
+                    let after_yes = std::mem::replace(&mut self.moved_out, before);
                     self.code.push_str("} else {\n");
                     let no_returns = self.block(no, result_type);
                     self.code.push_str("}\n");
+                    match (yes_returns, no_returns) {
+                        (true, false) => {}
+                        (false, true) => self.moved_out = after_yes,
+                        _ => self.moved_out.retain(|c| after_yes.contains(c)),
+                    }
                     returned = yes_returns && no_returns;
                 }
                 Instruction::Match(scrutinee, arms) => {
                     let id = self.scrutinee_id(scrutinee);
                     let owned = !self.place_scrutinee(scrutinee);
                     let handle = self.scrutinee(scrutinee, id);
+                    let before = self.moved_out.clone();
+                    let mut joined: Option<std::collections::BTreeSet<String>> = None;
                     let mut all = true;
                     for (index, (pattern, body)) in arms.iter().enumerate() {
                         let opener =
                             self.arm_opener(&handle, id, pattern, index, index + 1 == arms.len());
                         self.code.push_str(&opener);
+                        self.moved_out = before.clone();
                         let owners = self.owners.len();
                         let names = self.bind(&handle, id, pattern, owned);
                         let returns = self.block(body, result_type);
+                        self.drop_and_truncate(owners, !returns);
                         if !returns {
-                            for (name, ty) in &self.owners[owners..] {
-                                self.code.push_str(&format!("{}(&{name});\n", drop_fn(*ty)));
-                            }
+                            let arm_moved = self.moved_out.clone();
+                            joined = Some(match joined {
+                                None => arm_moved,
+                                Some(acc) => acc.intersection(&arm_moved).cloned().collect(),
+                            });
                         }
-                        self.owners.truncate(owners);
                         all &= returns;
                         for name in names {
                             self.locals.remove(&name);
                         }
                     }
                     self.code.push_str("}\n");
+                    self.moved_out = joined.unwrap_or(before);
                     returned = all;
                 }
                 Instruction::While(condition, nested) => {
+                    self.clear_mutable_moved();
+                    let before_loop = self.moved_out.clone();
                     let invariant = self.invariant_condition(condition, nested);
                     let hoisted = if invariant {
                         let Expr::Binary(_, _, right) = condition else {
@@ -7808,20 +7963,20 @@ impl<'a> Generator<'a> {
                         self.expr(condition)
                     };
                     self.code.push_str(&format!("int condition = {value};\n"));
-                    for (name, ty) in &self.owners[owners..] {
-                        self.code.push_str(&format!("{}(&{name});\n", drop_fn(*ty)));
-                    }
-                    self.owners.truncate(owners);
+                    self.drop_and_truncate(owners, true);
                     self.code.push_str("if (!condition) break;\n");
                     self.loops.push(self.owners.len());
                     self.block(nested, result_type);
                     self.loops.pop();
+                    self.moved_out.retain(|c| before_loop.contains(c));
                     self.code.push_str("}\n");
                 }
                 Instruction::For(name, start, end, nested) => {
                     // 起止按源码顺序各求值一次；counter < end <= INT64_MAX，自增不会溢出。
                     let start = self.expr(start);
                     let end = self.expr(end);
+                    self.clear_mutable_moved();
+                    let before_loop = self.moved_out.clone();
                     let counter = format!("v{}", self.next);
                     self.next += 1;
                     self.code.push_str(&format!(
@@ -7831,6 +7986,7 @@ impl<'a> Generator<'a> {
                     self.loops.push(self.owners.len());
                     self.block(nested, result_type);
                     self.loops.pop();
+                    self.moved_out.retain(|c| before_loop.contains(c));
                     self.locals.remove(name);
                     self.code.push_str("}\n");
                 }
@@ -7900,6 +8056,8 @@ impl<'a> Generator<'a> {
                     for (name, item) in names.iter().zip(items) {
                         self.locals.insert((*name).clone(), item);
                     }
+                    self.clear_mutable_moved();
+                    let before_loop = self.moved_out.clone();
                     self.loops.push(self.owners.len());
                     self.block(nested, result_type);
                     self.loops.pop();
@@ -7907,6 +8065,8 @@ impl<'a> Generator<'a> {
                         self.locals.remove(name);
                     }
                     self.owners.pop();
+                    self.moved_out.remove(&ch);
+                    self.moved_out.retain(|c| before_loop.contains(c));
                     self.code.push_str(&format!("}}\ndrop(&{ch});\n"));
                 }
                 Instruction::Each(name, second, path, mutable, nested) => {
@@ -7964,9 +8124,12 @@ impl<'a> Generator<'a> {
                         };
                         self.locals.insert((*name).clone(), (item, ty));
                     }
+                    self.clear_mutable_moved();
+                    let before_loop = self.moved_out.clone();
                     self.loops.push(self.owners.len());
                     self.block(nested, result_type);
                     self.loops.pop();
+                    self.moved_out.retain(|c| before_loop.contains(c));
                     for name in names {
                         self.locals.remove(name);
                     }
@@ -8016,20 +8179,36 @@ impl<'a> Generator<'a> {
                     let pointer = self.pointer(local);
                     let c = ctype(container);
                     let slot = self.slot(container, &pointer, &key, index);
-                    self.code.push_str(&match container {
+                    let mut taken_arg: Option<String> = None;
+                    let store = match container {
                         Type::Map(_, elem) => format!(
                             "set{c}({pointer}, {key}, {});\n",
-                            self.moved(&value, elem.ty())
+                            if owned(elem.ty()) && !by_value(elem.ty()) {
+                                taken_arg = Some(value.clone());
+                                self.moved_expr(&value, elem.ty())
+                            } else {
+                                value.clone()
+                            }
                         ),
-                        Type::List(elem) if owned(elem.ty()) => format!(
-                            "{{ {} *slot = {slot}; {}(slot); *slot = {}(&{value}); }}\n",
-                            ctype(elem.ty()),
-                            drop_fn(elem.ty()),
-                            take_fn(elem.ty())
-                        ),
+                        Type::List(elem) if owned(elem.ty()) => {
+                            if !by_value(elem.ty()) {
+                                taken_arg = Some(value.clone());
+                            }
+                            format!(
+                                "{{ {} *slot = {slot}; {}(slot); *slot = {}(&{value}); }}\n",
+                                ctype(elem.ty()),
+                                drop_fn(elem.ty()),
+                                take_fn(elem.ty())
+                            )
+                        }
                         Type::List(elem) => format!("*{slot} = {};\n", elem_store(elem, &value)),
                         _ => unreachable!(),
-                    });
+                    };
+                    self.code.push_str(&store);
+                    if let Some(arg) = taken_arg {
+                        self.mark_moved(&arg);
+                    }
+                    self.clear_moved_local(local);
                 }
                 Instruction::AssignIndexField(local, index, field, expr) => {
                     // 下标、新值、容器指针依次求值，与检查器的借用顺序一致。
@@ -8057,6 +8236,10 @@ impl<'a> Generator<'a> {
                     } else {
                         format!("{target} = {value};\n")
                     });
+                    if owned(ty) && !by_value(ty) {
+                        self.mark_moved(&value);
+                    }
+                    self.clear_moved_local(local);
                 }
                 Instruction::AssignIndex(local, index, expr) => {
                     let index = self.expr(index);
@@ -8080,14 +8263,15 @@ impl<'a> Generator<'a> {
                     let value = self.expr_as(expr, ty);
                     let target = self.field(local, field);
                     if owned(ty) {
+                        let moved = self.moved(&value, ty);
                         self.code.push_str(&format!(
-                            "{}(&{target}); {target} = {}(&{value});\n",
+                            "{}(&{target}); {target} = {moved};\n",
                             drop_fn(ty),
-                            take_fn(ty)
                         ));
                     } else {
                         self.code.push_str(&format!("{target} = {value};\n"));
                     }
+                    self.clear_moved_local(local);
                 }
                 Instruction::Assign(name, expr) => {
                     // 通过 `&mut` 参数赋值时，写的是被借用的那个值。
@@ -8103,12 +8287,18 @@ impl<'a> Generator<'a> {
                             .push_str(&format!("{} = {value};\n", self.locals[name].0));
                         continue;
                     }
+                    let c_local = self.locals[name].0.clone();
                     let pointer = self.pointer(name);
-                    self.code.push_str(&format!(
-                        "{}({pointer});\n*({pointer}) = {}(&{value});\n",
-                        drop_fn(ty),
-                        take_fn(ty)
-                    ));
+                    let moved = self.moved(&value, ty);
+                    if is_plain_c_local(&c_local) && self.moved_out.contains(&c_local) {
+                        self.code.push_str(&format!("*({pointer}) = {moved};\n"));
+                    } else {
+                        self.code.push_str(&format!(
+                            "{}({pointer});\n*({pointer}) = {moved};\n",
+                            drop_fn(ty),
+                        ));
+                    }
+                    self.clear_moved_local(name);
                 }
                 Instruction::Print(expr) if compound(self.value_type(expr)) => {
                     let ty = self.value_type(expr);
@@ -8165,11 +8355,9 @@ impl<'a> Generator<'a> {
                 Instruction::Return(expr) => {
                     if let Some(expr) = expr {
                         let value = self.expr_as(expr, result_type);
-                        self.code.push_str(&format!(
-                            "{} result = {};\n",
-                            ctype(result_type),
-                            self.moved(&value, result_type)
-                        ));
+                        let moved = self.moved(&value, result_type);
+                        self.code
+                            .push_str(&format!("{} result = {moved};\n", ctype(result_type)));
                     }
                     self.cleanup();
                     if self.error.is_some() {
@@ -8213,6 +8401,7 @@ impl<'a> Generator<'a> {
                     }
                     self.code
                         .push_str(&format!("memset(&{value}, 0, sizeof {value});\n"));
+                    self.mark_moved(&value);
                 }
                 Instruction::Fail(expr) => {
                     let error = self.error.expect("checked fail");
@@ -8222,6 +8411,9 @@ impl<'a> Generator<'a> {
                         ctype(error),
                         take_fn(error)
                     ));
+                    if !by_value(error) {
+                        self.mark_moved(&value);
+                    }
                     self.cleanup();
                     self.code.push_str(&format!(
                         "return {}(failure);\n",
@@ -8239,18 +8431,15 @@ impl<'a> Generator<'a> {
                     .push_str(&format!("{target}.ok = 1;\n{target}.value = {value};\n"));
             }
         }
-        if !returned {
-            for (name, ty) in &self.owners[scope_start..] {
-                self.code.push_str(&format!("{}(&{name});\n", drop_fn(*ty)));
-            }
-        }
-        self.owners.truncate(scope_start);
+        self.drop_and_truncate(scope_start, !returned);
         self.locals = outer;
         returned
     }
     fn cleanup_from(&mut self, start: usize) {
         for (name, ty) in &self.owners[start..] {
-            self.code.push_str(&format!("{}(&{name});\n", drop_fn(*ty)));
+            if !self.moved_out.contains(name) {
+                self.code.push_str(&format!("{}(&{name});\n", drop_fn(*ty)));
+            }
         }
     }
     fn cleanup(&mut self) {
@@ -8950,6 +9139,7 @@ pub fn generate_with(
             prefix,
             own: None,
             boxes: Default::default(),
+            moved_out: Default::default(),
         };
         for (i, (param, ty)) in function.params.iter().enumerate() {
             let local = format!("p{i}");

@@ -213,3 +213,130 @@ fn moving_a_field_uses_up_the_struct() {
     assert!(String::from_utf8_lossy(&output.stderr).contains("use after move: s"));
     fs::remove_dir_all(&root).unwrap();
 }
+
+#[test]
+fn moved_values_elide_redundant_drops() {
+    let root = std::env::temp_dir().join(format!("zam-elide-drop-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&root);
+    fs::create_dir_all(&root).unwrap();
+    let path = root.join("main.zm");
+    let dump = root.join("dump");
+    fs::write(
+        &path,
+        r#"
+struct Boxed:
+    items: [string]
+
+fn passthrough(s: string) -> string:
+    let first = s
+    let second = first
+    second
+
+fn pair_node(a: string, b: string) -> Boxed:
+    Boxed(items: [a, b])
+
+fn make_pair() -> (string, string):
+    ("left", "right")
+
+fn may_fail(should_fail: bool) -> i64!string:
+    if should_fail:
+        fail "boom"
+    1
+
+fn consume_pair(a: string, _b: i64) -> string:
+    a
+
+fn maybe_move(flag: bool, s: string) -> string:
+    if flag:
+        let taken = s
+        return taken
+    "fallback"
+
+fn call_before_fail(should_fail: bool) -> string!string:
+    let s = "keep"
+    consume_pair(s, may_fail(should_fail)?)
+
+fn main():
+    println(passthrough("abc"))
+    println(pair_node("p", "q"))
+    let (l, r) = make_pair()
+    println(f"{l}:{r}")
+    println(maybe_move(true, "m1"))
+    println(maybe_move(false, "m2"))
+    let mut acc = "start"
+    for i in range(3):
+        let prev = acc
+        acc = f"{prev}-{i}"
+    println(acc)
+    let r1 = call_before_fail(true) catch err: err
+    let r2 = call_before_fail(false) catch err: err
+    println(f"{r1}:{r2}")
+"#,
+    )
+    .unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_zam"))
+        .arg("run")
+        .arg(&path)
+        .env("ZAMAK_CACHE_DIR", root.join("cache"))
+        .env("ZAMAK_DUMP_C", &dump)
+        .env("ZAMAK_LANG", "en")
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout).replace("\r\n", "\n"),
+        "abc\nBoxed(items: [\"p\", \"q\"])\nleft:right\nm1\nfallback\nstart-0-1-2\nboom:keep\n"
+    );
+    let c = fs::read_to_string(dump.join("main.c")).unwrap();
+    let fn_body = |name: &str| -> String {
+        let hex: String = format!("main:{name}")
+            .as_bytes()
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        let needle = format!(" f{hex}(");
+        let lines: Vec<&str> = c.lines().collect();
+        let idx = lines
+            .iter()
+            .position(|line| !line.ends_with(';') && line.contains(&needle))
+            .unwrap_or_else(|| panic!("missing definition for {needle} in generated C"));
+        let mut depth: i32 = 1;
+        let mut body = String::new();
+        for line in &lines[idx + 1..] {
+            for ch in line.chars() {
+                if ch == '{' {
+                    depth += 1;
+                } else if ch == '}' {
+                    depth -= 1;
+                }
+            }
+            if depth == 0 {
+                break;
+            }
+            body.push_str(line);
+            body.push('\n');
+        }
+        body
+    };
+    let pass_body = fn_body("passthrough");
+    assert!(
+        !pass_body.contains("drop("),
+        "expected no drop() in passthrough:\n{pass_body}"
+    );
+    let pair_body = fn_body("pair_node");
+    assert!(
+        !pair_body.contains("drop"),
+        "expected no drop calls in pair_node:\n{pair_body}"
+    );
+    // `maybe_move`: false 分支未移走 `s`，块尾仍应保留 drop(&p1)。
+    let maybe_body = fn_body("maybe_move");
+    assert!(
+        maybe_body.contains("drop(&p1)"),
+        "expected drop(&p1) when false branch does not move p1:\n{maybe_body}"
+    );
+    let _ = fs::remove_dir_all(&root);
+}
