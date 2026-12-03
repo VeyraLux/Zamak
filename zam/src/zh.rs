@@ -337,6 +337,7 @@ static TABLE: &[(&str, &str)] = &[
     ("i64 literal overflow", "整数字面量超出 i64 的范围"),
     ("f64 literal is out of range", "f64 字面量超出范围"),
     ("unterminated string literal", "字符串没有结束引号"),
+    ("unterminated triple-quoted string literal", "三引号字符串没有结束引号"),
     ("unterminated character literal", "字符字面量没有结束引号"),
     ("unterminated { in string literal", "字符串里的 { 没有配对的 }"),
     ("unmatched } in string literal", "字符串里的 } 没有配对的 {"),

@@ -260,7 +260,7 @@ fn raw_triple_quoted_and_unicode_strings() {
     let output = case.run("fn main():\n    println(b\"\\u00e9\")\n");
     assert!(stderr(&output).contains("bytes literals take \\xNN escapes, not \\u"));
     let output = case.run("fn main():\n    println(\"\"\"open\n");
-    assert!(stderr(&output).contains("a triple-quoted string must end on the same line"));
+    assert!(stderr(&output).contains("unterminated triple-quoted string literal"));
 }
 
 #[test]

@@ -3295,10 +3295,183 @@ type SourcePosition = (usize, usize);
 // 语句序列：每条语句带上它在源码中的起始位置，供语义错误定位。
 pub type Block = Vec<(Instruction, SourcePosition)>;
 
+struct TripleString {
+    start: SourcePosition,
+    raw: bool,
+    raw_bytes: bool,
+    interpolates: bool,
+    depth: usize,
+    text: String,
+}
+
+/// 扫描单行字符切片里的字符串内容；返回 `Some(下一字符下标)` 表示字符串在本行闭合，
+/// `None` 表示三引号字符串延伸到下一行。
+fn scan_string_line(
+    chars: &[char],
+    mut j: usize,
+    line: usize,
+    last: bool,
+    triple: bool,
+    state: &mut TripleString,
+) -> Result<Option<usize>, String> {
+    let error = |message: &str| {
+        format!(
+            "line {}, column {}: {message}",
+            state.start.0, state.start.1
+        )
+    };
+    let line_error = |message: &str| format!("line {line}, column {}: {message}", state.start.1);
+    let at = |k: usize| chars.get(k).copied();
+    loop {
+        match at(j) {
+            None if triple => {
+                if last {
+                    return Err(error("unterminated triple-quoted string literal"));
+                }
+                return Ok(None);
+            }
+            None => {
+                return Err(line_error(if last {
+                    "unterminated string literal"
+                } else {
+                    "newline in string literal"
+                }))
+            }
+            Some('"') if state.depth > 0 => {
+                state.text.push('"');
+                j += 1;
+                loop {
+                    match at(j) {
+                        None => {
+                            return Err(error(
+                                "unterminated string literal inside an interpolation",
+                            ))
+                        }
+                        Some('\\') => {
+                            state.text.push('\\');
+                            if let Some(next) = at(j + 1) {
+                                state.text.push(next);
+                            }
+                            j += 2;
+                        }
+                        Some('"') => {
+                            state.text.push('"');
+                            j += 1;
+                            break;
+                        }
+                        Some(c) => {
+                            state.text.push(c);
+                            j += 1;
+                        }
+                    }
+                }
+            }
+            Some('"') if triple => {
+                if at(j + 1) == Some('"') && at(j + 2) == Some('"') {
+                    return Ok(Some(j + 3));
+                }
+                state.text.push('"');
+                j += 1;
+            }
+            Some('{') if state.interpolates => {
+                if state.depth == 0 && at(j + 1) == Some('{') {
+                    state.text.push_str("{{");
+                    j += 2;
+                } else {
+                    state.depth += 1;
+                    state.text.push('{');
+                    j += 1;
+                }
+            }
+            Some('}') if state.depth > 0 => {
+                state.depth -= 1;
+                state.text.push('}');
+                j += 1;
+            }
+            Some('\\') if state.depth > 0 => {
+                state.text.push('\\');
+                if let Some(next) = at(j + 1) {
+                    state.text.push(next);
+                }
+                j += 2;
+            }
+            Some('"') => return Ok(Some(j + 1)),
+            // 原始字符串里 `\"` 也不结束字符串，两个字符都保留（同 Python）。
+            Some('\\') if state.raw => {
+                state.text.push('\\');
+                if let Some(next) = at(j + 1) {
+                    state.text.push(next);
+                    j += 2;
+                } else {
+                    j += 1;
+                }
+            }
+            Some('\\') if at(j + 1) == Some('x') => {
+                // `\xNN`：码点 U+00NN（与 Python 相同）；bytes 字面量里就是那个字节。
+                let digits: String = (j + 2..j + 4).filter_map(at).collect();
+                let value = u32::from_str_radix(&digits, 16)
+                    .ok()
+                    .filter(|_| digits.len() == 2)
+                    .ok_or_else(|| error("\\x takes two hex digits, such as \\x0a or \\xff"))?;
+                state.text.push(char::from_u32(value).expect("below 256"));
+                j += 4;
+            }
+            Some('\\') if matches!(at(j + 1), Some('u' | 'U')) => {
+                // `\uXXXX`、`\UXXXXXXXX`：Unicode 码点（与 Python 相同）；bytes 字面量里没有。
+                let width = if at(j + 1) == Some('u') { 4 } else { 8 };
+                if state.raw_bytes {
+                    return Err(error(
+                        "bytes literals take \\xNN escapes, not \\u; use \"...\".encode() for Unicode text",
+                    ));
+                }
+                let digits: String = (j + 2..j + 2 + width).filter_map(at).collect();
+                let value = u32::from_str_radix(&digits, 16)
+                    .ok()
+                    .filter(|_| digits.len() == width)
+                    .ok_or_else(|| {
+                        error("\\u takes four hex digits and \\U eight, such as \\u00e9 or \\U0001f600")
+                    })?;
+                state
+                    .text
+                    .push(char::from_u32(value).ok_or_else(|| {
+                        error("this \\u escape is not a valid Unicode character")
+                    })?);
+                j += 2 + width;
+            }
+            Some('\\') => {
+                state.text.push(match at(j + 1) {
+                    Some('n') => '\n',
+                    Some('r') => '\r',
+                    Some('t') => '\t',
+                    Some('0') => '\0',
+                    Some('"') => '"',
+                    Some('\\') => '\\',
+                    _ => return Err(error("unsupported string escape")),
+                });
+                j += 2;
+            }
+            Some(c) if state.raw_bytes && !c.is_ascii() => {
+                return Err(error(
+                    "bytes literals hold ASCII characters only; write other bytes as \\xNN, or use \"...\".encode() for UTF-8 text",
+                ));
+            }
+            Some(c) => {
+                state.text.push(c);
+                j += 1;
+            }
+        }
+    }
+}
+
 /// 词法分析。括号外的每个逻辑行以 `Newline` 结束；行首缩进比上一层深时产生 `Indent`，
 /// 变浅时按缩进栈逐层产生 `Dedent`。括号里的换行和缩进不算，空行与只有注释的行跳过。
 /// 返回记号、每个记号的起始位置，以及整个文件是否几乎没有缩进（缺缩进时据此提示复制丢了缩进）。
 fn lex(source: &str) -> Result<(Vec<Token>, Vec<SourcePosition>, bool), String> {
+    let (tokens, lines, flat, _) = lex_with(source)?;
+    Ok((tokens, lines, flat))
+}
+
+fn lex_with(source: &str) -> Result<(Vec<Token>, Vec<SourcePosition>, bool, Vec<bool>), String> {
     let physical: Vec<&str> = source.split('\n').collect();
     let count = physical.len();
     let mut tokens = Vec::new();
@@ -3308,12 +3481,30 @@ fn lex(source: &str) -> Result<(Vec<Token>, Vec<SourcePosition>, bool), String> 
     let mut open: Vec<(char, SourcePosition)> = Vec::new();
     let mut pending = false;
     let (mut code, mut indented) = (0usize, 0usize);
+    let mut in_triple: Option<TripleString> = None;
+    let mut multiline = Vec::with_capacity(count);
     for (index, raw) in physical.iter().enumerate() {
         let line = index + 1;
         let chars: Vec<char> = raw.trim_end_matches('\r').chars().collect();
         let last = index + 1 == count;
         let mut i = 0;
-        if open.is_empty() {
+        let continues_triple = in_triple.is_some();
+        multiline.push(continues_triple);
+        if let Some(mut state) = in_triple.take() {
+            state.text.push('\n');
+            match scan_string_line(&chars, 0, line, last, true, &mut state)? {
+                Some(next_i) => {
+                    tokens.push(Token::Text(state.text));
+                    lines.push(state.start);
+                    pending = true;
+                    i = next_i;
+                }
+                None => {
+                    in_triple = Some(state);
+                    continue;
+                }
+            }
+        } else if open.is_empty() {
             let start = chars
                 .iter()
                 .position(|c| !c.is_whitespace())
@@ -3382,152 +3573,27 @@ fn lex(source: &str) -> Result<(Vec<Token>, Vec<SourcePosition>, bool), String> 
                     if raw {
                         *tokens.last_mut().expect("checked") = Token::Word("$raw".into());
                     }
-                    let mut text = String::new();
-                    // `"""..."""`：三引号字符串，里面可以直接写 `"`（同 Python）。目前要写在同一行。
+                    // `"""..."""`：三引号字符串，可以直接跨越多行并保留原始换行（同 Python）。
                     let triple = at(i + 1) == Some('"') && at(i + 2) == Some('"');
-                    let mut j = if triple { i + 3 } else { i + 1 };
-                    // 插值 `{...}` 里面的层数：里面可以写字符串字面量（`f"{d["key"]}"`，同 Python 3.12），
-                    // 它不结束外层字符串；插值的内容原样保留，由插值解析再分析一遍。
-                    let interpolates = !raw && !raw_bytes;
-                    let mut depth = 0usize;
-                    loop {
-                        match at(j) {
-                            None if triple => {
-                                return Err(error(
-                                    "a triple-quoted string must end on the same line for now; write line breaks as \\n",
-                                ))
-                            }
-                            None => {
-                                return Err(error(if last {
-                                    "unterminated string literal"
-                                } else {
-                                    "newline in string literal"
-                                }))
-                            }
-                            Some('"') if triple => {
-                                if at(j + 1) == Some('"') && at(j + 2) == Some('"') {
-                                    j += 2;
-                                    break;
-                                }
-                                text.push('"');
-                                j += 1;
-                            }
-                            Some('"') if depth > 0 => {
-                                text.push('"');
-                                j += 1;
-                                loop {
-                                    match at(j) {
-                                        None => return Err(error("unterminated string literal inside an interpolation")),
-                                        Some('\\') => {
-                                            text.push('\\');
-                                            if let Some(next) = at(j + 1) {
-                                                text.push(next);
-                                            }
-                                            j += 2;
-                                        }
-                                        Some('"') => {
-                                            text.push('"');
-                                            j += 1;
-                                            break;
-                                        }
-                                        Some(c) => {
-                                            text.push(c);
-                                            j += 1;
-                                        }
-                                    }
-                                }
-                            }
-                            Some('{') if interpolates => {
-                                if depth == 0 && at(j + 1) == Some('{') {
-                                    text.push_str("{{");
-                                    j += 2;
-                                } else {
-                                    depth += 1;
-                                    text.push('{');
-                                    j += 1;
-                                }
-                            }
-                            Some('}') if depth > 0 => {
-                                depth -= 1;
-                                text.push('}');
-                                j += 1;
-                            }
-                            Some('\\') if depth > 0 => {
-                                text.push('\\');
-                                if let Some(next) = at(j + 1) {
-                                    text.push(next);
-                                }
-                                j += 2;
-                            }
-                            Some('"') => break,
-                            // 原始字符串里 `\"` 也不结束字符串，两个字符都保留（同 Python）。
-                            Some('\\') if raw => {
-                                text.push('\\');
-                                if let Some(next) = at(j + 1) {
-                                    text.push(next);
-                                    j += 2;
-                                } else {
-                                    j += 1;
-                                }
-                            }
-                            Some('\\') if at(j + 1) == Some('x') => {
-                                // `\xNN`：码点 U+00NN（与 Python 相同）；bytes 字面量里就是那个字节。
-                                let digits: String = (j + 2..j + 4).filter_map(at).collect();
-                                let value = u32::from_str_radix(&digits, 16)
-                                    .ok()
-                                    .filter(|_| digits.len() == 2)
-                                    .ok_or_else(|| {
-                                        error("\\x takes two hex digits, such as \\x0a or \\xff")
-                                    })?;
-                                text.push(char::from_u32(value).expect("below 256"));
-                                j += 4;
-                            }
-                            Some('\\') if matches!(at(j + 1), Some('u' | 'U')) => {
-                                // `\uXXXX`、`\UXXXXXXXX`：Unicode 码点（与 Python 相同）；bytes 字面量里没有。
-                                let width = if at(j + 1) == Some('u') { 4 } else { 8 };
-                                if raw_bytes {
-                                    return Err(error(
-                                        "bytes literals take \\xNN escapes, not \\u; use \"...\".encode() for Unicode text",
-                                    ));
-                                }
-                                let digits: String =
-                                    (j + 2..j + 2 + width).filter_map(at).collect();
-                                let value = u32::from_str_radix(&digits, 16)
-                                    .ok()
-                                    .filter(|_| digits.len() == width)
-                                    .ok_or_else(|| {
-                                        error("\\u takes four hex digits and \\U eight, such as \\u00e9 or \\U0001f600")
-                                    })?;
-                                text.push(char::from_u32(value).ok_or_else(|| {
-                                    error("this \\u escape is not a valid Unicode character")
-                                })?);
-                                j += 2 + width;
-                            }
-                            Some('\\') => {
-                                text.push(match at(j + 1) {
-                                    Some('n') => '\n',
-                                    Some('r') => '\r',
-                                    Some('t') => '\t',
-                                    Some('0') => '\0',
-                                    Some('"') => '"',
-                                    Some('\\') => '\\',
-                                    _ => return Err(error("unsupported string escape")),
-                                });
-                                j += 2;
-                            }
-                            Some(c) if raw_bytes && !c.is_ascii() => {
-                                return Err(error(
-                                    "bytes literals hold ASCII characters only; write other bytes as \\xNN, or use \"...\".encode() for UTF-8 text",
-                                ));
-                            }
-                            Some(c) => {
-                                text.push(c);
-                                j += 1;
-                            }
+                    let start_j = if triple { i + 3 } else { i + 1 };
+                    let mut state = TripleString {
+                        start: (line, column),
+                        raw,
+                        raw_bytes,
+                        interpolates: !raw && !raw_bytes,
+                        depth: 0,
+                        text: String::new(),
+                    };
+                    match scan_string_line(&chars, start_j, line, last, triple, &mut state)? {
+                        Some(next_i) => {
+                            i = next_i;
+                            Token::Text(state.text)
+                        }
+                        None => {
+                            in_triple = Some(state);
+                            break;
                         }
                     }
-                    i = j + 1;
-                    Token::Text(text)
                 }
                 // 字符字面量 `'a'`：值是该字符的 Unicode 码点（i64），ASCII 字符等于 byte_at 读到的字节。
                 '\'' => {
@@ -3662,7 +3728,7 @@ fn lex(source: &str) -> Result<(Vec<Token>, Vec<SourcePosition>, bool), String> 
             lines.push((line, column));
             pending = true;
         }
-        if open.is_empty() && pending {
+        if in_triple.is_none() && open.is_empty() && pending {
             tokens.push(Token::Newline);
             lines.push((line, chars.len() + 1));
             pending = false;
@@ -3687,7 +3753,7 @@ fn lex(source: &str) -> Result<(Vec<Token>, Vec<SourcePosition>, bool), String> 
         lines.push(end);
     }
     lines.push(end);
-    Ok((tokens, lines, code >= 2 && indented * 10 <= code))
+    Ok((tokens, lines, code >= 2 && indented * 10 <= code, multiline))
 }
 
 /// 行首空白里的 Tab 展开成空格（补到下一个 4 的倍数）；行内其他位置的 Tab 不动。
@@ -3742,9 +3808,11 @@ pub fn format(source: &str) -> Result<String, String> {
     } else {
         "\n"
     };
-    let text = expand_tabs(&source.replace("\r\n", "\n"));
+    let normalized = source.replace("\r\n", "\n");
+    let text = expand_tabs(&normalized);
     parse(&text)?;
-    let (tokens, positions, _) = lex(&text)?;
+    let (tokens, positions, _, multiline) = lex_with(&text)?;
+    let original: Vec<&str> = normalized.split('\n').collect();
     let physical: Vec<&str> = text.split('\n').collect();
     // 逻辑行：从 Indent/Dedent 之后的第一个记号到 Newline。
     let mut logical: Vec<Logical> = Vec::new();
@@ -3811,12 +3879,18 @@ pub fn format(source: &str) -> Result<String, String> {
         Comment(usize, String),
         // 物理行文字、缩进层级、所属逻辑行、是否是逻辑行的第一行。
         Code(usize, String, usize, bool),
+        // 跨行三引号字符串的续行与闭合行：原样保留，不改缩进也不压缩空行。
+        Verbatim(String),
     }
     let mut entries: Vec<Entry> = Vec::new();
     // 每层缩进在原文里的列，用来给注释找层级。
     let mut columns: Vec<usize> = vec![0];
     let mut previous: Option<usize> = None;
     for (number, raw) in physical.iter().enumerate() {
+        if multiline[number] {
+            entries.push(Entry::Verbatim(original[number].to_owned()));
+            continue;
+        }
         let trimmed = raw.trim();
         if let Some(index) = owner[number] {
             let line = &logical[index];
@@ -3957,6 +4031,9 @@ pub fn format(source: &str) -> Result<String, String> {
             Entry::Comment(level, text) | Entry::Code(level, text, _, _) => {
                 formatted.push_str(&"    ".repeat(*level));
                 formatted.push_str(text);
+            }
+            Entry::Verbatim(raw) => {
+                formatted.push_str(raw);
             }
         }
         formatted.push_str(newline);

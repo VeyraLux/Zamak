@@ -209,3 +209,75 @@ fn main():
     );
     assert_eq!(out, "a\n--b\n[\"a\", \"--b\"]\nstatus 3 u u\ne e\n");
 }
+
+#[test]
+fn multiline_triple_quoted_strings_and_formatting() {
+    let out = run_source(
+        "multiline-triple",
+        r####"fn main():
+    let plain = """line 1
+  line 2
+
+say "hi" {1 + 2}"""
+    let raw = r"""{
+  "a": "\n",
+  "b": "ok"
+}"""
+    let raw_bytes = b"""AB
+CD\x21"""
+    let chained = """
+  hello
+""".trim()
+    println(plain)
+    println("---")
+    println(raw)
+    println("---")
+    println(raw_bytes.decode() catch e: "")
+    println(f"[{chained}]")
+"####,
+    );
+    assert_eq!(
+        out,
+        "line 1\n  line 2\n\nsay \"hi\" 3\n---\n{\n  \"a\": \"\\n\",\n  \"b\": \"ok\"\n}\n---\nAB\nCD!\n[hello]\n"
+    );
+
+    // 格式化不能改坏跨行三引号字符串里的缩进、空行和制表符。
+    let case = common::Case::new("strings", "multiline-fmt");
+    let file = case.path("fmt.zm");
+    let unformatted = "fn main():\n\tlet s = \"\"\"first\n  second\n\n\tthird\n\n    fourth\"\"\"\n\tprintln(s)\n";
+    fs::write(&file, unformatted).unwrap();
+    let fmt_out = Command::new(env!("CARGO_BIN_EXE_zam"))
+        .arg("fmt")
+        .arg(&file)
+        .env("ZAMAK_LANG", "en")
+        .output()
+        .unwrap();
+    assert!(
+        fmt_out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&fmt_out.stderr)
+    );
+    let formatted = fs::read_to_string(&file).unwrap().replace("\r\n", "\n");
+    assert_eq!(
+        formatted,
+        "fn main():\n    let s = \"\"\"first\n  second\n\n\tthird\n\n    fourth\"\"\"\n    println(s)\n"
+    );
+
+    // 未闭合的跨行三引号报错（中英文）。
+    for (lang, expected) in [
+        ("en", "unterminated triple-quoted string literal"),
+        ("zh", "三引号字符串没有结束引号"),
+    ] {
+        let bad = case.path(&format!("bad-{lang}.zm"));
+        fs::write(&bad, "fn main():\n    let s = \"\"\"open\nstill open\n").unwrap();
+        let output = Command::new(env!("CARGO_BIN_EXE_zam"))
+            .arg("check")
+            .arg(&bad)
+            .env("ZAMAK_LANG", lang)
+            .output()
+            .unwrap();
+        assert!(!output.status.success());
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(stderr.contains(expected), "{stderr}");
+    }
+}
