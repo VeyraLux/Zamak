@@ -1,0 +1,984 @@
+# RFC 1950 (zlib)、RFC 1951 (DEFLATE) 与 RFC 1952 (gzip) 压缩与解压，以及 CRC-32 / Adler-32 校验和。
+# 全部用 Zamak 实现，不依赖系统 zlib：
+#
+#     let packed = zlib.compress(b"hello hello hello")?
+#     let raw = zlib.decompress(&packed)?
+#     let check = zlib.crc32(&raw)
+
+struct BitReader:
+    pos: i64
+    buf: i64
+    cnt: i64
+
+struct BitWriter:
+    out: bytes
+    buf: i64
+    cnt: i64
+
+struct HuffTable:
+    counts: [i64]
+    syms: [i64]
+
+# IEEE 802.3 标准 CRC-32 校验和（0..4294967295），与 Python 的 zlib.crc32 相同。
+pub fn crc32(data: &bytes) -> i64:
+    let mut table: [i64] = []
+
+    for i in range(256):
+        let mut c = i
+
+        for _ in range(8):
+            if (c & 1) != 0:
+                c = 0xedb88320 ^ (c >> 1)
+            else:
+                c = c >> 1
+
+        table.push(c)
+
+    let mut crc = 0xffffffff
+
+    for b in data:
+        crc = table[(crc ^ b) & 0xff] ^ (crc >> 8)
+
+    crc ^ 0xffffffff
+
+# RFC 1950 Adler-32 校验和（0..4294967295），与 Python 的 zlib.adler32 相同。
+pub fn adler32(data: &bytes) -> i64:
+    let mut s1 = 1
+    let mut s2 = 0
+    let n = len(data)
+    let mut i = 0
+
+    # 每 5552 字节取一次模：5552 * 255 * 5553 / 2 + ... 远小于 i64 上限，不会溢出。
+    while i < n:
+        let mut end = i + 5552
+
+        if end > n:
+            end = n
+
+        while i < end:
+            s1 += data[i]
+            s2 += s1
+            i += 1
+
+        s1 = s1 % 65521
+        s2 = s2 % 65521
+
+    (s2 << 16) | s1
+
+# 解压 zlib 格式（2 字节头 + DEFLATE 压缩流 + 4 字节大端 Adler-32）。
+pub fn decompress(data: &bytes) -> bytes!string:
+    let n = len(data)
+
+    if n < 6:
+        fail "corrupt zlib stream: input too short"
+
+    let cmf = data[0]
+    let flg = data[1]
+
+    if (cmf & 0x0f) != 8 or (cmf >> 4) > 7:
+        fail "corrupt zlib stream: unsupported compression method"
+
+    if ((cmf << 8) + flg) % 31 != 0:
+        fail "corrupt zlib header checksum"
+
+    if (flg & 0x20) != 0:
+        fail "unsupported zlib preset dictionary"
+
+    let mut br = BitReader(pos: 2, buf: 0, cnt: 0)
+    let out = inflate_stream(data, &mut br)?
+    let mut at = br.pos
+
+    if at + 4 > n:
+        fail "truncated zlib trailer"
+
+    let expected = (data[at] << 24) | (data[at + 1] << 16) | (data[at + 2] << 8) | data[at + 3]
+
+    if adler32(&out) != expected:
+        fail "corrupt zlib stream: Adler-32 mismatch"
+
+    if at + 4 != n:
+        fail "trailing data after zlib stream"
+
+    out
+
+# 用 zlib 格式压缩字节串；level 在 0（不压缩）到 9（最大压缩）之间，默认 6。
+pub fn compress(data: &bytes, level: i64 = 6) -> bytes!string:
+    if level < 0 or level > 9:
+        fail f"invalid zlib compression level {level}: expected 0..9"
+
+    let flg = if level == 0: 0x01 elif level <= 5: 0x5e elif level == 6: 0x9c else: 0xda
+    let payload = deflate(data, level)?
+    let sum = adler32(data)
+    let mut out: bytes = []
+    out.push(0x78)
+    out.push(flg)
+    out.extend(payload)
+    out.push((sum >> 24) & 0xff)
+    out.push((sum >> 16) & 0xff)
+    out.push((sum >> 8) & 0xff)
+    out.push(sum & 0xff)
+    out
+
+# 解压原始 DEFLATE 流（RFC 1951，无容器头尾）。
+pub fn inflate(data: &bytes) -> bytes!string:
+    let mut br = BitReader(pos: 0, buf: 0, cnt: 0)
+    let out = inflate_stream(data, &mut br)?
+
+    if br.pos != len(data):
+        fail "trailing data after DEFLATE stream"
+
+    out
+
+# 按原始 DEFLATE 格式压缩（RFC 1951）。
+pub fn deflate(data: &bytes, level: i64 = 6) -> bytes!string:
+    if level < 0 or level > 9:
+        fail f"invalid DEFLATE compression level {level}: expected 0..9"
+
+    let n = len(data)
+
+    if level == 0 or n == 0:
+        return deflate_stored(data)
+
+    let chain_limit = if level <= 1: 4 elif level <= 3: 8 elif level <= 5: 16 elif level == 6: 32 elif level <= 8: 64 else: 256
+    let good_len = if level <= 3: 8 elif level <= 6: 32 else: 258
+    let mut tokens_sym: [i64] = []
+    let mut tokens_dist: [i64] = []
+    lz77_tokenize(data, chain_limit, good_len, &mut tokens_sym, &mut tokens_dist)
+    let fixed = encode_fixed(&tokens_sym, &tokens_dist)
+    let dynamic = encode_dynamic(&tokens_sym, &tokens_dist)
+    let stored = deflate_stored(data)
+    let mut best = fixed
+
+    if len(dynamic) < len(best):
+        best = dynamic
+
+    if len(stored) < len(best):
+        best = stored
+
+    best
+
+# 解压 gzip 格式（RFC 1952）。
+pub fn gzip_decompress(data: &bytes) -> bytes!string:
+    let n = len(data)
+
+    if n < 18:
+        fail "corrupt gzip stream: input too short"
+
+    if data[0] != 0x1f or data[1] != 0x8b or data[2] != 8:
+        fail "corrupt gzip header"
+
+    let flg = data[3]
+
+    if (flg & 0xe0) != 0:
+        fail "unsupported gzip header flags"
+
+    let mut pos = 10
+
+    if (flg & 0x04) != 0:
+        if pos + 2 > n:
+            fail "truncated gzip FEXTRA header"
+
+        let xlen = data[pos] | (data[pos + 1] << 8)
+        pos += 2 + xlen
+
+    if (flg & 0x08) != 0:
+        while pos < n and data[pos] != 0:
+            pos += 1
+
+        if pos >= n:
+            fail "truncated gzip FNAME header"
+
+        pos += 1
+
+    if (flg & 0x10) != 0:
+        while pos < n and data[pos] != 0:
+            pos += 1
+
+        if pos >= n:
+            fail "truncated gzip FCOMMENT header"
+
+        pos += 1
+
+    if (flg & 0x02) != 0:
+        if pos + 2 > n:
+            fail "truncated gzip FHCRC header"
+
+        let header_crc = crc32(data[:pos]) & 0xffff
+        let want = data[pos] | (data[pos + 1] << 8)
+
+        if header_crc != want:
+            fail "corrupt gzip header CRC"
+
+        pos += 2
+
+    if pos + 8 > n:
+        fail "truncated gzip stream"
+
+    let mut br = BitReader(pos: pos, buf: 0, cnt: 0)
+    let out = inflate_stream(data, &mut br)?
+    let at = br.pos
+
+    if at + 8 != n:
+        fail "corrupt gzip trailer"
+
+    let want_crc = data[at] | (data[at + 1] << 8) | (data[at + 2] << 16) | (data[at + 3] << 24)
+    let want_size = data[at + 4] | (data[at + 5] << 8) | (data[at + 6] << 16) | (data[at + 7] << 24)
+
+    if crc32(&out) != want_crc:
+        fail "corrupt gzip stream: CRC-32 mismatch"
+
+    if (len(out) & 0xffffffff) != want_size:
+        fail "corrupt gzip stream: length mismatch"
+
+    out
+
+# 按 gzip 格式压缩（RFC 1952）。
+pub fn gzip_compress(data: &bytes) -> bytes!string:
+    let payload = deflate(data, 6)?
+    let sum = crc32(data)
+    let size = len(data) & 0xffffffff
+    let mut out: bytes = []
+    out.push(0x1f)
+    out.push(0x8b)
+    out.push(8)
+    out.push(0)
+    out.push(0)
+    out.push(0)
+    out.push(0)
+    out.push(0)
+    out.push(0)
+    out.push(0xff)
+    out.extend(payload)
+    out.push(sum & 0xff)
+    out.push((sum >> 8) & 0xff)
+    out.push((sum >> 16) & 0xff)
+    out.push((sum >> 24) & 0xff)
+    out.push(size & 0xff)
+    out.push((size >> 8) & 0xff)
+    out.push((size >> 16) & 0xff)
+    out.push((size >> 24) & 0xff)
+    out
+
+# ---- 内部：DEFLATE 解压 ----
+
+fn read_bits(data: &bytes, br: &mut BitReader, n: i64) -> i64!string:
+    let total = len(data)
+
+    while br.cnt < n:
+        if br.pos >= total:
+            fail "unexpected end of DEFLATE stream"
+
+        br.buf = br.buf | (data[br.pos] << br.cnt)
+        br.pos += 1
+        br.cnt += 8
+
+    let val = br.buf & ((1 << n) - 1)
+    br.buf = br.buf >> n
+    br.cnt -= n
+    val
+
+fn align_byte(br: &mut BitReader):
+    br.buf = 0
+    br.cnt = 0
+
+fn build_huff(lengths: &[i64], count: i64) -> HuffTable!string:
+    let mut counts = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+
+    for i in range(count):
+        let l = lengths[i]
+
+        if l < 0 or l > 15:
+            fail "invalid Huffman code length"
+
+        if l > 0:
+            counts[l] += 1
+
+    let mut left = 1
+
+    for bits in range(1, 16):
+        left = (left << 1) - counts[bits]
+
+        if left < 0:
+            fail "corrupt DEFLATE stream: oversubscribed Huffman tree"
+
+    let mut offsets = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+
+    for bits in range(1, 15):
+        offsets[bits + 1] = offsets[bits] + counts[bits]
+
+    let total = offsets[15] + counts[15]
+    let mut syms: [i64] = []
+
+    for _ in range(total):
+        syms.push(0)
+
+    for sym in range(count):
+        let l = lengths[sym]
+
+        if l != 0:
+            syms[offsets[l]] = sym
+            offsets[l] += 1
+
+    HuffTable(counts: counts, syms: syms)
+
+fn decode_sym(data: &bytes, br: &mut BitReader, table: &HuffTable) -> i64!string:
+    let mut code = 0
+    let mut first = 0
+    let mut index = 0
+    let total = len(data)
+
+    for bits in range(1, 16):
+        if br.cnt == 0:
+            if br.pos >= total:
+                fail "unexpected end of DEFLATE stream"
+
+            br.buf = data[br.pos]
+            br.pos += 1
+            br.cnt = 8
+
+        code = code | (br.buf & 1)
+        br.buf = br.buf >> 1
+        br.cnt -= 1
+        let c = table.counts[bits]
+
+        if code - c < first:
+            return table.syms[index + (code - first)]
+
+        index += c
+        first += c
+        first = first << 1
+        code = code << 1
+
+    fail "invalid Huffman code in DEFLATE stream"
+
+fn fixed_tables() -> (HuffTable, HuffTable)!string:
+    let mut lit_lens: [i64] = []
+
+    for i in range(288):
+        if i <= 143:
+            lit_lens.push(8)
+        elif i <= 255:
+            lit_lens.push(9)
+        elif i <= 279:
+            lit_lens.push(7)
+        else:
+            lit_lens.push(8)
+
+    let mut dist_lens: [i64] = []
+
+    for _ in range(32):
+        dist_lens.push(5)
+
+    (build_huff(&lit_lens, 288)?, build_huff(&dist_lens, 32)?)
+
+fn dynamic_tables(data: &bytes, br: &mut BitReader) -> (HuffTable, HuffTable)!string:
+    let cl_order = [16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15]
+    let hlit = read_bits(data, br, 5)? + 257
+    let hdist = read_bits(data, br, 5)? + 1
+    let hclen = read_bits(data, br, 4)? + 4
+
+    if hlit > 286 or hdist > 30:
+        fail "corrupt DEFLATE dynamic Huffman header"
+
+    let mut cl_lens: [i64] = []
+
+    for _ in range(19):
+        cl_lens.push(0)
+
+    for i in range(hclen):
+        cl_lens[cl_order[i]] = read_bits(data, br, 3)?
+
+    let cl_table = build_huff(&cl_lens, 19)?
+    let total = hlit + hdist
+    let mut all_lens: [i64] = []
+
+    while len(all_lens) < total:
+        let sym = decode_sym(data, br, &cl_table)?
+
+        if sym < 16:
+            all_lens.push(sym)
+        else:
+            let mut val = 0
+            let mut rep = 0
+
+            if sym == 16:
+                if len(all_lens) == 0:
+                    fail "invalid code-length repeat in DEFLATE header"
+
+                val = all_lens[len(all_lens) - 1]
+                rep = 3 + read_bits(data, br, 2)?
+            elif sym == 17:
+                rep = 3 + read_bits(data, br, 3)?
+            else:
+                rep = 11 + read_bits(data, br, 7)?
+
+            if len(all_lens) + rep > total:
+                fail "code-length repeat exceeds DEFLATE table size"
+
+            for _ in range(rep):
+                all_lens.push(val)
+
+    let lit_lens = all_lens[:hlit]
+    let dist_lens = all_lens[hlit:]
+
+    if lit_lens[256] == 0:
+        fail "corrupt DEFLATE header: missing end-of-block code"
+
+    (build_huff(&lit_lens, hlit)?, build_huff(&dist_lens, hdist)?)
+
+fn inflate_stream(data: &bytes, br: &mut BitReader) -> bytes!string:
+    let len_base = [3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67, 83, 99, 115, 131, 163, 195, 227, 258]
+    let len_extra = [0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0]
+    let dist_base = [1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193, 257, 385, 513, 769, 1025, 1537, 2049, 3073, 4097, 6145, 8193, 12289, 16385, 24577]
+    let dist_extra = [0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13, 13]
+    let mut out: bytes = []
+    let mut bfinal = 0
+
+    while bfinal == 0:
+        bfinal = read_bits(data, br, 1)?
+        let btype = read_bits(data, br, 2)?
+
+        if btype == 0:
+            align_byte(br)
+            let p = br.pos
+
+            if p + 4 > len(data):
+                fail "truncated DEFLATE stored block"
+
+            let blen = data[p] | (data[p + 1] << 8)
+            let nlen = data[p + 2] | (data[p + 3] << 8)
+
+            if (blen ^ 0xffff) != nlen:
+                fail "corrupt DEFLATE stored block length"
+
+            let start = p + 4
+
+            if start + blen > len(data):
+                fail "truncated DEFLATE stored block data"
+
+            for i in range(start, start + blen):
+                out.push(data[i])
+
+            br.pos = start + blen
+        elif btype == 1 or btype == 2:
+            let (lit_tbl, dist_tbl) = if btype == 1: fixed_tables()? else: dynamic_tables(data, br)?
+
+            while true:
+                let sym = decode_sym(data, br, &lit_tbl)?
+
+                if sym < 256:
+                    out.push(sym)
+                elif sym == 256:
+                    break
+                else:
+                    let li = sym - 257
+
+                    if li < 0 or li >= 29:
+                        fail "invalid DEFLATE length code"
+
+                    let length = len_base[li] + read_bits(data, br, len_extra[li])?
+                    let di = decode_sym(data, br, &dist_tbl)?
+
+                    if di < 0 or di >= 30:
+                        fail "invalid DEFLATE distance code"
+
+                    let dist = dist_base[di] + read_bits(data, br, dist_extra[di])?
+
+                    if dist > len(out):
+                        fail "invalid DEFLATE back-reference distance"
+
+                    # 必须逐字节复制，支持 dist < length 的重叠游程复制。
+                    for _ in range(length):
+                        let b = out[len(out) - dist]
+                        out.push(b)
+        else:
+            fail "corrupt DEFLATE stream: reserved block type"
+
+    out
+
+# ---- 内部：DEFLATE 压缩 ----
+
+fn bw_write_bits(bw: &mut BitWriter, val: i64, n: i64):
+    bw.buf = bw.buf | ((val & ((1 << n) - 1)) << bw.cnt)
+    bw.cnt += n
+
+    while bw.cnt >= 8:
+        bw.out.push(bw.buf & 0xff)
+        bw.buf = bw.buf >> 8
+        bw.cnt -= 8
+
+fn bw_align(bw: &mut BitWriter):
+    if bw.cnt > 0:
+        bw.out.push(bw.buf & 0xff)
+        bw.buf = 0
+        bw.cnt = 0
+
+fn deflate_stored(data: &bytes) -> bytes:
+    let n = len(data)
+    let mut out: bytes = []
+
+    if n == 0:
+        out.push(1)
+        out.push(0)
+        out.push(0)
+        out.push(0xff)
+        out.push(0xff)
+        return out
+
+    let mut pos = 0
+
+    while pos < n:
+        let mut blen = n - pos
+
+        if blen > 65535:
+            blen = 65535
+
+        let bfinal = if pos + blen >= n: 1 else: 0
+        let nlen = blen ^ 0xffff
+        out.push(bfinal)
+        out.push(blen & 0xff)
+        out.push((blen >> 8) & 0xff)
+        out.push(nlen & 0xff)
+        out.push((nlen >> 8) & 0xff)
+        out.extend(data[pos:pos + blen])
+        pos += blen
+
+    out
+
+fn lz77_tokenize(data: &bytes, chain_limit: i64, good_len: i64, syms: &mut [i64], dists: &mut [i64]):
+    let n = len(data)
+    let mut head: [i64] = []
+    let mut prev: [i64] = []
+
+    for _ in range(32768):
+        head.push(-1)
+
+    for _ in range(n):
+        prev.push(-1)
+
+    let mut pos = 0
+
+    while pos < n:
+        let mut best_len = 0
+        let mut best_dist = 0
+
+        if pos + 3 <= n:
+            let h = ((data[pos] << 10) ^ (data[pos + 1] << 5) ^ data[pos + 2]) & 0x7fff
+            let mut cur = head[h]
+            prev[pos] = cur
+            head[h] = pos
+            let mut steps = 0
+
+            while cur >= 0 and steps < chain_limit:
+                let dist = pos - cur
+
+                if dist > 32768:
+                    break
+
+                let mut max_len = n - pos
+
+                if max_len > 258:
+                    max_len = 258
+
+                if best_len < max_len and (best_len < 3 or data[cur + best_len] == data[pos + best_len]):
+                    let mut mlen = 0
+
+                    while mlen < max_len and data[cur + mlen] == data[pos + mlen]:
+                        mlen += 1
+
+                    if mlen >= 3 and mlen > best_len:
+                        best_len = mlen
+                        best_dist = dist
+
+                        if best_len >= good_len:
+                            break
+
+                cur = prev[cur]
+                steps += 1
+
+        if best_len >= 3:
+            syms.push(best_len)
+            dists.push(best_dist)
+            let end_match = pos + best_len
+            pos += 1
+
+            while pos < end_match:
+                if pos + 3 <= n:
+                    let h = ((data[pos] << 10) ^ (data[pos + 1] << 5) ^ data[pos + 2]) & 0x7fff
+                    prev[pos] = head[h]
+                    head[h] = pos
+
+                pos += 1
+        else:
+            syms.push(data[pos])
+            dists.push(0)
+            pos += 1
+
+fn rev_bits(code: i64, nbits: i64) -> i64:
+    let mut r = 0
+    let mut c = code
+
+    for _ in range(nbits):
+        r = (r << 1) | (c & 1)
+        c = c >> 1
+
+    r
+
+fn build_encode_codes(lengths: &[i64], codes_out: &mut [i64]):
+    let mut counts = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+
+    for l in lengths:
+        if l > 0:
+            counts[l] += 1
+
+    let mut next_code = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+    let mut code = 0
+
+    for bits in range(1, 16):
+        code = (code + counts[bits - 1]) << 1
+        next_code[bits] = code
+
+    for i in range(len(lengths)):
+        let l = lengths[i]
+
+        if l != 0:
+            codes_out[i] = rev_bits(next_code[l], l)
+            next_code[l] += 1
+
+fn find_len_code(length: i64, len_base: &[i64]) -> i64:
+    let mut i = 28
+
+    while i > 0:
+        if length >= len_base[i]:
+            return i
+
+        i -= 1
+
+    0
+
+fn find_dist_code(dist: i64, dist_base: &[i64]) -> i64:
+    let mut i = 29
+
+    while i > 0:
+        if dist >= dist_base[i]:
+            return i
+
+        i -= 1
+
+    0
+
+fn write_tokens(bw: &mut BitWriter, syms: &[i64], dists: &[i64], lit_codes: &[i64], lit_lens: &[i64], dist_codes: &[i64], dist_lens: &[i64]):
+    let len_base = [3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67, 83, 99, 115, 131, 163, 195, 227, 258]
+    let len_extra = [0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0]
+    let dist_base = [1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193, 257, 385, 513, 769, 1025, 1537, 2049, 3073, 4097, 6145, 8193, 12289, 16385, 24577]
+    let dist_extra = [0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13, 13]
+
+    for i in range(len(syms)):
+        let s = syms[i]
+        let d = dists[i]
+
+        if d == 0:
+            bw_write_bits(bw, lit_codes[s], lit_lens[s])
+        else:
+            let li = find_len_code(s, &len_base)
+            let lcode = 257 + li
+            bw_write_bits(bw, lit_codes[lcode], lit_lens[lcode])
+
+            if len_extra[li] > 0:
+                bw_write_bits(bw, s - len_base[li], len_extra[li])
+
+            let di = find_dist_code(d, &dist_base)
+            bw_write_bits(bw, dist_codes[di], dist_lens[di])
+
+            if dist_extra[di] > 0:
+                bw_write_bits(bw, d - dist_base[di], dist_extra[di])
+
+    bw_write_bits(bw, lit_codes[256], lit_lens[256])
+
+fn encode_fixed(syms: &[i64], dists: &[i64]) -> bytes:
+    let mut lit_lens: [i64] = []
+    let mut lit_codes: [i64] = []
+
+    for i in range(288):
+        lit_codes.push(0)
+
+        if i <= 143:
+            lit_lens.push(8)
+        elif i <= 255:
+            lit_lens.push(9)
+        elif i <= 279:
+            lit_lens.push(7)
+        else:
+            lit_lens.push(8)
+
+    let mut dist_lens: [i64] = []
+    let mut dist_codes: [i64] = []
+
+    for _ in range(32):
+        dist_lens.push(5)
+        dist_codes.push(0)
+
+    build_encode_codes(&lit_lens, &mut lit_codes)
+    build_encode_codes(&dist_lens, &mut dist_codes)
+    let mut bw = BitWriter(out: b"", buf: 0, cnt: 0)
+    bw_write_bits(&mut bw, 1, 1)
+    bw_write_bits(&mut bw, 1, 2)
+    write_tokens(&mut bw, syms, dists, &lit_codes, &lit_lens, &dist_codes, &dist_lens)
+    bw_align(&mut bw)
+    bw.out
+
+# 从词频生成最大码长 <= max_bits 的合法规范 Huffman 码长列表。
+fn huff_lengths(freqs: &[i64], max_bits: i64) -> [i64]:
+    let n = len(freqs)
+    let mut active: [i64] = []
+    let mut lens: [i64] = []
+
+    for i in range(n):
+        lens.push(0)
+
+        if freqs[i] > 0:
+            active.push(i)
+
+    let k = len(active)
+
+    if k == 0:
+        return lens
+
+    if k == 1:
+        lens[active[0]] = 1
+        return lens
+
+    # 仅需少量活跃符号，简单二叉最小组合即可构建标准 Huffman 树（无需深度溢出重平衡后再按 Kraft 调整）。
+    let mut node_freq: [i64] = []
+    let mut node_left: [i64] = []
+    let mut node_right: [i64] = []
+    let mut pool: [i64] = []
+
+    for idx in active:
+        let id = len(node_freq)
+        node_freq.push(freqs[idx])
+        node_left.push(-1 - idx)
+        node_right.push(-1)
+        pool.push(id)
+
+    while len(pool) > 1:
+        # 选频率最小的两个节点合并。
+        let mut i1 = 0
+
+        for i in range(1, len(pool)):
+            if node_freq[pool[i]] < node_freq[pool[i1]]:
+                i1 = i
+
+        let a = pool.pop(i1)
+        let mut i2 = 0
+
+        for i in range(1, len(pool)):
+            if node_freq[pool[i]] < node_freq[pool[i2]]:
+                i2 = i
+
+        let b = pool.pop(i2)
+        let parent = len(node_freq)
+        node_freq.push(node_freq[a] + node_freq[b])
+        node_left.push(a)
+        node_right.push(b)
+        pool.push(parent)
+
+    let mut stack_node = [pool[0]]
+    let mut stack_depth = [0]
+
+    while len(stack_node) > 0:
+        let node = stack_node.pop()
+        let depth = stack_depth.pop()
+        let left = node_left[node]
+
+        if left < 0:
+            let sym = -1 - left
+            lens[sym] = if depth > max_bits: max_bits else: depth
+        else:
+            stack_node.push(left)
+            stack_depth.push(depth + 1)
+            stack_node.push(node_right[node])
+            stack_depth.push(depth + 1)
+
+    # 若深度被裁剪到 max_bits，调整以满足 Kraft 不等式（sum 2^(max_bits - l) <= 2^max_bits）。
+    let cap = 1 << max_bits
+
+    while true:
+        let mut kraft = 0
+
+        for l in &lens:
+            if l > 0:
+                kraft += 1 << (max_bits - l)
+
+        if kraft <= cap:
+            break
+
+        # 找一个非最深但可以加深（增加 l，减少贡献）或找最浅并加深的节点重平衡；更稳妥是增加某个 l < max_bits 的非零码长。
+        let mut picked = -1
+
+        for i in range(n):
+            if lens[i] > 0 and lens[i] < max_bits:
+                if picked < 0 or freqs[i] < freqs[picked]:
+                    picked = i
+
+        if picked < 0:
+            break
+
+        lens[picked] += 1
+
+    lens
+
+fn rle_code_lengths(lens: &[i64], rle_sym: &mut [i64], rle_extra: &mut [i64]):
+    let n = len(lens)
+    let mut i = 0
+
+    while i < n:
+        let cur = lens[i]
+        let mut run = 1
+
+        while i + run < n and lens[i + run] == cur:
+            run += 1
+
+        let step = run
+
+        if cur == 0:
+            while run > 0:
+                if run >= 11:
+                    let take = if run > 138: 138 else: run
+                    rle_sym.push(18)
+                    rle_extra.push(take - 11)
+                    run -= take
+                elif run >= 3:
+                    rle_sym.push(17)
+                    rle_extra.push(run - 3)
+                    run = 0
+                else:
+                    for _ in range(run):
+                        rle_sym.push(0)
+                        rle_extra.push(0)
+
+                    run = 0
+        else:
+            rle_sym.push(cur)
+            rle_extra.push(0)
+            let mut rem = run - 1
+
+            while rem >= 3:
+                let take = if rem > 6: 6 else: rem
+                rle_sym.push(16)
+                rle_extra.push(take - 3)
+                rem -= take
+
+            for _ in range(rem):
+                rle_sym.push(cur)
+                rle_extra.push(0)
+
+        i += step
+
+fn encode_dynamic(syms: &[i64], dists: &[i64]) -> bytes:
+    let len_base = [3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67, 83, 99, 115, 131, 163, 195, 227, 258]
+    let dist_base = [1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193, 257, 385, 513, 769, 1025, 1537, 2049, 3073, 4097, 6145, 8193, 12289, 16385, 24577]
+    let cl_order = [16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15]
+    let mut lit_freqs: [i64] = []
+
+    for _ in range(286):
+        lit_freqs.push(0)
+
+    let mut dist_freqs: [i64] = []
+
+    for _ in range(30):
+        dist_freqs.push(0)
+
+    lit_freqs[256] = 1
+
+    for i in range(len(syms)):
+        let s = syms[i]
+        let d = dists[i]
+
+        if d == 0:
+            lit_freqs[s] += 1
+        else:
+            let li = 257 + find_len_code(s, &len_base)
+            let di = find_dist_code(d, &dist_base)
+            lit_freqs[li] += 1
+            dist_freqs[di] += 1
+
+    let lit_lens = huff_lengths(&lit_freqs, 15)
+    let mut dist_lens = huff_lengths(&dist_freqs, 15)
+    let mut hlit = 286
+
+    while hlit > 257 and lit_lens[hlit - 1] == 0:
+        hlit -= 1
+
+    let mut hdist = 30
+
+    while hdist > 1 and dist_lens[hdist - 1] == 0:
+        hdist -= 1
+
+    let mut combined: [i64] = []
+
+    for i in range(hlit):
+        combined.push(lit_lens[i])
+
+    for i in range(hdist):
+        combined.push(dist_lens[i])
+
+    let mut rle_sym: [i64] = []
+    let mut rle_extra: [i64] = []
+    rle_code_lengths(&combined, &mut rle_sym, &mut rle_extra)
+    let mut cl_freqs: [i64] = []
+
+    for _ in range(19):
+        cl_freqs.push(0)
+
+    for s in &rle_sym:
+        cl_freqs[s] += 1
+
+    let cl_lens = huff_lengths(&cl_freqs, 7)
+    let mut hclen = 19
+
+    while hclen > 4 and cl_lens[cl_order[hclen - 1]] == 0:
+        hclen -= 1
+
+    let mut cl_codes: [i64] = []
+
+    for _ in range(19):
+        cl_codes.push(0)
+
+    build_encode_codes(&cl_lens, &mut cl_codes)
+    let mut lit_codes: [i64] = []
+
+    for _ in range(len(lit_lens)):
+        lit_codes.push(0)
+
+    build_encode_codes(&lit_lens, &mut lit_codes)
+    let mut dist_codes: [i64] = []
+
+    for _ in range(len(dist_lens)):
+        dist_codes.push(0)
+
+    build_encode_codes(&dist_lens, &mut dist_codes)
+    let mut bw = BitWriter(out: b"", buf: 0, cnt: 0)
+    bw_write_bits(&mut bw, 1, 1)
+    bw_write_bits(&mut bw, 2, 2)
+    bw_write_bits(&mut bw, hlit - 257, 5)
+    bw_write_bits(&mut bw, hdist - 1, 5)
+    bw_write_bits(&mut bw, hclen - 4, 4)
+
+    for i in range(hclen):
+        bw_write_bits(&mut bw, cl_lens[cl_order[i]], 3)
+
+    for i in range(len(rle_sym)):
+        let s = rle_sym[i]
+        bw_write_bits(&mut bw, cl_codes[s], cl_lens[s])
+
+        if s == 16:
+            bw_write_bits(&mut bw, rle_extra[i], 2)
+        elif s == 17:
+            bw_write_bits(&mut bw, rle_extra[i], 3)
+        elif s == 18:
+            bw_write_bits(&mut bw, rle_extra[i], 7)
+
+    write_tokens(&mut bw, syms, dists, &lit_codes, &lit_lens, &dist_codes, &dist_lens)
+    bw_align(&mut bw)
+    bw.out
