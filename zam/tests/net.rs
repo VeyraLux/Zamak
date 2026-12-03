@@ -30,6 +30,35 @@ fn tcp_connects_sends_and_receives_on_loopback() {
 fn http_client_reads_plain_chunked_and_json_responses() {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
+    let case = Case::new("net", "client");
+    let source = case.path("main.zm");
+    std::fs::write(
+        &source,
+        format!(
+            "use std/http\nuse std/json\n\nfn main() -> !string:\n    let a = http.get(\"http://127.0.0.1:{port}/first?q=1\", params={{\"name\": \"小 克\"}}, headers={{\"X-Agent\": \"zam\"}})?\n    let tag = a.headers.get(\"x-test\", \"\")\n    println(f\"{{a.status}} {{a.text()?}} {{tag}}\")\n    let b = http.post(\"http://127.0.0.1:{port}/upload\", \"data!\")?\n    println(f\"{{b.status}} {{b.reason}} {{b.text()?}}\")\n    let c = http.get(\"http://127.0.0.1:{port}/json\")?\n    println(c.json()?.get(\"n\")?.as_i64()?)\n"
+        ),
+    )
+    .unwrap();
+    // 先把客户端编出来再起监听线程，避免冷编译 Mbed TLS 时和服务端读写超时抢时序。
+    let build = std::process::Command::new(env!("CARGO_BIN_EXE_zam"))
+        .arg("build")
+        .arg(&source)
+        .env("ZAMAK_CACHE_DIR", case.path("cache"))
+        .env("ZAMAK_LANG", "en")
+        .output()
+        .unwrap();
+    assert!(
+        build.status.success(),
+        "{}",
+        String::from_utf8_lossy(&build.stderr)
+    );
+    let binary = String::from_utf8_lossy(&build.stderr)
+        .lines()
+        .find_map(|line| line.strip_prefix("OUTPUT "))
+        .expect("OUTPUT line from zam build")
+        .trim()
+        .to_owned();
+
     let server = std::thread::spawn(move || {
         let replies = [
             "HTTP/1.1 200 OK\r\nContent-Length: 5\r\nX-Test: a\r\nX-Test: b\r\n\r\nhello",
@@ -39,6 +68,7 @@ fn http_client_reads_plain_chunked_and_json_responses() {
         let mut requests = Vec::new();
         for reply in replies {
             let (mut stream, _) = listener.accept().unwrap();
+            let _ = stream.set_read_timeout(Some(std::time::Duration::from_secs(30)));
             let mut seen = Vec::new();
             let mut buf = [0u8; 4096];
             // 读到头部结束，再按 Content-Length 读完请求体。
@@ -61,13 +91,12 @@ fn http_client_reads_plain_chunked_and_json_responses() {
             }
             requests.push(String::from_utf8_lossy(&seen).to_string());
             stream.write_all(reply.as_bytes()).unwrap();
+            let _ = stream.flush();
+            let _ = stream.shutdown(std::net::Shutdown::Write);
         }
         requests
     });
-    let case = Case::new("net", "client");
-    let output = case.run(&format!(
-        "use std/http\nuse std/json\n\nfn main() -> !string:\n    let a = http.get(\"http://127.0.0.1:{port}/first?q=1\", params={{\"name\": \"小 克\"}}, headers={{\"X-Agent\": \"zam\"}})?\n    let tag = a.headers.get(\"x-test\", \"\")\n    println(f\"{{a.status}} {{a.text()?}} {{tag}}\")\n    let b = http.post(\"http://127.0.0.1:{port}/upload\", \"data!\")?\n    println(f\"{{b.status}} {{b.reason}} {{b.text()?}}\")\n    let c = http.get(\"http://127.0.0.1:{port}/json\")?\n    println(c.json()?.get(\"n\")?.as_i64()?)\n"
-    ));
+    let output = std::process::Command::new(&binary).output().unwrap();
     assert_eq!(
         stdout(&output),
         "200 hello a, b\n201 Created Wikipedia!\n3\n"
