@@ -130,22 +130,56 @@ fn main() -> !string:
         "true\ntrue\nadam7=5x4 150,140,150,255\npal=255,0 255,255 255,255\nbit1=255 0\ntrue\n"
     );
 
+    // CI runners have python3 but not Pillow. Always prove the IDAT stream
+    // inflates with system zlib; only use Pillow when it is installed.
     let py = std::process::Command::new("python3")
         .args([
             "-c",
-            "import sys; from PIL import Image; im=Image.open(sys.argv[1]); im.load(); print(im.size[0], im.size[1], im.mode)",
+            r#"import sys, struct, zlib
+p = sys.argv[1]
+data = open(p, 'rb').read()
+assert data[:8] == b'\x89PNG\r\n\x1a\n'
+pos = 8
+idat = b''
+w = h = bit = color = None
+while pos + 8 <= len(data):
+    length = struct.unpack('>I', data[pos:pos+4])[0]
+    typ = data[pos+4:pos+8]
+    payload = data[pos+8:pos+8+length]
+    if typ == b'IHDR':
+        w, h, bit, color = struct.unpack('>IIBB', payload[:10])
+    elif typ == b'IDAT':
+        idat += payload
+    elif typ == b'IEND':
+        break
+    pos += 12 + length
+raw = zlib.decompress(idat)
+assert w == 9 and h == 7 and bit == 8 and color == 6
+assert len(raw) == 7 * (1 + 9 * 4)
+print('zlib', w, h)
+try:
+    from PIL import Image
+except ImportError:
+    print('no-pillow')
+else:
+    im = Image.open(p)
+    im.load()
+    assert (im.size[0], im.size[1], im.mode) == (9, 7, 'RGBA')
+    print('pillow', im.size[0], im.size[1], im.mode)
+"#,
             &png_path,
         ])
         .output()
-        .expect("pillow check");
+        .expect("python3 png check");
     assert!(
         py.status.success(),
-        "Pillow rejected encode_png output: {}",
+        "system decoder rejected encode_png output: {}",
         String::from_utf8_lossy(&py.stderr)
     );
-    assert_eq!(
-        String::from_utf8_lossy(&py.stdout).replace("\r\n", "\n"),
-        "9 7 RGBA\n"
+    let py_out = String::from_utf8_lossy(&py.stdout).replace("\r\n", "\n");
+    assert!(
+        py_out == "zlib 9 7\npillow 9 7 RGBA\n" || py_out == "zlib 9 7\nno-pillow\n",
+        "unexpected decoder output: {py_out:?}"
     );
 }
 
