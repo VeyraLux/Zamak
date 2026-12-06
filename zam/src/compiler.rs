@@ -9347,6 +9347,12 @@ impl<'a> Checker<'a> {
                                 Some((root, field)) => Expr::Field(root.into(), field.into()),
                                 None => Expr::Variable(path.clone()),
                             },
+                            Expr::BorrowIndex(path, index, field, false) if field.is_empty() => {
+                                Expr::Index(path.clone(), index.clone())
+                            }
+                            Expr::BorrowIndex(path, index, field, false) => {
+                                Expr::IndexField(path.clone(), index.clone(), field.clone())
+                            }
                             other => other.clone(),
                         };
                         return self.expr(&value, ty, loans);

@@ -287,3 +287,80 @@ fn struct_and_enum_methods() {
     let output = case.run(&format!("{header}fn twice(v: &mut V):\n    v.bump()\n    v.bump()\nfn read(v: &V) -> i64: v.get()\nfn main():\n    println(V.new(7).get())\n    let mut v = V.new(1)\n    twice(&mut v)\n    println(read(&v))\n"));
     assert_eq!(stdout(&output), "7\n3\n");
 }
+
+#[test]
+fn copy_plain_record_and_generic_index_borrows() {
+    let case = Case::new("struct-lists", "copy-by-value-borrow");
+    let source = r#"struct Pt:
+    x: i64
+    y: i64
+
+struct Item:
+    flag: Option[bool]
+    name: Option[string]
+
+struct Wrap[T]:
+    val: T
+
+fn clone_pt(p: &Pt) -> Pt:
+    copy(p)
+
+fn clone_pt_ref(p: &Pt) -> Pt:
+    copy(&p)
+
+fn first_item[T](xs: &[T]) -> T:
+    copy(&xs[0])
+
+fn first_val[T](xs: &[Wrap[T]]) -> T:
+    copy(&xs[0].val)
+
+fn main():
+    let items: [Item] = [Item(flag: Option.Some(true), name: Option.Some("ok"))]
+    println(copy(&items[0].flag))
+    println(copy(&items[0].name))
+
+    let pts: [Pt] = [Pt(x: 3, y: 4)]
+    println(copy(&pts[0]))
+    println(clone_pt(&pts[0]))
+    println(clone_pt_ref(&pts[0]))
+
+    let pt = Pt(x: 5, y: 6)
+    let r = &pt
+    println(copy(r))
+    println(copy(&r))
+
+    for p in &pts:
+        println(copy(p))
+
+    let mut mp: {string: Pt} = {}
+    mp["a"] = Pt(x: 7, y: 8)
+    println(copy(&mp["a"]))
+
+    let mut mi: {string: Item} = {}
+    mi["k"] = Item(flag: Option.Some(false), name: Option.None)
+    println(copy(&mi["k"].flag))
+
+    let nums: [i64] = [42]
+    let strs: [string] = ["hi"]
+    println(first_item(&nums))
+    println(first_item(&pts))
+    println(first_item(&strs))
+
+    let wn: [Wrap[i64]] = [Wrap(val: 9)]
+    let wp: [Wrap[Pt]] = [Wrap(val: Pt(x: 1, y: 2))]
+    let ws: [Wrap[string]] = [Wrap(val: "w")]
+    println(first_val(&wn))
+    println(first_val(&wp))
+    println(first_val(&ws))
+"#;
+    let output = case.run(source);
+    assert_eq!(
+        stdout(&output),
+        "Option.Some(true)\nOption.Some(\"ok\")\nPt(x: 3, y: 4)\nPt(x: 3, y: 4)\nPt(x: 3, y: 4)\nPt(x: 5, y: 6)\nPt(x: 5, y: 6)\nPt(x: 3, y: 4)\nPt(x: 7, y: 8)\nOption.Some(false)\n42\nPt(x: 3, y: 4)\nhi\n9\nPt(x: 1, y: 2)\nw\n"
+    );
+
+    let rejected = case.run("fn main():\n    let n = 1\n    let m = copy(&n)\n    println(m)\n");
+    assert!(!rejected.status.success());
+    let stderr = String::from_utf8_lossy(&rejected.stderr);
+    assert!(stderr.contains("already copied by assignment"), "{stderr}");
+}
