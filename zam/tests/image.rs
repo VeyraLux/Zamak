@@ -129,6 +129,24 @@ fn main() -> !string:
         stdout(&output),
         "true\ntrue\nadam7=5x4 150,140,150,255\npal=255,0 255,255 255,255\nbit1=255 0\ntrue\n"
     );
+
+    let py = std::process::Command::new("python3")
+        .args([
+            "-c",
+            "import sys; from PIL import Image; im=Image.open(sys.argv[1]); im.load(); print(im.size[0], im.size[1], im.mode)",
+            &png_path,
+        ])
+        .output()
+        .expect("pillow check");
+    assert!(
+        py.status.success(),
+        "Pillow rejected encode_png output: {}",
+        String::from_utf8_lossy(&py.stderr)
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&py.stdout).replace("\r\n", "\n"),
+        "9 7 RGBA\n"
+    );
 }
 
 #[test]

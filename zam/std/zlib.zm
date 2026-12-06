@@ -283,6 +283,7 @@ fn align_byte(br: &mut BitReader):
 
 fn build_huff(lengths: &[i64], count: i64) -> HuffTable!string:
     let mut counts = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+    let mut max_len = 0
 
     for i in range(count):
         let l = lengths[i]
@@ -293,6 +294,9 @@ fn build_huff(lengths: &[i64], count: i64) -> HuffTable!string:
         if l > 0:
             counts[l] += 1
 
+            if l > max_len:
+                max_len = l
+
     let mut left = 1
 
     for bits in range(1, 16):
@@ -300,6 +304,10 @@ fn build_huff(lengths: &[i64], count: i64) -> HuffTable!string:
 
         if left < 0:
             fail "corrupt DEFLATE stream: oversubscribed Huffman tree"
+
+    # 与 zlib inflate_table 对齐：除「最大码长为 1」的退化表外，不完整前缀码一律拒绝。
+    if left > 0 and max_len != 1:
+        fail "corrupt DEFLATE stream: incomplete Huffman tree"
 
     let mut offsets = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
 
@@ -727,7 +735,8 @@ fn encode_fixed(syms: &[i64], dists: &[i64]) -> bytes:
     bw_align(&mut bw)
     bw.out
 
-# 从词频生成最大码长 <= max_bits 的合法规范 Huffman 码长列表。
+# 从词频生成最大码长 <= max_bits 的完整规范 Huffman 码长列表。
+# 活跃符号 >= 2 时保证 Kraft 和恰好为 2^max_bits，供系统 zlib 接受。
 fn huff_lengths(freqs: &[i64], max_bits: i64) -> [i64]:
     let n = len(freqs)
     let mut active: [i64] = []
@@ -748,7 +757,7 @@ fn huff_lengths(freqs: &[i64], max_bits: i64) -> [i64]:
         lens[active[0]] = 1
         return lens
 
-    # 仅需少量活跃符号，简单二叉最小组合即可构建标准 Huffman 树（无需深度溢出重平衡后再按 Kraft 调整）。
+    # 先建无限制深度的 Huffman 树，再把过深叶子裁到 max_bits，最后按 Kraft 补成完整前缀码。
     let mut node_freq: [i64] = []
     let mut node_left: [i64] = []
     let mut node_right: [i64] = []
@@ -793,14 +802,22 @@ fn huff_lengths(freqs: &[i64], max_bits: i64) -> [i64]:
 
         if left < 0:
             let sym = -1 - left
-            lens[sym] = if depth > max_bits: max_bits else: depth
+            let mut d = depth
+
+            if d > max_bits:
+                d = max_bits
+
+            if d < 1:
+                d = 1
+
+            lens[sym] = d
         else:
             stack_node.push(left)
             stack_depth.push(depth + 1)
             stack_node.push(node_right[node])
             stack_depth.push(depth + 1)
 
-    # 若深度被裁剪到 max_bits，调整以满足 Kraft 不等式（sum 2^(max_bits - l) <= 2^max_bits）。
+    # Kraft：sum 2^(max_bits - l) 必须等于 2^max_bits，否则标准 inflate 会报 invalid literal/lengths set。
     let cap = 1 << max_bits
 
     while true:
@@ -813,7 +830,7 @@ fn huff_lengths(freqs: &[i64], max_bits: i64) -> [i64]:
         if kraft <= cap:
             break
 
-        # 找一个非最深但可以加深（增加 l，减少贡献）或找最浅并加深的节点重平衡；更稳妥是增加某个 l < max_bits 的非零码长。
+        # 过满：加长低频符号的码，减小 Kraft 贡献。
         let mut picked = -1
 
         for i in range(n):
@@ -825,6 +842,53 @@ fn huff_lengths(freqs: &[i64], max_bits: i64) -> [i64]:
             break
 
         lens[picked] += 1
+
+    while true:
+        let mut kraft = 0
+
+        for l in &lens:
+            if l > 0:
+                kraft += 1 << (max_bits - l)
+
+        if kraft >= cap:
+            break
+
+        # 不满：优先缩短最长码；若一步会超过 cap，再选贡献刚好装得下的更长码。
+        let mut picked = -1
+
+        for i in range(n):
+            if lens[i] > 1:
+                if picked < 0 or lens[i] > lens[picked] or (lens[i] == lens[picked] and freqs[i] > freqs[picked]):
+                    picked = i
+
+        if picked < 0:
+            break
+
+        let delta = 1 << (max_bits - lens[picked])
+
+        if kraft + delta > cap:
+            let mut found = false
+            let mut L = max_bits
+
+            while L > 1:
+                let step = 1 << (max_bits - L)
+
+                if kraft + step <= cap:
+                    for i in range(n):
+                        if lens[i] == L:
+                            lens[i] -= 1
+                            found = true
+                            break
+
+                if found:
+                    break
+
+                L -= 1
+
+            if not found:
+                break
+        else:
+            lens[picked] -= 1
 
     lens
 
@@ -905,6 +969,16 @@ fn encode_dynamic(syms: &[i64], dists: &[i64]) -> bytes:
 
     let lit_lens = huff_lengths(&lit_freqs, 15)
     let mut dist_lens = huff_lengths(&dist_freqs, 15)
+    let mut dist_used = 0
+
+    for l in &dist_lens:
+        if l > 0:
+            dist_used += 1
+
+    # 纯字面量块也至少写一个距离码，避免系统 zlib 对空/不完整 dist 表报错。
+    if dist_used == 0:
+        dist_lens[0] = 1
+
     let mut hlit = 286
 
     while hlit > 257 and lit_lens[hlit - 1] == 0:
@@ -934,7 +1008,20 @@ fn encode_dynamic(syms: &[i64], dists: &[i64]) -> bytes:
     for s in &rle_sym:
         cl_freqs[s] += 1
 
-    let cl_lens = huff_lengths(&cl_freqs, 7)
+    let mut cl_lens = huff_lengths(&cl_freqs, 7)
+    let mut cl_used = 0
+
+    for l in &cl_lens:
+        if l > 0:
+            cl_used += 1
+
+    # zlib 的 code-length 字母表不允许不完整前缀码；单符号时补一个哑码长 1。
+    if cl_used == 1:
+        for i in range(19):
+            if cl_lens[i] == 0:
+                cl_lens[i] = 1
+                break
+
     let mut hclen = 19
 
     while hclen > 4 and cl_lens[cl_order[hclen - 1]] == 0:

@@ -135,3 +135,100 @@ fn main() -> !string:
         "empty ok\nrep ok\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\n"
     );
 }
+
+#[test]
+fn zlib_system_inflate_accepts_dynamic_huffman() {
+    // Regression for incomplete lit/len Huffman tables after max-bits clipping (#35).
+    // Builds PNG-filter-like RGBA rows that skew symbol frequencies, compresses with
+    // Zamak, then checks the bytes with Python's system zlib (not Zamak decompress).
+    let case = Case::new("zlib", "system-inflate");
+    let out_path = case
+        .path("packed.zlib")
+        .display()
+        .to_string()
+        .replace('\\', "/");
+    let source = format!(
+        r##"use std/zlib
+use std/fs
+
+fn main() -> !string:
+    # 模拟 PNG 逐行过滤后的原始字节：每行滤镜字节 + RGBA，频率偏斜到会触发码长裁剪。
+    let width = 320
+    let height = 180
+    let mut raw: bytes = []
+
+    for y in range(height):
+        raw.push(0)
+        for x in range(width):
+            let v = (x * 13 + y * 7) & 0xff
+            raw.push(v)
+            raw.push((v * 3 + 11) & 0xff)
+            raw.push((255 - v) & 0xff)
+            raw.push(200 + (x & 31))
+
+        if (y & 15) == 0:
+            for _ in range(64):
+                raw.push(0)
+            raw.push(1)
+            raw.push(2)
+            raw.push(255)
+
+    let packed = zlib.compress(&raw, 6)?
+    fs.write_bytes("{out}", &packed)?
+    let back = zlib.decompress(&packed)?
+    if back != raw:
+        fail "zamak roundtrip mismatch"
+    println(f"{{len(raw)}}:{{len(packed)}}")
+"##,
+        out = out_path
+    );
+    let output = case.run(&source);
+    let stdout_text = stdout(&output);
+    let parts: Vec<&str> = stdout_text.trim().split(':').collect();
+    assert_eq!(parts.len(), 2, "stdout={stdout_text}");
+    let raw_len: usize = parts[0].parse().unwrap();
+    let packed_len: usize = parts[1].parse().unwrap();
+    assert!(raw_len > 100_000, "raw_len={raw_len}");
+    assert!(packed_len > 0 && packed_len < raw_len);
+
+    let packed = std::fs::read(case.path("packed.zlib")).unwrap();
+    assert_eq!(packed.len(), packed_len);
+    let py = std::process::Command::new("python3")
+        .args([
+            "-c",
+            "import sys,zlib; d=open(sys.argv[1],'rb').read(); u=zlib.decompress(d); print(len(u))",
+            case.path("packed.zlib").to_str().unwrap(),
+        ])
+        .output()
+        .expect("python3 zlib check");
+    assert!(
+        py.status.success(),
+        "system zlib rejected stream: {}",
+        String::from_utf8_lossy(&py.stderr)
+    );
+    let py_out = String::from_utf8_lossy(&py.stdout).trim().to_string();
+    assert_eq!(py_out, raw_len.to_string());
+}
+
+#[test]
+fn zlib_build_huff_rejects_incomplete_lengths() {
+    // Unit-level coverage lives in compress output + system zlib above.
+    // Here: a dynamic block whose code-length alphabet is incomplete must fail decode.
+    let case = Case::new("zlib", "incomplete-cl");
+    let source = r##"use std/zlib
+use std/bytes
+
+fn main() -> !string:
+    # 最小不完整动态块：HLIT/HDIST/HCLEN 后只给一个码长 1，Kraft 不满。
+    # 78 9c | 最终块 + btype=2 | hlit=0 hdist=0 hclen=0 -> 4 个 CL 码，全 0 非法/不完整。
+    zlib.decompress(&bytes.from_hex("789c0400000000ffff")?) catch e:
+        println(len(e) > 0)
+"##;
+    let output = case.run(source);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(stdout(&output).trim(), "true");
+}

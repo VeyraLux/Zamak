@@ -655,7 +655,7 @@ fn main() -> !string:
 true
 ```
 
-`std/zlib` is implemented in pure Zamak and provides `crc32`, `adler32`, `compress(data, level=6)`, `decompress`, `deflate(data, level=6)`, `inflate`, `gzip_compress`, and `gzip_decompress`.
+`std/zlib` is implemented in pure Zamak and provides `crc32`, `adler32`, `compress(data, level=6)`, `decompress`, `deflate(data, level=6)`, `inflate`, `gzip_compress`, and `gzip_decompress`. Compressed output uses complete Huffman tables so system zlib and Pillow can inflate it.
 
 ## CSV and images: std/csv and std/image
 
