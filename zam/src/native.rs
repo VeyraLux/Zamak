@@ -7244,14 +7244,26 @@ impl<'a> Generator<'a> {
                 }
                 self.pointer(name)
             }
-            // 泛型副本里的 `copy(v)` / `copy(&p.n)`：数值和布尔直接取值。
+            // 按值复制的类型（数值、布尔、函数值，以及纯数据结构体/枚举/元组）：
+            // 解开借用后直接按值拷贝，避免对 &xs[i]、&xs[i].field 或借用变量生成指针初始化。
             Expr::Call(name, args) if name == COPY && by_value(self.value_type(&args[0])) => {
                 let ty = self.value_type(&args[0]);
                 let value = match &args[0] {
                     Expr::Borrow(path, _) => match path.split_once('.') {
                         Some((root, field)) => self.field(root, field),
-                        None => self.locals[path].0.clone(),
+                        None => {
+                            let (local, local_ty) = &self.locals[path];
+                            if local_ty.is_reference() {
+                                format!("(*{local})")
+                            } else {
+                                local.clone()
+                            }
+                        }
                     },
+                    Expr::BorrowIndex(path, index, field, _) => self.element(path, index, field),
+                    Expr::Variable(name) if self.locals[name].1.is_reference() => {
+                        format!("(*{})", self.locals[name].0)
+                    }
                     other => self.expr(other),
                 };
                 self.scalar(&value, ty)
