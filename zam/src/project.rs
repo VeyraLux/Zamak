@@ -1441,13 +1441,12 @@ impl Project {
         }
         for (instruction, position) in body {
             let position = *position;
-            // `print(x)` 与 Python 一样打印一行（同 println）；模块自己定义了 print 时用自己的。
+            // `print(x)` 与 Python 一样打印一行（同 println，多个值用空格连起来）；模块自己定义了
+            // print 时用自己的。
             if let Instruction::Call(Expr::Call(name, args)) = instruction {
-                if name == "print"
-                    && args.len() <= 1
-                    && !self.modules[module].module.functions.contains_key("print")
-                {
-                    let value = args.pop().unwrap_or_else(|| Expr::Text(String::new()));
+                if name == "print" && !self.modules[module].module.functions.contains_key("print") {
+                    let value = compiler::print_value("print", std::mem::take(args))
+                        .map_err(|error| self.located(module, position, error))?;
                     *instruction = Instruction::Print(value);
                 }
             }

@@ -8,7 +8,7 @@ These need no import:
 
 | Function | What it does |
 | --- | --- |
-| `println(x)`, `print(x)` | Print a value and a newline. |
+| `println(x)`, `print(x)` | Print a value and a newline. Several values are separated by spaces, or by `sep=", "`, as in Python. |
 | `input()`, `input(prompt)` | Show `prompt` without a newline, then read one line of input without its line ending. |
 | `len(x)` | Characters in a string, or items in a list or map. |
 | `str(x)` | Convert a value to its text, as `"{x}"` does. |

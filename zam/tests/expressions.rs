@@ -483,6 +483,81 @@ fn generic_functions() {
 }
 
 #[test]
+fn println_takes_several_values_as_python_print_does() {
+    // `print(a, b)` joins the values with a space and ends the line; `sep=` changes the
+    // separator. It used to fail with "println requires one string argument" (ZM999).
+    let case = Case::new("expressions", "print-values");
+    let source = r#"struct P:
+    x: i64
+
+fn each(xs: &[i64], f: fn(i64)):
+    for x in xs:
+        f(x)
+
+fn main():
+    let name = "Ada"
+    let dash = "-"
+    let xs = [1, 2]
+    println("hello", name)
+    println("total:", 3, 2.5, true)
+    println(xs, P(x: 1), name)
+    print("p", name)
+    println()
+    println("a", "b", "c", sep=", ")
+    print(1, 2, sep="")
+    println("x", "y", sep=dash)
+    println(name, name)
+    each(xs, fn(x: i64): println("item", x))
+"#;
+    assert_eq!(
+        stdout(&case.run(source)),
+        "hello Ada\ntotal: 3 2.5 true\n[1, 2] P(x: 1) Ada\np Ada\n\na, b, c\n12\nx-y\nAda Ada\nitem 1\nitem 2\n"
+    );
+    // A module's own print still takes precedence.
+    assert_eq!(
+        stdout(&case.run("fn print(a: i64, b: i64):\n    println(f\"mine {a + b}\")\n\nfn main():\n    print(1, 2)\n")),
+        "mine 3\n"
+    );
+    for (source, message) in [
+        (
+            "fn main():\n    print(\"a\", end=\"\")\n",
+            "error[ZM200]: print always ends the line, so it takes no end=",
+        ),
+        (
+            "fn main():\n    println(\"a\", file=1)\n",
+            "println got an unexpected keyword argument file; it takes only sep=",
+        ),
+        (
+            "fn main():\n    println(\"a\", \"b\", sep=\", \".upper())\n",
+            "println's sep= takes a string literal or a variable",
+        ),
+        (
+            "fn main():\n    println(\"a\", sep=\"-\", \"b\")\n",
+            "positional argument follows keyword argument in the call to println",
+        ),
+    ] {
+        let output = case.run(source);
+        assert!(!output.status.success(), "accepted {source}");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(stderr.contains(message), "{source}: {stderr}");
+    }
+    let output = case.run("fn main():\n    print(\"a\", end=\"\")\n");
+    assert!(String::from_utf8_lossy(&output.stderr).contains("use io.print(text) from std/io"));
+    let chinese = std::process::Command::new(env!("CARGO_BIN_EXE_zam"))
+        .arg("check")
+        .arg(case.path("main.zm"))
+        .env("ZAMAK_LANG", "zh")
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&chinese.stderr);
+    assert!(
+        stderr.contains("print 总是换行，所以没有 end= 参数")
+            && stderr.contains("不换行打印请用 std/io 的 io.print(text)"),
+        "{stderr}"
+    );
+}
+
+#[test]
 fn plain_values_fill_option_positions() {
     // Where Option[T] is expected, a T value becomes Option.Some(value), as Python's
     // Optional[int] takes 5. The example covers fields, keyword defaults, `return`,

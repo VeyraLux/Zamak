@@ -31,7 +31,7 @@ Zamak 尽可能沿用 Python 的名字和规则。这篇附录列出哪些与 Py
 | `try: ... except ValueError as e:` | `call() catch e:` | 在出错的地方就地处理。 |
 | `int(s) if s.isdigit() else 0` | `int(s) catch e: 0` | 调用失败时改用默认值。 |
 | 异常自动向上传播 | `call()?` | 把错误传下去这件事在代码里看得见。 |
-| `print(a, b)` | `println(f"{a} {b}")` | `println` 只接收一个值。 |
+| `print(a, b, sep=", ")` | `println(a, b, sep=", ")` | 相同。`print` 总是换行，所以没有 `end=`；不换行打印请用 `std/io` 的 `io.print(text)`。 |
 | `name = input("Name: ")` | `let name = input("Name: ")` | 读到输入末尾时程序停下，就像没人接住的 `EOFError`。 |
 | `[1, 2, 3]` | `let mut xs = [1, 2, 3]` | 要修改列表就加 `mut`。只有空列表需要写类型：`let xs: [i64] = []`。 |
 | `{"a": 1}` | `{"a": 1}`；空字典：`let m: {string: i64} = {}` | 键是 `i64` 或 `string`。 |

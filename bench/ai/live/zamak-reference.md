@@ -307,7 +307,7 @@ let area = match s:
 
 ## Standard library
 
-Import a module with `use std/<name>` and call `name.function(...)`. `println(x)` and `print(x)` need no import and print one value followed by a newline (like Python's `print`); `io.print` prints without a newline. A call result can be passed to a read-only borrow parameter directly: `string.parse_i64(string.trim(&line))`. `for` can loop over a call result: `for name in fs.list(dir)?:`.
+Import a module with `use std/<name>` and call `name.function(...)`. `println(x)` and `print(x)` need no import and print a line, like Python's `print`: several values are separated by spaces (`println("total:", n)`) or by `sep=", "`. They always end the line, so there's no `end=`; `io.print(text)` prints without a newline. A call result can be passed to a read-only borrow parameter directly: `string.parse_i64(string.trim(&line))`. `for` can loop over a call result: `for name in fs.list(dir)?:`.
 
 - `std/io`: `io.print(&text)` (no newline), `io.eprintln(&text)` (standard error), `io.read_line(&mut line) -> bool!string` reads the next line into `line` without its trailing `\n` or `\r\n` and returns `false` at end of input (typical loop: `let mut line = ""` then `while io.read_line(&mut line)?:`); `io.read_all() -> string!string`.
 - `std/env`: `env.args() -> [string]` (program arguments, without the program name), `env.arg(i) -> string!string`, `env.arg_count() -> i64`, `env.var(&name) -> string!string` (an environment variable), `env.exit(code)` (ends the program with status 0 to 255; a `catch` block may end with it instead of `return`).

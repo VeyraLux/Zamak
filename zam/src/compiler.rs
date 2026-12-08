@@ -1526,6 +1526,57 @@ pub fn keyword_arg(expr: &Expr) -> Option<(&str, &Expr)> {
     }
 }
 
+/// `println(a, b, sep=", ")` 与 `print(...)` 要打印的值：同 Python 的 print，多个值之间用 sep
+/// （默认一个空格）连成一行，改写成插值 `f"{a}, {b}"`；一个值时原样打印，没有值时打印空行。
+/// 总是换行，所以不收 `end=`。sep 写在每两个值之间，只收字符串字面量或变量（别的表达式会
+/// 被算好几次）。解析器（语句与匿名函数体）和 project.rs 的 `print` 改写共用。
+pub fn print_value(callee: &str, args: Vec<Expr>) -> Result<Expr, String> {
+    let short = callee.rsplit('.').next().unwrap_or(callee);
+    let mut values = Vec::new();
+    let mut sep = None;
+    for arg in args {
+        if let Some((key, value)) = keyword_arg(&arg) {
+            match key {
+                "sep" if matches!(value, Expr::Text(_) | Expr::Variable(_)) => {
+                    sep = Some(value.clone());
+                }
+                "sep" => {
+                    return Err(format!(
+                        "{short}'s sep= takes a string literal or a variable"
+                    ))
+                }
+                "end" => return Err(format!("{short} always ends the line, so it takes no end=")),
+                _ => {
+                    return Err(format!(
+                        "{short} got an unexpected keyword argument {key}; it takes only sep="
+                    ))
+                }
+            }
+        } else if sep.is_some() {
+            return Err(format!(
+                "positional argument follows keyword argument in the call to {short}; write positional arguments first"
+            ));
+        } else {
+            values.push(arg);
+        }
+    }
+    if values.len() <= 1 && sep.is_none() {
+        return Ok(values.pop().unwrap_or_else(|| Expr::Text(String::new())));
+    }
+    if values.is_empty() {
+        return Ok(Expr::Text(String::new()));
+    }
+    let sep = sep.unwrap_or_else(|| Expr::Text(" ".into()));
+    let mut parts = Vec::new();
+    for (i, value) in values.into_iter().enumerate() {
+        if i > 0 {
+            parts.push(sep.clone());
+        }
+        parts.push(value);
+    }
+    Ok(Expr::Format(parts))
+}
+
 /// 按参数表把实参排好：位置实参在前，关键字实参按名字归位，没写的参数用默认值。
 /// `skip` 是已经由接收者占掉的前几个参数（方法的 self）。没有关键字实参、个数也够时原样返回，
 /// 个数不对的情况留给检查器报原来的错误。
@@ -5424,11 +5475,10 @@ impl Parser {
             }
             let body = self.expr()?;
             let statement = match body {
-                Expr::Call(name, mut args)
-                    if args.len() == 1
-                        && matches!(name.as_str(), "println" | "io.println" | "fmt.println") =>
+                Expr::Call(name, args)
+                    if matches!(name.as_str(), "println" | "io.println" | "fmt.println") =>
                 {
-                    Instruction::Print(args.remove(0))
+                    Instruction::Print(print_value(&name, args)?)
                 }
                 body => Instruction::Call(body),
             };
@@ -6680,10 +6730,7 @@ impl Parser {
                             return Err(format!("{callee} requires use std/{namespace}"));
                         }
                     }
-                    if args.len() != 1 {
-                        return Err("println requires one string argument".into());
-                    }
-                    Instruction::Print(args[0].clone())
+                    Instruction::Print(print_value(callee, args.clone())?)
                 } else if result != Type::Unit && last.unwrap_or_else(|| self.at_end()) {
                     self.implicit.insert(position);
                     Instruction::Return(Some(expr))
