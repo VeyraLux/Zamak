@@ -655,7 +655,7 @@ fn main() -> !string:
 true
 ```
 
-`std/zlib` 完全用纯 Zamak 实现，提供 `crc32`、`adler32`、`compress(data, level=6)`、`decompress`、`deflate(data, level=6)`、`inflate`、`gzip_compress` 与 `gzip_decompress`。
+`std/zlib` 完全用纯 Zamak 实现，提供 `crc32`、`adler32`、`compress(data, level=6)`、`decompress`、`deflate(data, level=6)`、`inflate`、`gzip_compress` 与 `gzip_decompress`。压缩结果使用完整 Huffman 码表，系统 zlib 与 Pillow 可以直接解压。
 
 ## CSV 与图像：std/csv 和 std/image
 

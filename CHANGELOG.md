@@ -5,6 +5,12 @@ and this file is the source for the text of each GitHub release.
 
 <!-- 中文版在下半部分。Chinese version: scroll down or search for "## 0.1.1（中文）". -->
 
+## Unreleased
+
+### Fixes
+
+- **`std/zlib` dynamic Huffman tables are complete and interoperable.** `huff_lengths` now rebalances clipped code lengths until the Kraft sum equals `2^max_bits` (not only `<=`), so `compress` / `deflate` / `gzip_compress` streams inflate with system zlib and Pillow. `build_huff` rejects incomplete prefix codes unless the maximum length is 1, matching zlib's `inflate_table`. Dynamic blocks with no matches emit a dummy distance code, and a single code-length symbol gets a second length-1 dummy so the code-length alphabet stays complete (#35).
+
 ## 0.2.3
 
 Released 2026-12-03.
@@ -395,6 +401,12 @@ interop layer, and the `zam lsp` server. Everything under "new in this release" 
 this preview.
 
 ---
+
+## 未发布
+
+### 修复
+
+- **`std/zlib` 动态 Huffman 码表完整且可与系统 zlib 互通。** `huff_lengths` 在码长裁剪后会把 Kraft 和补到恰好等于 `2^max_bits`（不再只保证 `<=`），因此 `compress` / `deflate` / `gzip_compress` 的输出能被系统 zlib 与 Pillow 解压。`build_huff` 在最大码长不是 1 时拒绝不完整前缀码，与 zlib 的 `inflate_table` 一致。无匹配的动态块会写入哑距离码；码长字母表若只有一个符号会再补一个码长为 1 的哑符号，避免不完整表 (#35)。
 
 ## 0.2.3（中文）
 
