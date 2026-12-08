@@ -190,6 +190,41 @@ true true
 0
 ```
 
+### Plain values become Some
+
+Where an `Option[T]` is expected, you can give a `T` value, and it becomes `Option.Some(value)`, as Python's `Optional[str]` takes a string. This works for arguments, struct fields, `let` with a type, return values, assignment, and the elements of lists and dicts:
+
+```zamak
+struct Contact:
+    name: string
+    email: Option[string]
+
+fn contact(name: string, email: Option[string] = Option.None) -> Contact:
+    Contact(name=name, email=email)
+
+fn first_long(names: &[string]) -> Option[i64]:
+    for i, name in names:
+        if len(name) > 4: return i
+    Option.None
+
+fn main():
+    let people = [contact("Ada", email="ada@example.com"), contact("Lin")]
+    for p in &people:
+        match p.email:
+            Some(address): println(f"{p.name}: {address}")
+            None: println(f"{p.name}: no email")
+    let names: [string] = ["Ada", "Grace"]
+    println(first_long(names))
+```
+
+```text
+Ada: ada@example.com
+Lin: no email
+Option.Some(1)
+```
+
+A missing value is still `Option.None`. Two things aren't wrapped. A borrow, such as a `&string` parameter, would have to be copied, so it stays an error. A comparison doesn't wrap either: write `x == Option.Some(5)`, not `x == 5`.
+
 ## Generic enums
 
 Like structs, enums can take type parameters. `Option[T]` is one; you can declare your own:
@@ -244,5 +279,5 @@ unknown command
 
 - `enum Name:` lists variants, which can carry data. Create values with `Name.Variant(...)`.
 - `match` binds a variant's data, and it must cover every variant or end with `_`.
-- `Option[T]` replaces null: a value is either `Some(value)` or `None`.
+- `Option[T]` replaces null: a value is either `Some(value)` or `None`. Where `Option[T]` is expected, a `T` value becomes `Some(value)`.
 - Enums can have methods and type parameters.

@@ -26,6 +26,7 @@ Zamak 尽可能沿用 Python 的名字和规则。这篇附录列出哪些与 Py
 | `def __add__(self, other):` | `fn __add__(&self, other: &Vec2) -> Vec2:` | 运算符调用的方法和 Python 相同，`__str__` 决定值显示成什么样。 |
 | `2 ** 100` | `bigint.from_int(2).pow(100)` | `i64` 大小固定；`std/bigint` 和 Python 的 `int` 一样没有上限。 |
 | `None` | `Option.None`，类型是 `Option[T]` | 不存在的值不会被误用。 |
+| `def f(x: Optional[int] = None)`，调用 `f(x=5)` | `fn f(x: Option[i64] = Option.None)`，调用 `f(x=5)` | 相同：普通的值会变成 `Option.Some(5)`。 |
 | `raise ValueError("bad")` | `fail "bad"`，函数声明为 `-> T!string` | 失败是类型的一部分。 |
 | `try: ... except ValueError as e:` | `call() catch e:` | 在出错的地方就地处理。 |
 | `int(s) if s.isdigit() else 0` | `int(s) catch e: 0` | 调用失败时改用默认值。 |

@@ -1,11 +1,12 @@
 use crate::compiler::{
-    auto_borrow, bitwise, block_roots, borrow_of, bytes_method, captured_view, char_at, compound,
-    constructed, copied, copy_of, each_bindings, elem_from, field_function, field_path, func_error,
-    func_sig, func_type, func_type_full, generic_value, instance_explicit, instance_of, is_bytes,
-    is_string, lambda_body, lambda_prints, linked_tuple, loop_list, membership, method_args,
-    method_signature, nest, nested, numeric, overload, promote, record_id, record_method_explicit,
-    record_method_with, record_order, sort_by_type, string_method, terminates, tuple_fields, Block,
-    Elem, Expr, Instruction, Module, Pattern, Receiver, Type, COPY, SET,
+    auto_borrow, auto_some, bitwise, block_roots, borrow_of, bytes_method, captured_view, char_at,
+    compound, constructed, copied, copy_of, each_bindings, elem_from, field_function, field_path,
+    func_error, func_sig, func_type, func_type_full, generic_value, instance_explicit, instance_of,
+    is_bytes, is_string, lambda_body, lambda_prints, linked_tuple, loop_list, membership,
+    method_args, method_signature, nest, nested, numeric, option_inner, overload, promote,
+    record_id, record_method_explicit, record_method_with, record_order, sort_by_type,
+    string_method, terminates, tuple_fields, Block, Elem, Expr, Instruction, Module, Pattern,
+    Receiver, Type, COPY, SET,
 };
 use crate::project::Result;
 use std::collections::BTreeMap;
@@ -6710,6 +6711,15 @@ impl<'a> Generator<'a> {
             {
                 let pointer = self.locals[name].0.clone();
                 return self.scalar(&format!("*{pointer}"), ty);
+            }
+        }
+        // 期望 `Option[T]`、给的是 `T` 的值：按 `Option.Some(值)` 生成，同检查器。
+        if option_inner(ty).is_some() {
+            if let Some(wrapped) = self
+                .known_type(expr)
+                .and_then(|found| auto_some(expr, found, ty))
+            {
+                return self.expr_as(&wrapped, ty);
             }
         }
         // 期望接口值、给的是具体类型：把值移到堆上，配上这个具体类型的虚表。

@@ -142,7 +142,7 @@ fn main():
     println(area(&e))
 ```
 
-`match` 要用 cover 所有变体，或者以 `_` 结尾。内置 `Option[T]`，变体是 `Option.Some(v)` 和 `Option.None`。
+`match` 要用 cover 所有变体，或者以 `_` 结尾。内置 `Option[T]`，变体是 `Option.Some(v)` 和 `Option.None`。要 `Option[T]` 的地方给 `T` 的值，就是 `Option.Some(值)`；借用和 `==` 两边的值不会自动包。
 
 详见[枚举、Option 与 match](enums.md)。
 

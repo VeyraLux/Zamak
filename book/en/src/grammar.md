@@ -142,7 +142,7 @@ fn main():
     println(area(&e))
 ```
 
-`match` must cover every variant or end with `_`. `Option[T]` is built in, with variants `Option.Some(v)` and `Option.None`.
+`match` must cover every variant or end with `_`. `Option[T]` is built in, with variants `Option.Some(v)` and `Option.None`. Where `Option[T]` is expected, a `T` value becomes `Option.Some(value)`; borrows and `==` operands aren't wrapped.
 
 See [Enums, Option and match](enums.md).
 

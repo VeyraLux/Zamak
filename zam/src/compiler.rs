@@ -188,6 +188,28 @@ pub fn auto_borrow(expr: &Expr) -> Option<Expr> {
         _ => return None,
     })
 }
+/// 内置 `Option[T]` 实例的类型实参 `T`；别的类型（包括模块自己声明的同名枚举）是 None。
+pub fn option_inner(ty: Type) -> Option<Type> {
+    let Type::Record(id) = ty else {
+        return None;
+    };
+    let (template, args, _) = instance_of(id)?;
+    (template == OPTION && args.len() == 1).then(|| args[0])
+}
+/// 要 `Option[T]` 的位置给了 `T` 的值（`found` 是它的类型）：改写成 `Option.Some(value)`，
+/// 同 Python 的 `Optional[int]` 照收 `5`。类型完全相同时不改（`Option[Option[i64]]` 收
+/// `Option[i64]` 是包一层，`Option.None` 取外层类型）；借用不改（要复制才能放进去）；
+/// `Option[f64]` 收整数，同 f64 的位置。if 与 match 整体不改：期望的类型传进各个分支，
+/// 由分支各自决定（它们的类型只看第一个分支，`if c: 5 else: Option.None` 整体包一层就错了）。
+/// 检查器与生成器共用，两边的判断一致。
+pub fn auto_some(expr: &Expr, found: Type, expected: Type) -> Option<Expr> {
+    if matches!(expr, Expr::If(..) | Expr::Match(..)) {
+        return None;
+    }
+    let inner = option_inner(expected)?;
+    let fits = found == inner || (inner == Type::Float && found == Type::Int);
+    fits.then(|| Expr::Variant(OPTION.into(), "Some".into(), vec![expr.clone()]))
+}
 /// `x in xs`、`x not in xs`：改写成 `xs.contains(x)`（字符串、列表、字典都有 contains）。
 /// `item_text` 为真时元素是字符串，变量、字段与元素按只读借用传。检查器与生成器共用。
 pub fn membership(expr: &Expr, item_text: bool) -> Option<Expr> {
@@ -8921,6 +8943,17 @@ impl<'a> Checker<'a> {
                         return self.expr(expr, Type::Record(concrete), loans);
                     }
                 }
+            }
+        }
+        // 期望 `Option[T]` 的位置给了 `T` 的值（`pick(b=5)`、`Task(due="today")`）：按
+        // `Option.Some(值)` 检查，生成器做同样的改写。
+        if option_inner(expected).is_some() {
+            if let Some(wrapped) = self
+                .ty(expr)
+                .ok()
+                .and_then(|found| auto_some(expr, found, expected))
+            {
+                return self.expr(&wrapped, expected, loans);
             }
         }
         // 期望 f64 的位置给整数（`let x: f64 = 1`、`area(2)`）：与 Python 一样当小数用。

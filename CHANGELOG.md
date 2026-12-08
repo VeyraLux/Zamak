@@ -29,6 +29,7 @@ and this file is the source for the text of each GitHub release.
 - **`s.split()` with no separator splits on whitespace**, as in Python: `"  a\tb  c\n".split()` is `["a", "b", "c"]` and `"".split()` is `[]`. It's the same as `s.words()`. `s.split(",")` still keeps empty fields (#48).
 - **`ord(ch)` and `chr(n)` built-ins**, as in Python: `ord("李")` is `26446` and `chr(26446)` is `"李"`. `ord('a')` is `97`, because a character in single quotes is already a code point. `ord` of a string that isn't exactly one character, or `chr` of a number outside 0 to 0x10FFFF or inside the surrogates 0xD800 to 0xDFFF, stops the program with a message. A function of your own named `chr` or `ord` still takes precedence (#49).
 - **Python's `xs.index(x)`, `xs.count(x)`, `xs.copy()`, and `s.index(sub)`.** `index` gives the position of the first match and stops the program when there's none, as in Python; `index_of` still returns -1. `copy()` works on lists, dicts, sets, and elements such as `rows[0].copy()`, and returns an independent copy. A struct's own `copy` method still runs. The hint for an unknown list method now lists `append`, `copy`, `index`, and `count` too (#53).
+- **A plain value works where `Option[T]` is expected**, as Python's `Optional[int]` takes `5`. `f(due="today")` for a parameter `due: Option[string] = Option.None`, `Task(title="a", due="today")`, `let x: Option[i64] = 5`, `return i` in a function that returns `Option[i64]`, assignment, and list and dict elements all wrap the value in `Option.Some`. A missing value is still `Option.None`. A borrow such as a `&string` parameter isn't wrapped, because it would have to be copied, and `x == 5` stays an error; write `x == Option.Some(5)`. See `examples/values/optional.zm` (#62).
 
 ### Fixes
 
@@ -457,6 +458,7 @@ this preview.
 - **不带分隔符的 `s.split()` 按空白切分**，同 Python：`"  a\tb  c\n".split()` 是 `["a", "b", "c"]`，`"".split()` 是 `[]`，与 `s.words()` 相同。`s.split(",")` 仍然保留空字段 (#48)。
 - **内置函数 `ord(ch)` 和 `chr(n)`**，同 Python：`ord("李")` 是 `26446`，`chr(26446)` 是 `"李"`。`ord('a')` 是 `97`，因为单引号字符本身就是码点。`ord` 的参数不是正好一个字符，或 `chr` 的参数不在 0 到 0x10FFFF 之间、落在代理区 0xD800 到 0xDFFF 之内时，程序停下并说明原因。自己定义的 `chr`、`ord` 仍然优先 (#49)。
 - **Python 的 `xs.index(x)`、`xs.count(x)`、`xs.copy()` 和 `s.index(sub)`。** `index` 给出第一个匹配的位置，找不到时程序停下，同 Python；`index_of` 仍然返回 -1。`copy()` 可以用在列表、字典、集合和 `rows[0].copy()` 这样的元素上，得到独立的一份。结构体自己定义的 `copy` 方法照常调用。列表方法写错时的提示也列出了 `append`、`copy`、`index`、`count` (#53)。
+- **要 `Option[T]` 的地方可以直接给普通的值**，同 Python 的 `Optional[int]` 收 `5`。参数 `due: Option[string] = Option.None` 可以写 `f(due="today")`；`Task(title="a", due="today")`、`let x: Option[i64] = 5`、返回 `Option[i64]` 的函数里写 `return i`、赋值，以及列表和字典的元素，都会把值包成 `Option.Some`。没有值时照旧写 `Option.None`。借用（比如 `&string` 参数）不会自动包，因为要复制才能放进去；`x == 5` 仍然报错，要写 `x == Option.Some(5)`。示例见 `examples/values/optional.zm` (#62)。
 
 ### 修复
 

@@ -1,0 +1,52 @@
+# 要 Option[T] 的地方可以直接给 T 的值，同 Python 的 Optional[int] 收 5：参数、字段、带类型的
+# let、返回值、赋值、列表和字典的元素都会包成 Option.Some(值)。没有值时照旧写 Option.None。
+
+struct Contact:
+    name: string
+    email: Option[string]
+    age: Option[i64]
+
+fn contact(name: string, email: Option[string] = Option.None, age: Option[i64] = Option.None) -> Contact:
+    Contact(name=name, email=email, age=age)
+
+# 找到时返回下标（自动包成 Some），找不到时返回 None。
+fn find(contacts: &[Contact], name: &string) -> Option[i64]:
+    for i, c in contacts:
+        if c.name == name:
+            return i
+
+    Option.None
+
+fn describe(c: &Contact) -> string:
+    let mail = match c.email:
+        Some(address): f" <{address}>"
+        None: ""
+    let years = match c.age:
+        Some(n): f", {n}"
+        None: ""
+    f"{c.name}{mail}{years}"
+
+fn main():
+    let mut contacts = [contact("Ada", email="ada@example.com", age=36), contact("Lin")]
+    contacts[1].age = 29
+    contacts.append(Contact(name="Kai", email="kai@example.com", age=Option.None))
+
+    for c in &contacts:
+        println(describe(c))
+
+    println(find(&contacts, "Lin"))
+    println(find(&contacts, "Bob"))
+
+    # 列表和字典里的元素也一样。
+    let scores: [Option[i64]] = [90, Option.None, 75]
+    let mut total = 0
+
+    for s in &scores:
+        match s:
+            Some(v): total += v
+            None: pass
+
+    println(f"{total} from {len(scores)} entries")
+
+    let limits: {string: Option[f64]} = {"cpu": 2, "memory": Option.None}
+    println(limits["cpu"])

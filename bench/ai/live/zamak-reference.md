@@ -139,7 +139,7 @@ struct Stack[T]:
 
 fn find(names: &[string], wanted: &string) -> Option[i64]:
     for i, name in names:
-        if name == wanted: return Option.Some(i)
+        if name == wanted: return i          # same as return Option.Some(i)
     Option.None
 
 fn main():
@@ -150,7 +150,7 @@ fn main():
         None: println("missing")
 ```
 
-`struct Name[T]` and `enum Name[T]` take type parameters; write the type as `Stack[string]` or `Option[i64]`. A constructor infers the type arguments from its values; when it cannot (`Option.None`, `Stack(items: [])`), annotate the variable or rely on the parameter or return type. `Option[T]` is built in, with variants `Some(value)` and `None`, plus helper methods `is_some() -> bool`, `is_none() -> bool`, `unwrap() -> T` (consumes `Option[T]` and stops on `None`), and `unwrap_or(fallback: T) -> T` (consumes `Option[T]`).
+`struct Name[T]` and `enum Name[T]` take type parameters; write the type as `Stack[string]` or `Option[i64]`. A constructor infers the type arguments from its values; when it cannot (`Option.None`, `Stack(items: [])`), annotate the variable or rely on the parameter or return type. `Option[T]` is built in, with variants `Some(value)` and `None`, plus helper methods `is_some() -> bool`, `is_none() -> bool`, `unwrap() -> T` (consumes `Option[T]` and stops on `None`), and `unwrap_or(fallback: T) -> T` (consumes `Option[T]`). As with Python's `Optional`, a `T` value is accepted wherever `Option[T]` is expected and becomes `Option.Some(value)`: arguments (`f(due="today")` for `due: Option[string] = Option.None`), struct fields, `let x: Option[i64] = 5`, return values, assignment, list and dict elements. Borrows (`&string`) and `==` operands are not wrapped: compare with `x == Option.Some(5)`.
 
 ## Function values
 

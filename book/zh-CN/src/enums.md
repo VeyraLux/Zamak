@@ -190,6 +190,41 @@ true true
 0
 ```
 
+### 直接给值就是 Some
+
+要 `Option[T]` 的地方可以直接给 `T` 的值，它会变成 `Option.Some(值)`，就像 Python 的 `Optional[str]` 收字符串一样。参数、结构体字段、带类型的 `let`、返回值、赋值，以及列表和字典的元素都是这样：
+
+```zamak
+struct Contact:
+    name: string
+    email: Option[string]
+
+fn contact(name: string, email: Option[string] = Option.None) -> Contact:
+    Contact(name=name, email=email)
+
+fn first_long(names: &[string]) -> Option[i64]:
+    for i, name in names:
+        if len(name) > 4: return i
+    Option.None
+
+fn main():
+    let people = [contact("Ada", email="ada@example.com"), contact("Lin")]
+    for p in &people:
+        match p.email:
+            Some(address): println(f"{p.name}: {address}")
+            None: println(f"{p.name}: no email")
+    let names: [string] = ["Ada", "Grace"]
+    println(first_long(names))
+```
+
+```text
+Ada: ada@example.com
+Lin: no email
+Option.Some(1)
+```
+
+没有值时照旧写 `Option.None`。有两种情况不会自动包：借用（比如 `&string` 参数）要复制才能放进去，所以仍然报错；比较也不会自动包，要写 `x == Option.Some(5)`，不能写 `x == 5`。
+
 ## 泛型枚举
 
 和结构体一样，枚举也可以带类型参数。`Option[T]` 就是一个，你也可以声明自己的：
@@ -244,5 +279,5 @@ unknown command
 
 - `enum Name:` 列出变体，变体可以带数据。用 `Name.Variant(...)` 创建值。
 - `match` 绑定变体的数据，必须覆盖每个变体，或者以 `_` 结尾。
-- `Option[T]` 取代 null：值要么是 `Some(value)`，要么是 `None`。
+- `Option[T]` 取代 null：值要么是 `Some(value)`，要么是 `None`。要 `Option[T]` 的地方直接给 `T` 的值，就是 `Some(值)`。
 - 枚举可以有方法和类型参数。

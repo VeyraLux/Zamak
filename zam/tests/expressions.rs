@@ -483,6 +483,94 @@ fn generic_functions() {
 }
 
 #[test]
+fn plain_values_fill_option_positions() {
+    // Where Option[T] is expected, a T value becomes Option.Some(value), as Python's
+    // Optional[int] takes 5. The example covers fields, keyword defaults, `return`,
+    // element assignment, `append`, list and map literals, and i64 for Option[f64].
+    let case = Case::new("expressions", "auto-some");
+    assert_eq!(
+        stdout(&case.run(include_str!("../../examples/values/optional.zm"))),
+        "Ada <ada@example.com>, 36\nLin, 29\nKai <kai@example.com>\nOption.Some(1)\nOption.None\n165 from 3 entries\nOption.Some(2.0)\n"
+    );
+    let source = r#"struct P:
+    x: i64
+
+    fn moved(&self, dx: Option[i64] = Option.None) -> i64:
+        self.x + dx.unwrap_or(0)
+
+fn half(n: i64) -> Option[i64]:
+    if n % 2 == 0: n // 2 else: Option.None
+
+fn double(o: Option[i64]) -> Option[i64]:
+    match o:
+        Some(v): v * 2
+        None: Option.None
+
+fn pick(a: i64, b: Option[i64]) -> i64:
+    b.unwrap_or(a)
+
+fn start(at: Option[i64] = 5) -> i64:
+    at.unwrap_or(0)
+
+fn greet(name: Option[string] = Option.None) -> string:
+    name.unwrap_or("world")
+
+fn main():
+    let mut x: Option[i64] = 1
+    x = 7
+    println(x)
+    println(f"{half(8)} {half(3)}")
+    println(f"{double(4)} {double(Option.None)}")
+    println(f"{pick(1, 5)} {P(x: 1).moved(dx=2)}")
+    println(f"{start()} {start(at=Option.None)}")
+    let named = greet(name="zam")
+    println(f"{named} {greet()}")
+    let inner: Option[i64] = Option.None
+    let nested: Option[Option[i64]] = inner
+    let outer: Option[Option[i64]] = Option.None
+    println(f"{nested.is_some()} {outer.is_some()}")
+    let p: Option[P] = P(x: 4)
+    let t: (string, Option[i64]) = ("t", 2)
+    println(p)
+    println(t)
+"#;
+    assert_eq!(
+        stdout(&case.run(source)),
+        "Option.Some(7)\nOption.Some(4) Option.None\nOption.Some(8) Option.None\n5 3\n5 0\nzam world\ntrue false\nOption.Some(P(x: 4))\n(\"t\", Option.Some(2))\n"
+    );
+    // Never wrapped: a borrow (it would need a copy), `==` (a comparison never quietly
+    // means something else), a value of another type, and a `&Option[T]` parameter.
+    // A wrapped string moves, as it does into a `string` parameter.
+    for (source, message) in [
+        (
+            "fn keep(s: &string) -> Option[string]:\n    s\n\nfn main(): println(keep(\"a\"))\n",
+            "cannot move borrowed value s",
+        ),
+        (
+            "fn main():\n    let x: Option[i64] = 5\n    println(x == 5)\n",
+            "== compares two values of the same type",
+        ),
+        (
+            "fn main():\n    let x: Option[i64] = \"a\"\n    println(x)\n",
+            "type mismatch: this value is string, but Option[i64] is expected",
+        ),
+        (
+            "fn show(o: &Option[i64]) -> bool: o.is_some()\n\nfn main(): println(show(5))\n",
+            "type mismatch: this value is i64, but Option[i64] is expected",
+        ),
+        (
+            "fn main():\n    let s = \"hi\"\n    let o: Option[string] = s\n    println(s)\n",
+            "use after move: s",
+        ),
+    ] {
+        let output = case.run(source);
+        assert!(!output.status.success(), "accepted {source}");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(stderr.contains(message), "{source}: {stderr}");
+    }
+}
+
+#[test]
 fn generic_structs_enums_and_option() {
     let case = Case::new("expressions", "generic-types");
     assert_eq!(
