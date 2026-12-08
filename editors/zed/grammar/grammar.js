@@ -520,7 +520,8 @@ module.exports = grammar({
         '}',
       ),
 
-    format_spec: (_) => seq(':', token.immediate(/[^{}"\n]*/)),
+    // Python's format spec. prec(2) keeps `#` in `{n:#x}` from starting a comment, as in string_content.
+    format_spec: (_) => seq(':', token.immediate(prec(2, /[^{}"\n]*/))),
 
     // r"..." and r"""...""": no escapes, no interpolation.
     raw_string: (_) =>

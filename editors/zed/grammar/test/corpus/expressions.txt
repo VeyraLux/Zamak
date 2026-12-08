@@ -366,6 +366,34 @@ t = f"{d["key"]}"
           (string
             (string_content)))))))
 
+=======================================
+Python format specs with #, %, and signs
+=======================================
+
+s = f"{n:#x} {x:+.1%} {n:>8,} {n: d}"
+
+---
+
+(source_file
+  (assignment
+    (identifier)
+    (string
+      (interpolation
+        (identifier)
+        (format_spec))
+      (string_content)
+      (interpolation
+        (identifier)
+        (format_spec))
+      (string_content)
+      (interpolation
+        (identifier)
+        (format_spec))
+      (string_content)
+      (interpolation
+        (identifier)
+        (format_spec)))))
+
 ===============================
 Multiline triple-quoted strings
 ===============================
