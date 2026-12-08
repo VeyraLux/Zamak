@@ -91,6 +91,37 @@ fn main():
 }
 
 #[test]
+fn no_callback_runs_after_quit() {
+    // 回调比定时器的间隔还慢时，下一次已经到点。GTK 上 uiQuit 要等主循环空闲才生效，定时器
+    // 优先级更高，以前会再调用一次 tick（CI 上 ledger 的自测因此加了两笔）。现在 quit 之后立刻安静。
+    let case = Case::new("ui", "quit");
+    let Some(stdout) = run_ui(
+        &case,
+        r#"use std/ui
+use std/time
+
+struct State:
+    calls: i64
+
+fn tick(s: &mut State):
+    s.calls += 1
+    time.sleep(0.2)
+    ui.quit()
+
+fn main():
+    let window = ui.window("Quit", 200, 100)
+    let app: ui.App[State] = ui.app()
+    app.every(10, tick)
+    let state = app.run(window, State(calls: 0))
+    println(state.calls)
+"#,
+    ) else {
+        return;
+    };
+    assert_eq!(stdout, "1\n");
+}
+
+#[test]
 fn canvases_draw_every_widget() {
     // 画布上画出所有默认组件：画图回调真的被调用、画笔量得出文字宽度、颜色与区域的计算对。
     let case = Case::new("ui", "canvas");

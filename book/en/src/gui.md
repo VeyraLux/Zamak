@@ -87,7 +87,7 @@ A control added with `stretchy=true` takes the extra space, such as a text area 
 | `app.every(milliseconds, f)` | The time passes, again and again. |
 | `app.on_close(f)` | The window is about to close. |
 
-Each handler takes `&mut` state, such as `fn saved(app: &mut Notes)`. Handlers are kept until the window closes, so a handler is a named function or an anonymous function that doesn't use local variables. Call `ui.quit()` to close the window from a handler.
+Each handler takes `&mut` state, such as `fn saved(app: &mut Notes)`. Handlers are kept until the window closes, so a handler is a named function or an anonymous function that doesn't use local variables. Call `ui.quit()` to close the window from a handler. No handler runs after that, not even a timer that is already due.
 
 Changing a control in code, such as `entry.set_text("x")`, doesn't call `on_change`. Only the user's changes do.
 

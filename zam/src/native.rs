@@ -2618,7 +2618,10 @@ void zam_ui_app_release(void *handle) {
     for (h = app->handlers; h; h = next) { next = h->next; free(h); }
     free(app);
 }
-static void zam_ui_call(zam_ui_handler *h) { if (h->app->state) h->invoke(h->function, h->app->state); }
+// ui.quit() 或关窗口之后不再调用任何回调。GTK 上 uiQuit 要等主循环空闲才生效，而定时器的优先级更高，
+// 到点的定时器还会再跑一次（Windows 上不会）；这里统一成 quit 之后立刻安静。下一次 run 开始时清零。
+static int zam_ui_quitting;
+static void zam_ui_call(zam_ui_handler *h) { if (h->app->state && !zam_ui_quitting) h->invoke(h->function, h->app->state); }
 static void zam_ui_on_button(uiButton *b, void *data) { (void)b; zam_ui_call((zam_ui_handler *)data); }
 static void zam_ui_on_entry(uiEntry *e, void *data) { (void)e; zam_ui_call((zam_ui_handler *)data); }
 static void zam_ui_on_text_area(uiMultilineEntry *e, void *data) { (void)e; zam_ui_call((zam_ui_handler *)data); }
@@ -2627,7 +2630,7 @@ static void zam_ui_on_slider(uiSlider *s, void *data) { (void)s; zam_ui_call((za
 static void zam_ui_on_spinbox(uiSpinbox *s, void *data) { (void)s; zam_ui_call((zam_ui_handler *)data); }
 static void zam_ui_on_choice(uiCombobox *c, void *data) { (void)c; zam_ui_call((zam_ui_handler *)data); }
 static void zam_ui_on_radio(uiRadioButtons *r, void *data) { (void)r; zam_ui_call((zam_ui_handler *)data); }
-static int zam_ui_on_timer(void *data) { zam_ui_call((zam_ui_handler *)data); return 1; }
+static int zam_ui_on_timer(void *data) { zam_ui_call((zam_ui_handler *)data); return !zam_ui_quitting; }
 static void zam_ui_on_table(uiTable *t, void *data) { (void)t; if (!zam_ui_table_quiet) zam_ui_call((zam_ui_handler *)data); }
 // 回调的种类，与 std/ui.zm 里的常量一致。
 enum { ZAM_UI_CLICK, ZAM_UI_TEXT, ZAM_UI_TEXT_AREA, ZAM_UI_TOGGLE, ZAM_UI_SLIDE, ZAM_UI_SPIN, ZAM_UI_CHOOSE, ZAM_UI_RADIO, ZAM_UI_TIMER, ZAM_UI_CLOSE, ZAM_UI_SELECT, ZAM_UI_DRAW, ZAM_UI_MOUSE, ZAM_UI_KEY };
@@ -2865,6 +2868,7 @@ static int zam_ui_on_closing(uiWindow *w, void *data) {
     (void)w;
     if (app->closing) zam_ui_call(app->closing);
     app->window = 0;
+    zam_ui_quitting = 1;
     uiQuit();
     return 1;
 }
@@ -2878,6 +2882,7 @@ static void zam_ui_run(void *handle, int64_t window, void *state) {
     zam_ui_app *app = (zam_ui_app *)handle;
     app->state = state;
     app->window = window;
+    zam_ui_quitting = 0;
     uiWindowOnClosing(uiWindow(ZAM_UI(window)), zam_ui_on_closing, app);
     uiOnShouldQuit(zam_ui_on_should_quit, app);
     uiControlShow(uiControl(ZAM_UI(window)));
@@ -2886,7 +2891,7 @@ static void zam_ui_run(void *handle, int64_t window, void *state) {
     if (app->window) { uiControlDestroy(uiControl(ZAM_UI(app->window))); app->window = 0; }
     app->state = NULL;
 }
-void zam_ui_quit(void) { uiQuit(); }
+void zam_ui_quit(void) { zam_ui_quitting = 1; uiQuit(); }
 "#;
 /// 只在用到某个标准库模块时才需要的 C 辅助代码：（模块前缀, 代码）。
 const OPEN_FOLDER_PRELUDE: &str = r#"// std/fs:open_folder：在系统文件管理器中打开已存在的目录。
