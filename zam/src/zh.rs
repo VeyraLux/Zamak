@@ -904,24 +904,71 @@ static TABLE: &[(&str, &str)] = &[
 
     // ---- 字符串插值的格式说明 ----
     (
-        "only an f64 takes decimals in a format, such as {x:.2}; drop the precision for other values",
-        "只有 f64 能在格式里写小数位，例如 {x:.2}；其他类型不要写精度",
+        "only an f64 takes decimals in a format, such as {x:.2f}; drop the precision for other values",
+        "只有 f64 能在格式里写小数位，例如 {x:.2f}；其他类型不要写精度",
     ),
     (
-        "write the number of decimals after the dot, such as {x:.2} for two decimals",
-        "点后面要写小数位数，例如 {x:.2} 表示两位小数",
+        "write the number of decimals after the dot, such as {x:.2f} for two decimals",
+        "点后面要写小数位数，例如 {x:.2f} 表示两位小数",
+    ),
+    // 句子里的 `%` 是字面的百分号格式，但匹配时也当占位符，所以译文里同样用 {n} 接住它。
+    (
+        "unsupported format type %; use d, x, X, o or b for integers, f, e, g or % for f64, or s for strings",
+        "不支持的格式类型 {0}；整数用 d、x、X、o 或 b，f64 用 f、e、g 或 {1}，字符串用 s",
+    ),
+    (
+        "{x:.%} means % significant digits in Python; write {x:.%f} for % decimals or {x:.%g} for % significant digits",
+        "{x:.{0}} 在 Python 里表示 {1} 位有效数字；要 {3} 位小数写 {x:.{2}f}，要 {5} 位有效数字写 {x:.{4}g}",
+    ),
+    (
+        "the format type % needs an integer; use f, e, g or % for an f64, or convert it with int(x)",
+        "格式类型 {0} 要用在整数上；f64 用 f、e、g 或 {1}，或者先用 int(x) 转成整数",
+    ),
+    (
+        "the format type s needs a string; use f, e, g or % for an f64",
+        "格式类型 s 要用在字符串上；f64 用 f、e、g 或 {0}",
+    ),
+    (
+        "the format type % needs an f64; convert the integer with f64(n) first",
+        "格式类型 {0} 要用在 f64 上；先用 f64(n) 把整数转成小数",
+    ),
+    (
+        "the format type s needs a string; use d, x, o or b for an integer",
+        "格式类型 s 要用在字符串上；整数用 d、x、o 或 b",
+    ),
+    (
+        "use _ to group hexadecimal, octal or binary digits, such as {n:_x}",
+        "十六进制、八进制、二进制的数字用 _ 分组，例如 {n:_x}",
+    ),
+    (
+        "# adds a 0x, 0o or 0b prefix, so it needs x, X, o or b, such as {n:#x}",
+        "# 会加上 0x、0o 或 0b 前缀，所以要和 x、X、o 或 b 一起用，例如 {n:#x}",
+    ),
+    (
+        "the format type % needs a number; drop it for this value",
+        "格式类型 {0} 要用在数字上；这个值不要写它",
+    ),
+    (
+        "the format type s needs a string; drop it for this value",
+        "格式类型 s 要用在字符串上；这个值不要写它",
+    ),
+    (
+        "signs, # and thousands separators need a number; keep only the alignment and width for this value",
+        "符号、# 和千位分隔只能用在数字上；这个值只写对齐和宽度",
     ),
     (
         "format precision % is too large; an f64 has at most 17 digits",
         "格式的小数位数 {0} 太大；f64 最多 17 位",
     ),
+    ("format precision % is too large", "格式的小数位数 {0} 太大"),
+    ("format width % is too large", "格式的宽度 {0} 太大"),
     (
         "format width % is too large; the limit is 1024",
         "格式的宽度 {0} 太大；上限是 1024",
     ),
     (
-        "unsupported format %; write a width such as {x:5}, an alignment such as {x:>5}, or decimals such as {x:.2}",
-        "不支持的格式 {0}；宽度写 {x:5}，对齐写 {x:>5}，小数位写 {x:.2}",
+        "unsupported format %; write a width such as {x:5}, an alignment such as {x:>5}, or decimals such as {x:.2f}",
+        "不支持的格式 {0}；宽度写 {x:5}，对齐写 {x:>5}，小数位写 {x:.2f}",
     ),
 
     (
@@ -969,8 +1016,8 @@ static TABLE: &[(&str, &str)] = &[
 
     // ---- 建议（help） ----
     (
-        "write {value} to insert a value, {{}} for literal braces, and a format such as {x:.2} or {x:>5} after a colon",
-        "插入值写 {value}，字面量的花括号写 {{}}，冒号后面可以写格式，例如 {x:.2} 或 {x:>5}",
+        "write {value} to insert a value, {{}} for literal braces, and a format such as {x:.2f} or {x:>5} after a colon",
+        "插入值写 {value}，字面量的花括号写 {{}}，冒号后面可以写格式，例如 {x:.2f} 或 {x:>5}",
     ),
     (
         "check the module name and the file it should come from; the standard library modules are std/string, std/bytes, std/io, std/fmt, std/fs, std/path, std/env, std/math, std/time and std/random",
@@ -1142,6 +1189,7 @@ mod tests {
         let mut missing = Vec::new();
         for source in [
             include_str!("compiler.rs"),
+            include_str!("compiler_spec.rs"),
             include_str!("project.rs"),
             include_str!("package.rs"),
             include_str!("registry.rs"),

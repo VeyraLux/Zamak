@@ -82,30 +82,43 @@ An interpolated expression can be any expression, including string literals, sli
 
 ### Format specifiers
 
-A colon right after the expression sets how the value is printed. The spec is `[[fill]align][width][.precision]`, where `align` is `<` (left), `>` (right), or `^` (centered), `width` is the least number of columns, and `.precision` is the number of decimals for an `f64`. A leading `0` means "pad with zeros, right-aligned".
+A colon right after the expression sets how the value is printed. The specifiers are Python's: `[[fill]align][sign][#][0][width][,|_][.precision][type]`. `align` is `<` (left), `>` (right), or `^` (centered), and `width` is the least number of columns. Without an alignment, numbers go right and other values go left. A `0` before the width pads a number with zeros after its sign.
 
 ```zamak
 fn main():
     let ratio = 2.0 / 3.0
     let name = "Ada"
-    println(f"{ratio:.3}")
-    println(f"{ratio:8.2}|")
+    println(f"{ratio:.3f}")
+    println(f"{ratio:8.2f}|")
+    println(f"{ratio:.1%} {1234567.891:,.2f} {0.000123:.2e}")
+    println(f"{255:#x} {255:08b} {1234567:_} {-42:+05}")
     println(f"[{name:>6}]")
     println(f"[{name:^6}]")
-    println(f"[{name:<6}]")
+    println(f"[{name:6}] [{42:6}]")
     println(f"[{7:03}]")
 ```
 
 ```text
 0.667
     0.67|
+66.7% 1,234,567.89 1.23e-04
+0xff 11111111 1_234_567 -0042
 [   Ada]
 [ Ada  ]
-[Ada   ]
+[Ada   ] [    42]
 [007]
 ```
 
-Without a `:` you get the value's usual text. A precision only means something for an `f64`; writing it for an `i64` is an error rather than a silent rounding, so convert first with `f64(n)` when that's what you want.
+| Type | Meaning |
+| --- | --- |
+| `f` | Fixed decimals for an `f64`; `.2f` is two decimals |
+| `e`, `g` | Scientific notation; `g` picks fixed or scientific, and its precision counts significant digits |
+| `%` | Multiplies by 100 and adds `%` |
+| `d`, `x`, `X`, `o`, `b` | An `i64` in decimal, hexadecimal, octal, or binary; `#` adds `0x`, `0o`, or `0b` |
+
+The sign is `+` (always write one) or a space (a space before positive numbers). `,` and `_` group thousands; hexadecimal, octal, and binary group every four digits with `_`.
+
+Without a `:` you get the value's usual text. In Python, `{x:.2}` without a type letter means two significant digits, not two decimals, so Zamak rejects it and asks you to write `.2f` or `.2g`. Decimals and the types `f`, `e`, `g`, and `%` need an `f64`; writing them for an `i64` is an error rather than a silent conversion, so convert first with `f64(n)` when that's what you want.
 
 ## Length, indexes, and slices
 

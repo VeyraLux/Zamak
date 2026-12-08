@@ -171,7 +171,7 @@ fn interpolation_takes_strings_slices_and_formats() {
     let n = 5
     let xs: [i64] = [1, 2, 3, 4]
     println(f"{d["key"]} {s.split(" ")} {{x}} {s.replace("o", "0")}")
-    println(f"[{s[:n]}] [{s[6:]}] {xs[1:3]} {n:>4} {3.14159:.2}")
+    println(f"[{s[:n]}] [{s[6:]}] {xs[1:3]} {n:>4} {3.14159:.2f}")
 "#,
     );
     assert_eq!(

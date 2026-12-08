@@ -103,7 +103,7 @@ fn main():
 3.14
 ```
 
-`0.1 + 0.2` isn't exactly `0.3` in any language that uses binary floating point. To print a fixed number of decimal places, use `fmt.fixed`.
+`0.1 + 0.2` isn't exactly `0.3` in any language that uses binary floating point. To print a fixed number of decimal places, write `f"{x:.2f}"` as in Python (see [Format specifiers](strings.md#format-specifiers)), or call `fmt.fixed`.
 
 ## Overflow and division by zero
 

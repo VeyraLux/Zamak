@@ -1,0 +1,26 @@
+# 数字的格式说明，写法和意思都同 Python 的 format。
+struct Line:
+    name: string
+    units: i64
+    price: f64
+
+fn main():
+    let lines = [Line(name: "tea", units: 1240, price: 3.5), Line(name: "cake", units: 86, price: 12.25), Line(name: "coffee", units: 15300, price: 2.8)]
+    let mut total = 0.0
+
+    for line in lines:
+        total += f64(line.units) * line.price
+
+    # 名字靠左，数量带千位分隔靠右，金额保留两位小数。
+    println(f"{"item":<8}{"units":>8}{"sales":>12}{"share":>8}")
+
+    for line in lines:
+        let sales = f64(line.units) * line.price
+        println(f"{line.name:<8}{line.units:>8,}{sales:>12,.2f}{sales / total:>8.1%}")
+
+    println(f"{"total":<8}{"":>8}{total:>12,.2f}")
+    # 符号、科学计数、进制。
+    let change = -0.0425
+    println(f"{change:+.2%} {6.02e23:.3e} {1234.5:.3g}")
+    println(f"{255:#x} {255:#o} {255:08b} {48879:_X}")
+    println(f"[{-42:06}] [{-42:0>6}] [{7:^7}]")

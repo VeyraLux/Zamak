@@ -394,29 +394,96 @@ static S from_f64(double value) {
     size_t n = zam_f64_text(value, text);
     return own((const unsigned char*)text, n);
 }
-/* f"{x:spec}"：把文本按说明补白/对齐；precision 非负时按它重写数字的小数位数。 */
-static S zam_format(S text, char align, char fill, size_t width, int precision) {
-    if (precision >= 0 && text.len > 0 && text.len < 63) {
-        /* 文本不带结尾的 \0：先抄进栈上的缓冲区再解析。不是数字时原样保留。 */
-        char buffer[64];
-        memcpy(buffer, text.data, text.len);
-        buffer[text.len] = '\0';
-        char *end = NULL;
-        double value = strtod(buffer, &end);
-        if (end != NULL && *end == '\0') {
-            /* 很大的数（1e300）整数部分有三百多位：先量长度，再按需要分配。 */
-            int n = snprintf(NULL, 0, "%.*f", precision, value);
-            if (n > 0) {
-                char *digits = (char*)malloc((size_t)n + 1);
-                if (digits != NULL) {
-                    snprintf(digits, (size_t)n + 1, "%.*f", precision, value);
-                    drop(&text);
-                    text = own((const unsigned char*)digits, (size_t)n);
-                    free(digits);
-                }
-            }
-        }
+/* 数的文本，同 Python 的 format：head 是符号与进制前缀，body 是整数部分的数字，tail 是小数点
+   以后的部分。group 不为 0 时每 size 位插一个分隔符；zero_width 不为 0 时在 head 后面补零到这么
+   宽，补的零也参与分隔（所以可能比宽度多一位，同 Python）。 */
+static S zam_number_text(const char *head, const char *body, size_t body_len, const char *tail, char group, size_t size, size_t zero_width) {
+    size_t head_len = strlen(head), tail_len = strlen(tail), zeros = 0, n, grouped, i, o = 0, total;
+    char *buffer;
+    S out;
+    for (;;) {
+        n = zeros + body_len;
+        grouped = group && n > 0 ? n + (n - 1) / size : n;
+        if (head_len + grouped + tail_len >= zero_width) break;
+        zeros++;
     }
+    total = head_len + grouped + tail_len;
+    buffer = (char*)malloc(total + 1);
+    if (!buffer) { zam_panic_one("allocation failed"); exit(1); }
+    memcpy(buffer, head, head_len);
+    o = head_len;
+    for (i = 0; i < n; i++) {
+        if (group && i > 0 && (n - i) % size == 0) buffer[o++] = group;
+        buffer[o++] = i < zeros ? '0' : body[i - zeros];
+    }
+    memcpy(buffer + o, tail, tail_len);
+    out = own((const unsigned char*)buffer, total);
+    free(buffer);
+    return out;
+}
+
+/* f"{x:.2f}"、f"{x:,.1%}"、f"{x:+e}"：f64 按 Python 的 format 写出。kind 为 0 时是最短的十进制
+   （同 println），只加符号、分隔与补零。 */
+static S zam_format_f64(double x, char kind, int precision, char sign, char group, int alternate, size_t zero_width) {
+    char head[2] = {0, 0}, spec[16], shortest[48];
+    char *text, *tail;
+    const char *body;
+    size_t body_len = 0, length;
+    int n, upper = kind == 'F' || kind == 'E' || kind == 'G';
+    uint64_t bits;
+    S out;
+    memcpy(&bits, &x, sizeof bits);
+    if (kind == '%') x *= 100.0;
+    if (bits >> 63 && x == x) { head[0] = '-'; x = -x; }
+    else if (sign == '+') head[0] = '+';
+    else if (sign == ' ') head[0] = ' ';
+    if (x != x || x == HUGE_VAL) {
+        const char *word = x != x ? (upper ? "NAN" : "nan") : (upper ? "INF" : "inf");
+        char word_tail[5];
+        memcpy(word_tail, word, 3);
+        word_tail[3] = kind == '%' ? '%' : 0;
+        word_tail[4] = 0;
+        return zam_number_text(head, "", 0, word_tail, 0, 3, zero_width);
+    }
+    if (kind == 0) {
+        length = zam_f64_text(x, shortest);
+        shortest[length] = 0;
+        text = shortest;
+    } else {
+        if (precision < 0) precision = 6;
+        snprintf(spec, sizeof spec, alternate ? "%%#.*%c" : "%%.*%c", kind == '%' ? 'f' : kind);
+        n = snprintf(NULL, 0, spec, precision, x);
+        text = (char*)malloc((size_t)n + 2);
+        if (!text) { zam_panic_one("allocation failed"); exit(1); }
+        snprintf(text, (size_t)n + 1, spec, precision, x);
+        if (kind == '%') { text[n] = '%'; text[n + 1] = 0; }
+    }
+    body = text;
+    while (body[body_len] >= '0' && body[body_len] <= '9') body_len++;
+    tail = text + body_len;
+    out = zam_number_text(head, body, body_len, tail, group, 3, zero_width);
+    if (text != shortest) free(text);
+    return out;
+}
+
+/* f"{n:,}"、f"{n:#x}"、f"{n:08b}"：i64 按 Python 的 format 写出（负数是 -ff，不是补码）。 */
+static S zam_format_i64(int64_t v, char kind, char sign, char group, int alternate, size_t zero_width) {
+    char head[4] = {0, 0, 0, 0}, digits[72], swap;
+    const char *alphabet = kind == 'X' ? "0123456789ABCDEF" : "0123456789abcdef";
+    uint64_t m = v < 0 ? (uint64_t)0 - (uint64_t)v : (uint64_t)v;
+    unsigned base = kind == 'x' || kind == 'X' ? 16 : kind == 'o' ? 8 : kind == 'b' ? 2 : 10;
+    size_t h = 0, n = 0, i;
+    if (v < 0) head[h++] = '-';
+    else if (sign == '+') head[h++] = '+';
+    else if (sign == ' ') head[h++] = ' ';
+    if (alternate) { head[h++] = '0'; head[h++] = kind; }
+    do { digits[n++] = alphabet[m % base]; m /= base; } while (m);
+    for (i = 0; i < n / 2; i++) { swap = digits[i]; digits[i] = digits[n - 1 - i]; digits[n - 1 - i] = swap; }
+    return zam_number_text(head, digits, n, "", group, base == 10 ? 3 : 4, zero_width);
+}
+
+/* f"{x:spec}"：把文本按说明补白、对齐（数字的符号、进制、小数位数由 zam_format_i64/f64 先写好）。 */
+static S zam_format(S text, char align, char fill, size_t width) {
     /* 宽度按字符数（UTF-8 码点）算，与 Python 和 string.pad_left 一致。 */
     size_t chars = 0;
     for (size_t i = 0; i < text.len; i++) if ((text.data[i] & 0xC0) != 0x80) chars++;
@@ -432,11 +499,10 @@ static S zam_format(S text, char align, char fill, size_t width, int precision) 
         left = pad;
     }
     S out = own((const unsigned char*)"", 0);
-    /* 补零靠右时，零放在负号后面：-0042，不是 00-42。 */
-    size_t sign = (fill == '0' && align == '>' && text.len > 0 && (text.data[0] == '-' || text.data[0] == '+')) ? 1 : 0;
-    if (sign) out = cat(out, own(text.data, 1));
+    /* 补零的 0 标志（-0042）由 zam_format_i64/f64 处理；这里写明的填充字符原样放在左边，
+       同 Python 的 format(-42, "0>6") 是 000-42。 */
     for (size_t i = 0; i < left; i++) out = cat(out, own((const unsigned char*)&fill, 1));
-    out = cat(out, own(text.data + sign, text.len - sign));
+    out = cat(out, own(text.data, text.len));
     for (size_t i = 0; i < right; i++) out = cat(out, own((const unsigned char*)&fill, 1));
     drop(&text);
     return out;
@@ -6169,7 +6235,7 @@ impl<'a> Generator<'a> {
             return self.ty(&call);
         }
         match expr {
-            // `f"{x:.2}"` 的带格式段：拼进 f-string 时是字符串。
+            // `f"{x:.2f}"` 的带格式段：拼进 f-string 时是字符串。
             Expr::Formatted(..) => Type::Owned,
             Expr::Invoke(callee, _) => match self.value_type(callee) {
                 Type::Func(id) | Type::FuncRef(id) => func_sig(id).1,
@@ -6719,7 +6785,7 @@ impl<'a> Generator<'a> {
         }
         match expr {
             // 带格式的段只在 f-string 里出现，由上面 `Expr::Format` 的分支处理；
-            // 单独一个 `{x:.2}` 当值用时退化成那个值本身的文本。
+            // 单独一个 `{x:.2f}` 当值用时退化成那个值本身的文本。
             Expr::Formatted(inner, _) => {
                 let ty = self.ty(inner);
                 let value = self.expr(inner);
@@ -6936,45 +7002,79 @@ impl<'a> Generator<'a> {
             Expr::Format(segments) => {
                 let mut name: Option<String> = None;
                 for segment in segments {
-                    // `{x:.2}`：先按普通段把值变成文本，再按说明补白/截小数。
+                    // `{x:.2f}`：数字按说明直接写成文本（符号、进制、小数位），其他值先变成文本；再按宽度补白。
                     let (segment, spec) = match segment {
                         Expr::Formatted(inner, spec) => (&**inner, Some(spec.as_str())),
                         other => (other, None),
                     };
-                    let part = match segment {
-                        Expr::Text(text) => self.literal(text),
-                        _ if compound(self.value_type(segment)) => {
-                            let ty = self.value_type(segment);
-                            let pointer = self.operand(segment);
-                            self.values = true;
-                            native_values::text_call(ty, &pointer)
+                    let numeric = spec
+                        .map(|spec| {
+                            crate::compiler::spec::parse(spec).expect("checked format spec")
+                        })
+                        .filter(|parsed| {
+                            (parsed.numeric() || parsed.zero)
+                                && matches!(self.value_type(segment), Type::Int | Type::Float)
+                        });
+                    let part = if let Some(parsed) = numeric {
+                        let float = self.value_type(segment) == Type::Float;
+                        let value = self.expr(segment);
+                        let char_or_zero =
+                            |c: Option<char>| c.map_or("0".to_owned(), |c| format!("'{c}'"));
+                        let zero = if parsed.zero { parsed.width } else { 0 };
+                        if float {
+                            format!(
+                                "zam_format_f64({value}, {}, {}, {}, {}, {}, {zero})",
+                                char_or_zero(parsed.kind),
+                                parsed.precision.map_or(-1, |p| p as i64),
+                                char_or_zero(parsed.sign),
+                                char_or_zero(parsed.grouping),
+                                i32::from(parsed.alternate),
+                            )
+                        } else {
+                            format!(
+                                "zam_format_i64({value}, {}, {}, {}, {}, {zero})",
+                                char_or_zero(parsed.kind.filter(|&k| k != 'd')),
+                                char_or_zero(parsed.sign),
+                                char_or_zero(parsed.grouping),
+                                i32::from(parsed.alternate),
+                            )
                         }
-                        Expr::Variable(name) => {
-                            let pointer = self.pointer(name);
-                            self.text_of(pointer, self.ty(segment))
-                        }
-                        Expr::Field(local, field) => {
-                            let ty = self.ty(segment);
-                            let target = self.field(local, field);
-                            let target = if by_value(ty) {
-                                target
-                            } else {
-                                format!("&{target}")
-                            };
-                            self.text_of(target, ty)
-                        }
-                        _ => {
-                            let ty = self.ty(segment);
-                            if is_text(ty) {
-                                let pointer = self.text_value(segment);
-                                format!("copy({pointer})")
-                            } else {
-                                let value = self.expr(segment);
-                                self.text_of(value, ty)
+                    } else {
+                        match segment {
+                            Expr::Text(text) => self.literal(text),
+                            _ if compound(self.value_type(segment)) => {
+                                let ty = self.value_type(segment);
+                                let pointer = self.operand(segment);
+                                self.values = true;
+                                native_values::text_call(ty, &pointer)
+                            }
+                            Expr::Variable(name) => {
+                                let pointer = self.pointer(name);
+                                self.text_of(pointer, self.ty(segment))
+                            }
+                            Expr::Field(local, field) => {
+                                let ty = self.ty(segment);
+                                let target = self.field(local, field);
+                                let target = if by_value(ty) {
+                                    target
+                                } else {
+                                    format!("&{target}")
+                                };
+                                self.text_of(target, ty)
+                            }
+                            _ => {
+                                let ty = self.ty(segment);
+                                if is_text(ty) {
+                                    let pointer = self.text_value(segment);
+                                    format!("copy({pointer})")
+                                } else {
+                                    let value = self.expr(segment);
+                                    self.text_of(value, ty)
+                                }
                             }
                         }
                     };
-                    // 带格式的段：按说明补白与截小数（生成的文本本身已经释放得了）。
+                    // 带格式的段：按说明补白（生成的文本本身已经释放得了）。
                     let part = match spec {
                         Some(spec) => {
                             let parsed =
@@ -6985,18 +7085,20 @@ impl<'a> Generator<'a> {
                                 '\'' => "'\\''".to_owned(),
                                 c => format!("'{c}'"),
                             };
+                            // 没写对齐时同 Python：数字靠右，文本和其他值靠左。
+                            let default_align = if matches!(
+                                self.value_type(segment),
+                                Type::Int | Type::Float | Type::Bool
+                            ) {
+                                '>'
+                            } else {
+                                '<'
+                            };
                             format!(
-                                "zam_format({part}, {}, {}, {}, {})",
-                                literal(parsed.align.unwrap_or(if parsed.fill == '0' {
-                                    '>'
-                                } else {
-                                    ' '
-                                })),
+                                "zam_format({part}, {}, {}, {})",
+                                literal(parsed.align.unwrap_or(default_align)),
                                 literal(parsed.fill),
                                 parsed.width,
-                                parsed
-                                    .precision
-                                    .map_or("-1".to_owned(), |digits| digits.to_string())
                             )
                         }
                         None => part,

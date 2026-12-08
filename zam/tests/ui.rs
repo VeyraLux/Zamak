@@ -147,7 +147,7 @@ fn main() -> !string:
     println(s.width > 100.0)
     println(ui.text_width("wide text") > ui.text_width("w"))
     let c = ui.rgb(0x336699).mix(ui.rgb(0xFFFFFF), 0.5)
-    println(f"{c.r:.3} {c.g:.3} {c.b:.3} {c.a}")
+    println(f"{c.r:.3f} {c.g:.3f} {c.b:.3f} {c.a}")
     let r = ui.rect(10.0, 10.0, 100.0, 50.0)
     println(r.contains(10.0, 10.0))
     println(r.contains(110.0, 30.0))

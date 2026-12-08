@@ -1326,7 +1326,7 @@ pub enum Expr {
     Field(String, String),
     Text(String),
     Format(Vec<Expr>),
-    // `f"{x:.2}"` 里的带格式段：值 + 格式说明（`.2`、`>5`、`08.3` 之类）。
+    // `f"{x:.2f}"` 里的带格式段：值 + 格式说明（`.2f`、`>5`、`08.3f`、`,` 之类）。
     // 只在插值里出现，拼字符串时由生成器按说明格式化这个值。
     Formatted(Box<Expr>, String),
     Variable(String),
@@ -6158,7 +6158,7 @@ impl Parser {
         };
         let mut parsed = Vec::with_capacity(segments.len());
         for segment in segments {
-            // `{x + 1:.2}`：带格式的段里也可能是表达式，拆出来按表达式解析再装回去。
+            // `{x + 1:.2f}`：带格式的段里也可能是表达式，拆出来按表达式解析再装回去。
             let (segment, spec) = match segment {
                 Expr::Formatted(inner, spec) => (*inner, Some(spec)),
                 other => (other, None),
@@ -6919,7 +6919,7 @@ fn literal(text: &str) -> Result<Expr, String> {
                 if path.is_empty() {
                     return Err("empty {} in string literal; write {{}} for literal braces".into());
                 }
-                // `{x:.2}`：冒号后面是格式说明。只认括号外面的第一个冒号，切片
+                // `{x:.2f}`：冒号后面是格式说明。只认括号外面的第一个冒号，切片
                 // `{s[:n]}`、`{f(a[1:])}` 里的冒号属于表达式；字符串里的冒号也不算。
                 let mut depth = 0i32;
                 let mut quote: Option<char> = None;
@@ -6936,7 +6936,8 @@ fn literal(text: &str) -> Result<Expr, String> {
                     false
                 });
                 let (path, spec) = match split {
-                    Some((at, _)) => (path[..at].trim(), Some(path[at + 1..].trim())),
+                    // 说明原样保留（同 Python）：`{n: d}` 里的空格是“正数前留空格”。
+                    Some((at, _)) => (path[..at].trim(), Some(&path[at + 1..])),
                     None => (path, None),
                 };
                 if path.is_empty() {
@@ -7544,7 +7545,7 @@ impl<'a> Checker<'a> {
         }
     }
     /// 局部变量或字段路径的根名与类型；根必须仍然有效。
-    /// `f"{x:.2}"` 的格式说明：数字可以写精度、对齐、宽度，其余类型只能写对齐与宽度。
+    /// `f"{x:.2f}"` 的格式说明：数字可以写类型字母、符号、千位分隔与精度，其余类型只能写对齐与宽度。
     /// 返回值的类型（只用来判断哪些说明合法）。
     fn format_type(&self, inner: &Expr, spec: &str) -> Result<Type, String> {
         let ty = self.value_type(inner)?;
@@ -8546,7 +8547,7 @@ impl<'a> Checker<'a> {
                 .map(|(_, _, _, ty)| ty),
             Expr::Text(_) => Ok(Type::Owned),
             Expr::Format(_) => Ok(Type::Owned),
-            // `f"{x:.2}"` 里的带格式段本身是字符串：拼进 f-string 时按字符串处理。
+            // `f"{x:.2f}"` 里的带格式段本身是字符串：拼进 f-string 时按字符串处理。
             Expr::Formatted(inner, spec) => {
                 self.format_type(inner, spec)?;
                 Ok(Type::Owned)
@@ -9122,7 +9123,7 @@ impl<'a> Checker<'a> {
             }
             Expr::Format(segments) if expected == Type::Owned => {
                 for segment in segments {
-                    // `{x:.2}`：先确认格式说明与值的类型搭，再按普通段检查里面的值。
+                    // `{x:.2f}`：先确认格式说明与值的类型搭，再按普通段检查里面的值。
                     let segment = match segment {
                         Expr::Formatted(inner, spec) => {
                             self.format_type(inner, spec)?;

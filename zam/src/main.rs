@@ -619,12 +619,17 @@ fn classify(message: &str) -> (&'static str, &'static str, Option<&'static str>)
         || message.contains("takes decimals in a format")
         || message.contains("format width")
         || message.contains("format precision")
+        || message.contains("significant digits in Python")
+        || message.contains("the format type")
+        || message.contains("to group hexadecimal")
+        || message.contains("adds a 0x, 0o or 0b prefix")
+        || message.contains("thousands separators need a number")
     {
         return (
             "ZM110",
             "syntax",
             Some(
-                "write {value} to insert a value, {{}} for literal braces, and a format such as {x:.2} or {x:>5} after a colon",
+                "write {value} to insert a value, {{}} for literal braces, and a format such as {x:.2f} or {x:>5} after a colon",
             ),
         );
     }

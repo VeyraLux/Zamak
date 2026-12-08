@@ -11,9 +11,12 @@ and this file is the source for the text of each GitHub release.
 
 - **`json.dumps` and `json.encode` fail on NaN and infinity instead of writing `null`.** JSON has no way to write these values, and `null` reads back as something else, so both functions now return `string!string`. Add `?` (or `catch`) where you call them. The error says where the value is, such as `[1].due: the value is nan, ...`. `http.respond_json` keeps its signature and answers 500 with that message (#12).
 - **NaN prints as `nan`, as in Python.** It used to print as `NaN`, while infinity already printed as `inf`.
+- **`{x:.2}` on an `f64` is an error; write `{x:.2f}`.** Zamak read `.2` as two decimals, but in Python it means two significant digits (`f"{1234.5:.2}"` is `1.2e+03`). Rather than give a different answer for the same spelling, the compiler now asks you to write `.2f` for decimals or `.2g` for significant digits (#37).
+- **Strings and other non-numbers are left-aligned when a format has no alignment**, as in Python: `f"[{name:6}]"` is `[Ada   ]`. They used to be right-aligned. Numbers stay right-aligned. An explicit `0` fill such as `{n:0>6}` now puts the zeros before the sign, as Python does (`000-42`); `{n:06}` still gives `-00042` (#37).
 
 ### New
 
+- **Python's format specifiers in f-strings**: `f"{x:.2f}"`, `{x:,.2f}`, `{x:.1%}`, `{x:.3e}`, `{x:.4g}`, `{n:,}`, `{n:_}`, `{n:#x}`, `{n:08b}`, `{n:+d}`, `{n: d}`, and fill, alignment, and width as before. The output matches CPython's `format` for each type letter (`d x X o b f F e E g G %`), including `nan`, `inf`, `-0.0`, and the smallest `i64`. A type letter that doesn't fit the value, such as `{n:.1f}` for an `i64` or `{s:+}` for a string, is an error that says what to write. See `examples/values/number_format.zm` (#37).
 - **`math.nan`, `math.tau`, `math.isnan`, `math.isinf`, and `math.isfinite`**, with Python's names. The older `math.is_nan` still works.
 - **Reflected operator methods.** When the left operand has no method that takes the right one, the right operand's `__radd__`, `__rsub__`, `__rmul__`, `__rtruediv__`, `__rfloordiv__`, or `__rmod__` runs, as in Python, so `2.0 * v` works. Comparisons ask the mirrored question: `0.5 < v` calls `v.__gt__(0.5)` (#17).
 - **One operator method per operand type.** A struct can define `fn __mul__(&self, k: f64)` and `fn __mul__(&self, other: &Vec2)`, and `v * 2.0` and `v * w` each call the one that matches. Two versions that take the same type are an error (#17).
@@ -422,9 +425,12 @@ this preview.
 
 - **`json.dumps` 和 `json.encode` 遇到 NaN 和无穷大时报错，不再写成 `null`。** JSON 没有这两种值的写法，写成 `null` 读回来就变了，所以两个函数现在返回 `string!string`，调用处要加 `?`（或 `catch`）。错误会指出值在哪里，如 `[1].due: the value is nan, ...`。`http.respond_json` 签名不变，编码失败时返回 500，正文是这条错误 (#12)。
 - **NaN 和 Python 一样打印成 `nan`。** 以前打印成 `NaN`，而无穷大一直是 `inf`。
+- **`f64` 上的 `{x:.2}` 改为报错，请写 `{x:.2f}`。** Zamak 以前把 `.2` 当成两位小数，但 Python 里它是两位有效数字（`f"{1234.5:.2}"` 是 `1.2e+03`）。同样的写法不该给出不同的结果，所以编译器现在请你写清：小数位写 `.2f`，有效数字写 `.2g` (#37)。
+- **格式没写对齐时，字符串等非数字靠左**，同 Python：`f"[{name:6}]"` 是 `[Ada   ]`，以前是靠右。数字仍然靠右。显式写 `0` 填充（如 `{n:0>6}`）时，零放在符号前面，同 Python（`000-42`）；`{n:06}` 仍是 `-00042` (#37)。
 
 ### 新增
 
+- **f-string 支持 Python 的格式说明**：`f"{x:.2f}"`、`{x:,.2f}`、`{x:.1%}`、`{x:.3e}`、`{x:.4g}`、`{n:,}`、`{n:_}`、`{n:#x}`、`{n:08b}`、`{n:+d}`、`{n: d}`，以及原有的填充、对齐、宽度。每个类型字母（`d x X o b f F e E g G %`）的输出都与 CPython 的 `format` 一致，包括 `nan`、`inf`、`-0.0` 和 `i64` 的最小值。类型字母和值不搭时（如给 `i64` 写 `{n:.1f}`、给字符串写 `{s:+}`）会报错并说明怎么写。示例见 `examples/values/number_format.zm` (#37)。
 - **`math.nan`、`math.tau`、`math.isnan`、`math.isinf`、`math.isfinite`**，名字同 Python。早先的 `math.is_nan` 仍可用。
 - **反射运算符方法。** 左边的值没有能接受右边的方法时，调用右边的 `__radd__`、`__rsub__`、`__rmul__`、`__rtruediv__`、`__rfloordiv__` 或 `__rmod__`，同 Python，所以 `2.0 * v` 能用了。比较运算反过来问：`0.5 < v` 调用 `v.__gt__(0.5)` (#17)。
 - **运算符方法可以按操作数类型重载。** 结构体可以同时定义 `fn __mul__(&self, k: f64)` 和 `fn __mul__(&self, other: &Vec2)`，`v * 2.0` 和 `v * w` 各自调用对应的那个。两个版本接受同一种类型会报错 (#17)。

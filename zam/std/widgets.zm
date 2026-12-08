@@ -242,15 +242,15 @@ fn short_number(v: f64) -> string:
     let a = abs(v)
 
     if a >= 1000000.0:
-        return f"{v / 1000000.0:.1}M"
+        return f"{v / 1000000.0:.1f}M"
 
     if a >= 1000.0:
-        return f"{v / 1000.0:.1}k"
+        return f"{v / 1000.0:.1f}k"
 
     if v == float(int(v)):
         return str(int(v))
 
-    f"{v:.1}"
+    f"{v:.1f}"
 
 # ---- 缓动与数值插值 ----
 
