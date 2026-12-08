@@ -279,7 +279,7 @@ let area = match s:
 
 `T` is `i64`, `f64`, `bool`, `string`, a struct, an enum, or another list or map: `[[i64]]`, `[{string: i64}]`, `{string: [string]}`.
 
-- Nested elements: `grid[i][j]` reads and writes an inner element (two levels at most; string elements are read as copies), `grid[i].push(x)` and `m[k].len()` call methods on an inner container, `for row in &grid:` gives `&[i64]`, and `&grid[i]` borrows a row. `grid[i]` alone cannot be taken out.
+- Nested elements: `grid[i][j]` reads and writes an inner element (two levels at most; string elements are read as copies), `grid[i].push(x)` and `m[k].len()` call methods on an inner container, `len(grid[i])`, `sum(grid[i])`, `sorted(grid[i])` and `x in grid[i]` read it in place, `for row in &grid:` gives `&[i64]`, and `&grid[i]` borrows a row. `let row = grid[i]` cannot take it out; write `let row = &grid[i]`.
 
 - `let mut xs: [i64] = []` (an empty list needs a type annotation), `let xs: [string] = ["a", "b"]`. Without an annotation, a list literal takes its first item's type, as in Python: `let nums = [1, 2]` is `[i64]` and `let names = ["a", "b"]` is `[string]`. A fixed-size array needs its length in the type: `let a: [i64; 3] = [0, 0, 0]`.
 - `xs.len()` (or `len(xs)`), `xs.push(v)`, `xs.pop()` / `xs.pop(i)` (removes and returns the last element / element `i`, like Python), `xs.insert(i, v)` (clamps `i` like Python), `xs.remove(x)` (removes the first element equal to `x`, like Python; an error if absent), `xs.swap(i, j)`, `xs.reverse()`, `xs.clear()`, `xs.extend(ys)` (moves all of `ys` to the end).

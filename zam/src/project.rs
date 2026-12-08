@@ -12,7 +12,7 @@ use std::time::Instant;
 
 pub type Result<T> = std::result::Result<T, String>;
 static TEMP_ID: AtomicU64 = AtomicU64::new(0);
-const VERSION: &str = concat!("zam-", env!("CARGO_PKG_VERSION"), "-native-c-82");
+const VERSION: &str = concat!("zam-", env!("CARGO_PKG_VERSION"), "-native-c-83");
 
 pub fn hash(parts: &[&[u8]]) -> String {
     let mut digest = Sha256::new();
@@ -1878,6 +1878,18 @@ impl Project {
                     }
                     (_, Expr::Field(local, field)) if locals.contains(&local) => {
                         Expr::Method(format!("{local}.{field}"), method, Vec::new())
+                    }
+                    // `len(rows[0])`、`sum(items[i].vals)`：同 `rows[0].len()`，借用元素而不是把内层
+                    // 容器取出来（取出来会报 cannot move a list out of rows[..]）。
+                    (_, Expr::Index(path, index))
+                        if locals.contains(path.split('.').next().unwrap_or(&path)) =>
+                    {
+                        Expr::ElementMethod(path, index, String::new(), method, Vec::new())
+                    }
+                    (_, Expr::IndexField(path, index, field))
+                        if locals.contains(path.split('.').next().unwrap_or(&path)) =>
+                    {
+                        Expr::ElementMethod(path, index, field, method, Vec::new())
                     }
                     (_, arg) => Expr::Chain(Box::new(arg), method, Vec::new()),
                 };

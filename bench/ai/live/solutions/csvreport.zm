@@ -13,17 +13,12 @@ fn main() -> !string:
         io.eprintln("invalid csv")
         env.exit(1)
 
-    if len(records) == 0:
-        io.eprintln("missing column: category")
-        env.exit(1)
-
-    let header = &records[0]
-
     for column in ["category", "amount"]:
-        if column not in header:
+        if len(records) == 0 or column not in records[0]:
             io.eprintln(f"missing column: {column}")
             env.exit(1)
 
+    let header = &records[0]
     let category_at = header.index_of("category")
     let amount_at = header.index_of("amount")
     let mut totals: {string: i64} = {}

@@ -240,6 +240,21 @@ pub fn membership(expr: &Expr, item_text: bool) -> Option<Expr> {
             "contains".into(),
             vec![argument],
         ),
+        // `x in rows[0]`、`x in items[i].tags`：同 `rows[0].contains(x)`，借用元素，不把内层容器取出来。
+        Expr::Index(path, index) => Expr::ElementMethod(
+            path.clone(),
+            index.clone(),
+            String::new(),
+            "contains".into(),
+            vec![argument],
+        ),
+        Expr::IndexField(path, index, field) => Expr::ElementMethod(
+            path.clone(),
+            index.clone(),
+            field.clone(),
+            "contains".into(),
+            vec![argument],
+        ),
         container => Expr::Chain(
             Box::new(container.clone()),
             "contains".into(),

@@ -150,14 +150,20 @@ fn main():
     let mut grid: [[i64]] = [[0, 0, 0], [0, 0, 0]]
     grid[1][2] = 7
     grid[0].push(1)
+    println(len(grid[0]))
+    println(7 in grid[1])
     for row in grid:
         println(row)
 ```
 
 ```text
+4
+true
 [0, 0, 0, 1]
 [0, 0, 7]
 ```
+
+和 Python 一样，`len(grid[0])`、`sum(grid[1])`、`7 in grid[1]` 直接读内层的列表。`let row = grid[0]` 会报错，因为它要把这一行从 `grid` 里移走；改成借用：`let row = &grid[0]`。
 
 ## 字典
 

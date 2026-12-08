@@ -150,14 +150,20 @@ fn main():
     let mut grid: [[i64]] = [[0, 0, 0], [0, 0, 0]]
     grid[1][2] = 7
     grid[0].push(1)
+    println(len(grid[0]))
+    println(7 in grid[1])
     for row in grid:
         println(row)
 ```
 
 ```text
+4
+true
 [0, 0, 0, 1]
 [0, 0, 7]
 ```
+
+As in Python, `len(grid[0])`, `sum(grid[1])`, and `7 in grid[1]` read an inner list where it is. `let row = grid[0]` is an error, because it would move the row out of `grid`; borrow it with `let row = &grid[0]` instead.
 
 ## Maps
 

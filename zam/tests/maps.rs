@@ -301,3 +301,51 @@ fn nested_containers() {
         assert!(stderr.contains(message), "{source}: {stderr}");
     }
 }
+
+/// `len(rows[0])`、`x in rows[0]`、`sum(items[i].vals)` 这些 Python 写法只读内层容器，和
+/// `rows[0].len()` 一样借用元素；把内层容器交给按值的参数仍然是移动，照旧拒绝。
+#[test]
+fn builtins_and_in_borrow_inner_containers() {
+    let case = Case::new("maps", "inner_borrow");
+    let output = case.run(
+        r#"struct Item:
+    tags: [string]
+    vals: [i64]
+    label: string
+
+fn main():
+    let rows = [["a", "b"], ["c"]]
+    let g = [[3, 1, 2], [5]]
+    let m = {"k": ["v", "w"]}
+    let items = [Item(tags: ["x", "y"], vals: [4, 6], label: "李雷x")]
+    let rs = &rows
+    println(f"{len(rows[0])} {len(items[0].tags)} {len(items[0].label)} {len(rs[1])}")
+    println(len(m["k"]))
+    println(f"{sum(g[0])} {sorted(g[0])} {min(g[0])} {max(g[1])} {sum(items[0].vals)}")
+    println("a" in rows[0])
+    println("z" not in rows[1])
+    println(2 in g[0])
+    println("w" in m["k"])
+    println("y" in items[0].tags)
+    println("雷" in items[0].label)
+    println("c" in rs[1])
+    if rows[1][0] in rows[0]:
+        println("found")
+    let mut grid = [[1], [2, 3]]
+    let n = len(grid[1])
+    grid[1].push(n)
+    println(grid)
+    println(rows)
+"#,
+    );
+    assert_eq!(
+        stdout(&output),
+        "2 2 3 1\n2\n6 [1, 2, 3] 1 5 10\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\n[[1], [2, 3, 2]]\n[[\"a\", \"b\"], [\"c\"]]\n"
+    );
+    let source = "fn take(xs: [i64]) -> i64:\n    len(xs)\nfn main():\n    let g: [[i64]] = [[1]]\n    println(take(g[0]))\n";
+    rejected(
+        &case.run(source),
+        "cannot move a list or map out of g[..]",
+        source,
+    );
+}
