@@ -10,30 +10,30 @@ pub const DOTALL = 4
 
 # 一次匹配。第 0 组是整个匹配，之后是各个括号分组；没参与匹配的组是空串，位置是 -1。
 pub struct Match:
-    spans: [i64]
-    texts: [string]
-    names: {string: i64}
+    _spans: [i64]
+    _texts: [string]
+    _names: {string: i64}
 
     # 第 index 组匹配到的文字。
     pub fn group(&self, index: i64 = 0) -> string:
-        copy(&self.texts[index])
+        copy(&self._texts[index])
 
     # 命名分组 (?P<name>...) 匹配到的文字。
     pub fn named(&self, name: &string) -> string!string:
-        if name not in self.names:
+        if name not in self._names:
             fail f"no group named {name}"
 
-        copy(&self.texts[self.names[name]])
+        copy(&self._texts[self._names[name]])
 
     # 除第 0 组以外的各组文字。
     pub fn groups(&self) -> [string]:
-        self.texts[1:]
+        self._texts[1:]
 
     pub fn start(&self, index: i64 = 0) -> i64:
-        self.spans[2 * index]
+        self._spans[2 * index]
 
     pub fn end(&self, index: i64 = 0) -> i64:
-        self.spans[2 * index + 1]
+        self._spans[2 * index + 1]
 
 # 编译好的表达式：同一个表达式要反复用时写起来短一些（引擎本身也会缓存最近用过的表达式）。
 pub struct Pattern:
@@ -84,7 +84,7 @@ pub fn findall(pattern: &string, text: &string, flags: i64 = 0) -> [string]!stri
     let mut out: [string] = []
 
     for m in finditer(pattern, text, flags)?:
-        out.push(m.group(if len(m.texts) > 1: 1 else: 0))
+        out.push(m.group(if len(m._texts) > 1: 1 else: 0))
 
     out
 
@@ -181,7 +181,7 @@ fn build(text: &string, names: &[string], spans: &[i64], from: i64) -> Match:
         if names[g] != "":
             index[names[g]] = g
 
-    Match(spans=own, texts=texts, names=index)
+    Match(_spans=own, _texts=texts, _names=index)
 
 fn expand(m: &Match, repl: &string) -> string!string:
     let chars = repl.chars()
@@ -242,7 +242,7 @@ fn expand(m: &Match, repl: &string) -> string!string:
     "".join(out)
 
 fn group_text(m: &Match, number: i64) -> string!string:
-    if number >= len(m.texts):
+    if number >= len(m._texts):
         fail f"invalid group reference {number} in the replacement"
 
     m.group(number)

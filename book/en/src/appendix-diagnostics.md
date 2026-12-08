@@ -12,6 +12,7 @@ Every error that `zam check` and `zam build` report has a code. A code keeps its
 | `ZM202` | name | An undefined struct field. |
 | `ZM203` | name | A missing or ambiguous import. Add the `use` line that the help suggests. |
 | `ZM204` | name | A duplicate declaration: import, field, function, or variable. |
+| `ZM205` | name | A private item used outside its module: a function, method, constant, or struct without `pub`, a field whose name starts with `_`, a literal of a struct that has such a field, or an assignment to that struct's fields. Use the functions and methods its module provides. |
 | `ZM301` | ownership | A value used after it was moved. |
 | `ZM302` | ownership | An assignment to a value that isn't `let mut`. |
 | `ZM406` | bounds | A fixed-size array index that's out of range. |

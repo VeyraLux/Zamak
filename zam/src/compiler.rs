@@ -644,6 +644,25 @@ pub fn plain(id: u64) -> bool {
 type StructTable = BTreeMap<u64, (String, Struct)>;
 static STRUCT_TABLE: std::sync::RwLock<StructTable> = std::sync::RwLock::new(BTreeMap::new());
 
+/// 依赖包的模块 id（标准库以 `std/` 开头，不用登记）。这些模块里有私有字段的结构体不能经
+/// JSON 派生读写（`derive_json`），否则 `json.decode` 能伪造 `ui.Label` 的指针；项目自己
+/// 模块里的结构体（如 MongoDB 的 `_id`）照常。
+static LIBRARY_MODULES: std::sync::RwLock<BTreeSet<String>> =
+    std::sync::RwLock::new(BTreeSet::new());
+
+/// 链接前由 project.rs 登记依赖包的模块。
+pub fn remember_library_modules(modules: BTreeSet<String>) {
+    *LIBRARY_MODULES.write().expect("library modules") = modules;
+}
+
+fn library_module(module: &str) -> bool {
+    module.starts_with("std/")
+        || LIBRARY_MODULES
+            .read()
+            .expect("library modules")
+            .contains(module)
+}
+
 /// 按链接后的结构体表重新算纯数据类型（取不动点：字段是结构体时要先知道它是不是纯数据）。
 pub fn note_plain(structs: &BTreeMap<String, Struct>) {
     *STRUCT_TABLE.write().expect("struct table") = structs
@@ -2259,6 +2278,33 @@ fn derive_json(name: &str, ty: Type) -> Result<Option<Block>, String> {
         ))
     };
     let table = STRUCT_TABLE.read().expect("struct table").clone();
+    // 合成的函数体替调用者读写字段，不受私有字段限制（`Checker::derived`）。标准库与依赖包里
+    // 有私有字段的结构体只能由它的模块构造、读取，所以不为它们合成，同 Python 的
+    // `json.dumps(date)` 报 TypeError。嵌套在别的类型里时，它自己的副本会在这里被拒绝。
+    if let Type::Record(id) = ty {
+        if let Some((key, structure)) = table.get(&id) {
+            let owner = struct_module(key);
+            if structure.variants.is_empty()
+                && structure
+                    .fields
+                    .iter()
+                    .any(|(field, _)| field.starts_with('_'))
+                && library_module(owner)
+            {
+                return Err(if name == FROM_JSON {
+                    format!(
+                        "{} has private fields, so only {owner} can build it",
+                        short(ty)
+                    )
+                } else {
+                    format!(
+                        "{} has private fields, so it can't be written as JSON; store plain values instead, such as strings and numbers",
+                        short(ty)
+                    )
+                });
+            }
+        }
+    }
     let field_of = |field: &str, optional: bool| {
         if optional {
             tried(method("value", "lookup", vec![text(field)]))
@@ -7568,6 +7614,9 @@ struct Checker<'a> {
     declared: BTreeMap<String, Type>,
     // 外层 catch 块的错误变量名：嵌套的 `catch e:` 可以遮住它们（普通局部变量不能被遮住）。
     caught: Vec<String>,
+    // 正在检查 `json.to_json[T]`/`from_json[T]`/`shape[T]` 合成的函数体：它替调用者读写 T 的
+    // 字段，不受私有字段限制；能不能为 T 合成由 `derive_json` 按 T 的所有者决定。
+    derived: bool,
 }
 impl<'a> Checker<'a> {
     fn thawed(&self, root: &str) -> Result<(), String> {
@@ -7594,10 +7643,133 @@ impl<'a> Checker<'a> {
             .map_or((path, None), |(root, field)| (root, Some(field)));
         let binding = self.binding(root)?;
         let ty = match field {
-            Some(field) => field_path(self.structs, binding.ty, field)?.1,
+            Some(field) => self.field(binding.ty, field)?,
             None => binding.ty,
         };
         Ok((root.to_owned(), ty))
+    }
+    /// `field_path` 再加上私有字段的检查：读、写、借用字段都经过这里。
+    fn field(&self, ty: Type, path: &str) -> Result<Type, String> {
+        let found = field_path(self.structs, ty, path)?.1;
+        self.private_field(ty, path)?;
+        Ok(found)
+    }
+    /// 名字以 `_` 开头的字段只属于定义这个结构体的模块（Python 的约定，Zamak 强制执行）：
+    /// 别的模块不能读、写、借用它。`ui.Label._id` 存着 C 指针，`datetime.Date._days` 保证日期合法。
+    fn private_field(&self, mut ty: Type, path: &str) -> Result<(), String> {
+        if self.derived {
+            return Ok(());
+        }
+        for field in path.split('.') {
+            if let Type::RecordRef(id, _) = ty {
+                ty = Type::Record(id);
+            }
+            let Some((name, structure)) = self
+                .structs
+                .iter()
+                .find(|(name, _)| ty == Type::Record(record_id(name)))
+            else {
+                return Ok(());
+            };
+            let Some((_, field_ty)) = structure.fields.iter().find(|(n, _)| n == field) else {
+                return Ok(());
+            };
+            let owner = struct_module(name);
+            if field.starts_with('_') && owner != self.module {
+                return Err(format!(
+                    "{}.{field} is private to {owner}",
+                    record_text(record_id(name), self.structs)
+                ));
+            }
+            ty = *field_ty;
+        }
+        Ok(())
+    }
+    /// 这个结构体在当前模块里是不是封住的：有私有字段，而且定义在别的模块。封住的结构体在
+    /// 这里不能用字面量构造，字段也都只读（同 Python 不可变的 date）；否则缓存的 `_days`
+    /// 会因为 `d.year = 2027` 过期，`d.month = 13` 也能造出非法日期。
+    fn foreign_sealed(&self, name: &str, declaration: &Struct) -> bool {
+        struct_module(name) != self.module
+            && declaration.variants.is_empty()
+            && declaration
+                .fields
+                .iter()
+                .any(|(field, _)| field.starts_with('_'))
+    }
+    /// 写 `ty` 里 `path` 这条字段路径之前调用：路径经过的任何一个封住的结构体都不能改。
+    fn read_only(&self, mut ty: Type, path: &str) -> Result<(), String> {
+        if self.derived {
+            return Ok(());
+        }
+        for field in path.split('.') {
+            if let Type::RecordRef(id, _) = ty {
+                ty = Type::Record(id);
+            }
+            let Some((name, structure)) = self
+                .structs
+                .iter()
+                .find(|(name, _)| ty == Type::Record(record_id(name)))
+            else {
+                return Ok(());
+            };
+            let Some((_, field_ty)) = structure.fields.iter().find(|(n, _)| n == field) else {
+                return Ok(());
+            };
+            if self.foreign_sealed(name, structure) {
+                let id = record_id(name);
+                let owner = struct_module(name);
+                let text = record_text(id, self.structs);
+                return Err(format!(
+                    "{text}.{field} is read-only outside {owner}{}",
+                    self.makers(owner, id)
+                ));
+            }
+            ty = *field_ty;
+        }
+        Ok(())
+    }
+    /// 要写 `root.a.b` 这个位置时调用（赋值、`&mut` 借用、改容器字段）；只有根时不用查。
+    fn writable_path(&self, path: &str) -> Result<(), String> {
+        match path.split_once('.') {
+            Some((root, field)) => self.read_only(self.binding(root)?.ty, field),
+            None => Ok(()),
+        }
+    }
+    /// `owner` 模块里返回 `id` 这个结构体的公开函数，写成 "; use a(...), b(...) or c(...)"。
+    fn makers(&self, owner: &str, id: u64) -> String {
+        let alias = owner.rsplit('/').next().unwrap_or(owner);
+        let makers: Vec<String> = self
+            .functions
+            .iter()
+            .filter_map(|(key, function)| {
+                let short = key.strip_prefix(owner)?.strip_prefix(':')?;
+                (function.public
+                    && function.generics.is_empty()
+                    && !short.contains('.')
+                    && function.result == Type::Record(id))
+                .then(|| format!("{alias}.{short}(...)"))
+            })
+            .collect();
+        let Some((last, rest)) = makers.split_last() else {
+            return String::new();
+        };
+        if rest.is_empty() {
+            format!("; use {last}")
+        } else {
+            format!("; use {} or {last}", rest.join(", "))
+        }
+    }
+    /// 有私有字段的结构体只能在它自己的模块里用字面量构造。报错列出那个模块里返回它的公开函数。
+    fn sealed(&self, name: &str, id: u64, declaration: &Struct) -> Result<(), String> {
+        if self.derived || !self.foreign_sealed(name, declaration) {
+            return Ok(());
+        }
+        let owner = struct_module(name);
+        Err(format!(
+            "{} has private fields, so only {owner} can build it{}",
+            record_text(id, self.structs),
+            self.makers(owner, id)
+        ))
     }
     /// 把路径当容器借用一次：检查可变性、冻结与已有借用，返回背后的 owned 容器类型
     /// （`[T]` 或 `{K: V}`）。不记录借用，调用方按需要把根写进 `loans`。
@@ -7615,6 +7787,7 @@ impl<'a> Checker<'a> {
             if !by_ref.unwrap_or(self.writable(&root)) {
                 return Err(format!("cannot mutably borrow immutable value {path}"));
             }
+            self.writable_path(path)?;
             self.thawed(&root)?;
         }
         if loans
@@ -7786,7 +7959,7 @@ impl<'a> Checker<'a> {
         let target = if field.is_empty() {
             elem.ty()
         } else {
-            field_path(self.structs, elem.ty(), field)?.1
+            self.field(elem.ty(), field)?
         };
         Ok((key, target))
     }
@@ -7813,6 +7986,12 @@ impl<'a> Checker<'a> {
             let supported = supported_methods(container, method);
             format!("unknown function {receiver}.{method}: {supported}")
         })?;
+        // `bags[0].items.append(1)` 改的是元素里的字段，同 `AssignIndexField`。
+        if mutable && !field.is_empty() {
+            if let Some(outer) = self.place(path)?.1.container() {
+                self.read_only(Self::subscript(outer).1.ty(), field)?;
+            }
+        }
         Ok((key, mutable, params, result))
     }
     /// 被调函数的实际名字：`abs`/`min`/`max` 按第一个参数的类型选版本，泛型函数按实参类型
@@ -8049,12 +8228,12 @@ impl<'a> Checker<'a> {
             .get(name)
             .ok_or_else(|| format!("unknown struct {name}"))?;
         let id = constructed(self.structs, expr, expected, |e| self.ty(e).ok())?;
-        let declaration = self
+        let (declared, declaration) = self
             .structs
             .iter()
             .find(|(name, _)| record_id(name) == id)
-            .ok_or_else(|| format!("unknown struct {name}"))?
-            .1;
+            .ok_or_else(|| format!("unknown struct {name}"))?;
+        self.sealed(declared, id, declaration)?;
         if declaration.interface {
             let short = name.rsplit(':').next().unwrap_or(name);
             return Err(format!(
@@ -8087,6 +8266,7 @@ impl<'a> Checker<'a> {
             discarded: false,
             written: Default::default(),
             closures: self.closures.clone(),
+            derived: self.derived,
         }
     }
     /// 具名函数当值用时的类型。泛型函数、会失败的函数暂时不能当值。
@@ -8523,12 +8703,11 @@ impl<'a> Checker<'a> {
             discarded: false,
             written: Default::default(),
             closures: BTreeMap::new(),
+            derived: self.derived,
                 }
                 .ty(value)
             }
-            Expr::Field(local, field) => {
-                field_path(self.structs, self.binding(local)?.ty, field).map(|(_, ty)| ty)
-            }
+            Expr::Field(local, field) => self.field(self.binding(local)?.ty, field),
             Expr::Array(values) if values.is_empty() => Err(
                 "type mismatch: an empty list literal needs a type annotation, such as let xs: [i64] = []"
                     .into(),
@@ -8599,7 +8778,7 @@ impl<'a> Checker<'a> {
             }
             Expr::Chain(receiver, method, _) if call_field(method).is_some() => {
                 let field = call_field(method).expect("guarded");
-                field_path(self.structs, self.ty(receiver)?, field).map(|(_, ty)| ty)
+                self.field(self.ty(receiver)?, field)
             }
             Expr::Chain(receiver, method, _) => {
                 let ty = literal_list(self.ty(receiver)?, receiver);
@@ -9450,6 +9629,7 @@ impl<'a> Checker<'a> {
                     return Err(format!("cannot mutably borrow immutable value {name}"));
                 }
                 if requested {
+                    self.writable_path(name)?;
                     self.thawed(&root)?;
                 }
                 if loans
@@ -9553,7 +9733,7 @@ impl<'a> Checker<'a> {
             Expr::Chain(receiver, method, _) if call_field(method).is_some() => {
                 let field = call_field(method).expect("guarded");
                 let ty = self.ty(receiver)?;
-                let (_, found) = field_path(self.structs, ty, field)?;
+                let found = self.field(ty, field)?;
                 if found != expected {
                     return Err("field type mismatch".into());
                 }
@@ -10421,6 +10601,9 @@ impl<'a> Checker<'a> {
                 }
                 Instruction::AssignIndexField(local, index, field, expr) => {
                     let (key, target) = self.element(local, field)?;
+                    if let Some(container) = self.place(local)?.1.container() {
+                        self.read_only(Self::subscript(container).1.ty(), field)?;
+                    }
                     self.expr(index, key, &mut loans)?;
                     self.container(local, true, &loans)?;
                     self.expr(expr, target, &mut loans)?;
@@ -10455,6 +10638,7 @@ impl<'a> Checker<'a> {
                     }
                     self.thawed(local)?;
                     let ty = self.ty(&Expr::Field(local.clone(), field.clone()))?;
+                    self.read_only(self.locals[local].ty, field)?;
                     self.expr(expr, ty, &mut loans)?;
                     // Replacing a field cannot reinitialize a moved whole struct.
                     self.binding(local)?;
@@ -10750,6 +10934,9 @@ pub fn check(module: &Module, entry: &str) -> Result<(), String> {
             discarded: false,
             written: Default::default(),
             closures: BTreeMap::new(),
+            derived: [TO_JSON, FROM_JSON, SHAPE]
+                .iter()
+                .any(|derive| name.starts_with(&format!("{derive}["))),
         };
         let result = (|| {
             // 错误类型是字符串、结构体或枚举；C 侧结果结构体按（成功类型, 错误类型）区分。
@@ -10836,6 +11023,7 @@ pub fn local_type(module: &Module, line: usize, name: &str) -> Option<String> {
         discarded: false,
         written: Default::default(),
         closures: BTreeMap::new(),
+        derived: false,
     };
     for (param, ty) in &function.params {
         checker.locals.insert(
@@ -10922,6 +11110,11 @@ fn elem_text(elem: Elem, structs: &BTreeMap<String, Struct>) -> String {
 /// 结构体 id → 显示用的名字：在结构体表里找编号对得上的那个（表里的键是 `模块:名字`）。
 /// 报错里的结构体名写成用户写类型时的样子：自己模块和依赖里的是 `P`，标准库里的是
 /// `datetime.DateTime`。
+/// 结构体所在的模块：`std/datetime:Date` → `std/datetime`，泛型实例 `std/thread:Queue[...]` 也一样。
+fn struct_module(name: &str) -> &str {
+    name.split_once(':').map_or(name, |(module, _)| module)
+}
+
 fn record_text(id: u64, structs: &BTreeMap<String, Struct>) -> String {
     let Some(name) = structs.keys().find(|name| record_id(name) == id) else {
         return format!("#{id}");

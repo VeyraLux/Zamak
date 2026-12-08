@@ -15,27 +15,27 @@ const I64_MIN = [854775808, 223372036, 9]
 
 pub struct BigInt:
     # 是不是负数；0 不是负数。
-    negative: bool
+    _negative: bool
     # 绝对值，从低位到高位，每项 0 到 999999999，最高位不是 0；0 是空列表。
-    digits: [i64]
+    _digits: [i64]
 
     pub fn __add__(&self, other: &BigInt) -> BigInt:
-        if self.negative == other.negative:
-            return make(self.negative, add_abs(&self.digits, &other.digits))
+        if self._negative == other._negative:
+            return make(self._negative, add_abs(&self._digits, &other._digits))
 
         # 符号不同：绝对值大的减去小的，符号跟大的走。
-        let order = compare_abs(&self.digits, &other.digits)
+        let order = compare_abs(&self._digits, &other._digits)
 
         if order >= 0:
-            return make(self.negative, sub_abs(&self.digits, &other.digits))
+            return make(self._negative, sub_abs(&self._digits, &other._digits))
 
-        make(other.negative, sub_abs(&other.digits, &self.digits))
+        make(other._negative, sub_abs(&other._digits, &self._digits))
 
     pub fn __sub__(&self, other: &BigInt) -> BigInt:
         self + -other
 
     pub fn __mul__(&self, other: &BigInt) -> BigInt:
-        make(self.negative != other.negative, mul_abs(&self.digits, &other.digits))
+        make(self._negative != other._negative, mul_abs(&self._digits, &other._digits))
 
     # a // b：向下取整，同 Python。除以 0 时程序停下，和整数一样。
     pub fn __floordiv__(&self, other: &BigInt) -> BigInt:
@@ -48,7 +48,7 @@ pub struct BigInt:
         result.remainder
 
     pub fn __neg__(&self) -> BigInt:
-        make(not self.negative, copy(&self.digits))
+        make(not self._negative, copy(&self._digits))
 
     pub fn __lt__(&self, other: &BigInt) -> bool:
         compare(self, other) < 0
@@ -86,37 +86,37 @@ pub struct BigInt:
 
     # 绝对值。
     pub fn abs(&self) -> BigInt:
-        make(false, copy(&self.digits))
+        make(false, copy(&self._digits))
 
     # 放得进 i64 时转成 i64，否则报错（不会截断）。
     pub fn to_int(&self) -> i64!string:
-        if self.negative and compare_abs(&self.digits, I64_MIN) == 0:
+        if self._negative and compare_abs(&self._digits, I64_MIN) == 0:
             return -9223372036854775807 - 1
 
-        if compare_abs(&self.digits, I64_MAX) > 0:
+        if compare_abs(&self._digits, I64_MAX) > 0:
             fail f"{self} does not fit in i64"
 
         let mut value = 0
-        let mut i = len(self.digits) - 1
+        let mut i = len(self._digits) - 1
 
         while i >= 0:
-            value = value * BASE + self.digits[i]
+            value = value * BASE + self._digits[i]
             i -= 1
 
-        if self.negative: -value else: value
+        if self._negative: -value else: value
 
     # 十进制写法，同 Python 的 str(n)。
     pub fn __str__(&self) -> string:
-        if len(self.digits) == 0:
+        if len(self._digits) == 0:
             return "0"
 
-        let mut out = if self.negative: "-" else: ""
-        let mut i = len(self.digits) - 1
-        out += f"{self.digits[i]}"
+        let mut out = if self._negative: "-" else: ""
+        let mut i = len(self._digits) - 1
+        out += f"{self._digits[i]}"
         i -= 1
 
         while i >= 0:
-            out += f"{self.digits[i]:09}"
+            out += f"{self._digits[i]:09}"
             i -= 1
 
         out
@@ -125,7 +125,7 @@ pub struct BigInt:
 pub fn from_int(n: i64) -> BigInt:
     # i64 最小值取负会溢出，单独写出它的各位。
     if n == -9223372036854775807 - 1:
-        return BigInt(negative: true, digits: [854775808, 223372036, 9])
+        return BigInt(_negative: true, _digits: [854775808, 223372036, 9])
 
     let mut value = if n < 0: -n else: n
     let mut digits: [i64] = []
@@ -176,7 +176,7 @@ struct AbsDivision:
 fn make(negative: bool, digits: [i64]) -> BigInt:
     let trimmed = trim(digits)
     let sign = negative and len(trimmed) > 0
-    BigInt(negative: sign, digits: trimmed)
+    BigInt(_negative: sign, _digits: trimmed)
 
 fn trim(digits: [i64]) -> [i64]:
     let mut out = digits
@@ -187,11 +187,11 @@ fn trim(digits: [i64]) -> [i64]:
     out
 
 fn compare(a: &BigInt, b: &BigInt) -> i64:
-    if a.negative != b.negative:
-        return if a.negative: -1 else: 1
+    if a._negative != b._negative:
+        return if a._negative: -1 else: 1
 
-    let order = compare_abs(&a.digits, &b.digits)
-    if a.negative: -order else: order
+    let order = compare_abs(&a._digits, &b._digits)
+    if a._negative: -order else: order
 
 fn compare_abs(a: &[i64], b: &[i64]) -> i64:
     if len(a) != len(b):
@@ -322,23 +322,23 @@ fn divmod_abs(a: &[i64], b: &[i64]) -> AbsDivision:
 
 # 向下取整的商与余数，同 Python 的 divmod。
 fn divide(a: &BigInt, b: &BigInt) -> Division:
-    if len(b.digits) == 0:
+    if len(b._digits) == 0:
         # 和整数一样，除以 0 时程序停下。
-        let zero = len(b.digits)
+        let zero = len(b._digits)
         let stop = 1 // zero
         return Division(quotient: from_int(stop), remainder: from_int(stop))
 
-    let parts = divmod_abs(&a.digits, &b.digits)
+    let parts = divmod_abs(&a._digits, &b._digits)
 
-    if a.negative == b.negative:
+    if a._negative == b._negative:
         # 一个字段移走后整个 parts 就用完了，所以商先复制一份。
         let quotient = copy(&parts.quotient)
-        return Division(quotient: make(false, quotient), remainder: make(b.negative, parts.remainder))
+        return Division(quotient: make(false, quotient), remainder: make(b._negative, parts.remainder))
 
     if len(parts.remainder) == 0:
         return Division(quotient: make(true, parts.quotient), remainder: from_int(0))
 
     let one: [i64] = [1]
     let quotient = add_abs(&parts.quotient, &one)
-    let remainder = sub_abs(&b.digits, &parts.remainder)
-    Division(quotient: make(true, quotient), remainder: make(b.negative, remainder))
+    let remainder = sub_abs(&b._digits, &parts.remainder)
+    Division(quotient: make(true, quotient), remainder: make(b._negative, remainder))

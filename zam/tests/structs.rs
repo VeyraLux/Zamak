@@ -216,3 +216,159 @@ fn struct_declarations_and_rejections() {
     fs::remove_file(legacy).unwrap();
     fs::remove_file(path).unwrap();
 }
+
+/// 名字以 `_` 开头的字段只属于定义结构体的模块（#57）。别的模块不能读写它，也不能用字面量
+/// 构造这个结构体；它的公开字段只读，同 Python 不可变的 date。否则 `ui.Label(_id: 12345)`
+/// 能从安全代码伪造 C 指针，`d.month = 13` 能造出非法日期。
+#[test]
+fn private_fields_belong_to_their_module() {
+    let root = std::env::temp_dir().join(format!("zam-structs-private-{}", std::process::id()));
+    fs::create_dir_all(root.join("src")).unwrap();
+    let zam = |command: &str, target: &std::path::Path| {
+        Command::new(env!("CARGO_BIN_EXE_zam"))
+            .arg(command)
+            .arg(target)
+            .env("ZAMAK_CACHE_DIR", root.join("cache"))
+            .env("ZAMAK_LANG", "en")
+            .output()
+            .unwrap()
+    };
+    let file = root.join("main.zm");
+    let date = "use std/datetime\nfn main() -> !string:\n    let mut d = datetime.date(2026, 1, 31)?\n    let mut ds = [d]\n";
+    let makers = "use datetime.date(...), datetime.date_from_days(...), datetime.date_from_iso(...) or datetime.today(...)";
+    for (source, message) in [
+        (format!("{date}    println(d._days)\n"), "datetime.Date._days is private to std/datetime".to_owned()),
+        (format!("{date}    println(f\"{{d._days}}\")\n"), "datetime.Date._days is private to std/datetime".to_owned()),
+        (format!("{date}    println(datetime.today()._days)\n"), "datetime.Date._days is private to std/datetime".to_owned()),
+        (format!("{date}    println(ds[0]._days)\n"), "datetime.Date._days is private to std/datetime".to_owned()),
+        (format!("{date}    d.month = 13\n"), format!("datetime.Date.month is read-only outside std/datetime; {makers}")),
+        (format!("{date}    d.day += 1\n"), "datetime.Date.day is read-only outside std/datetime".to_owned()),
+        (format!("{date}    ds[0].day = 40\n"), "datetime.Date.day is read-only outside std/datetime".to_owned()),
+        (
+            "use std/datetime\nstruct Event:\n    when: datetime.Date\nfn main() -> !string:\n    let mut e = Event(when: datetime.date(2026, 1, 31)?)\n    e.when.day = 40\n".to_owned(),
+            "datetime.Date.day is read-only outside std/datetime".to_owned(),
+        ),
+        (
+            "use std/datetime\nfn main():\n    let d = datetime.Date(year: 2026, month: 13, day: 40)\n".to_owned(),
+            format!("datetime.Date has private fields, so only std/datetime can build it; {makers}"),
+        ),
+        (
+            "use std/datetime\nfn main():\n    let t = datetime.TimeDelta(days: 1, seconds: 0, microseconds: 0, _total: 0)\n".to_owned(),
+            "datetime.TimeDelta has private fields, so only std/datetime can build it; use datetime.timedelta(...)".to_owned(),
+        ),
+        (
+            "use std/ui\nfn main():\n    let label = ui.Label(_id: 12345)\n    label.set_text(\"x\")\n".to_owned(),
+            "ui.Label has private fields, so only std/ui can build it; use ui.label(...)".to_owned(),
+        ),
+        (
+            "use std/bigint\nfn main():\n    let n = bigint.from_int(5)\n    println(n._digits.len())\n".to_owned(),
+            "bigint.BigInt._digits is private to std/bigint".to_owned(),
+        ),
+        (
+            "use std/bigint\nfn main():\n    let mut n = bigint.from_int(5)\n    n._negative = true\n".to_owned(),
+            "bigint.BigInt._negative is private to std/bigint".to_owned(),
+        ),
+        (
+            "use std/re\nfn main():\n    let m = re.Match(_spans: [], _texts: [], _names: {})\n".to_owned(),
+            "re.Match has private fields, so only std/re can build it\n".to_owned(),
+        ),
+        (
+            "use std/bigint\nfn show(xs: &[i64]):\n    println(len(xs))\nfn main():\n    let n = bigint.from_int(5)\n    show(&n._digits)\n".to_owned(),
+            "bigint.BigInt._digits is private to std/bigint".to_owned(),
+        ),
+        // 编译期派生（json、cli）同字面量：不能替别的库构造或读出有私有字段的结构体，
+        // 同 Python 的 json.dumps(date) 报 TypeError。
+        (
+            "use std/json\nuse std/ui\nfn main() -> !string:\n    let label: ui.Label = json.decode(\"{{\\\"_id\\\": 12345}}\")?\n    println(label.handle())\n".to_owned(),
+            "ui.Label has private fields, so only std/ui can build it".to_owned(),
+        ),
+        (
+            "use std/cli\nuse std/datetime\nfn main() -> !string:\n    let given = [\"--year\", \"2026\", \"--month\", \"13\", \"--day\", \"40\"]\n    let d: datetime.Date = cli.parse(given)?\n    println(d)\n".to_owned(),
+            "datetime.Date has private fields, so only std/datetime can build it".to_owned(),
+        ),
+        (
+            "use std/json\nuse std/datetime\nfn main() -> !string:\n    let d = datetime.date(2026, 1, 31)?\n    println(json.encode(d)?)\n".to_owned(),
+            "datetime.Date has private fields, so it can't be written as JSON".to_owned(),
+        ),
+    ] {
+        fs::write(&file, &source).unwrap();
+        let output = zam("check", &file);
+        let stderr = String::from_utf8_lossy(&output.stderr).replace("\r\n", "\n");
+        assert!(!output.status.success(), "accepted {source}");
+        assert!(stderr.contains(&message), "{source}\n{stderr}");
+        assert!(stderr.contains("[ZM205]"), "{stderr}");
+    }
+
+    // 读公开字段、比较、复制、打印、调方法、整个换掉都照常；打印同 Python 的 str()。
+    fs::write(&file, "use std/datetime\nfn main() -> !string:\n    let d = datetime.date(2026, 1, 31)?\n    let mut f = d.add_days(1)\n    println(f\"{d.year} {d.month} {d.day} {d == d} {d < f}\")\n    println(f\"{d} {f} {d.days_since(&datetime.date(1970, 1, 1)?)}\")\n    f = datetime.date(2027, 2, 1)?\n    println(f)\n    let t = datetime.datetime_from_iso(\"2026-01-01T08:30:00.25+08:00\")?\n    println(t)\n    println(t.to_utc().isoformat())\n    let delta = datetime.timedelta(days=1, seconds=5)\n    println(f\"{delta} {delta.days} {delta.total_microseconds()}\")\n").unwrap();
+    let output = zam("run", &file);
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "2026 1 31 true true\n2026-01-31 2026-02-01 20484\n2027-02-01\n2026-01-01 08:30:00.250000+08:00\n2026-01-01T00:30:00.250000+00:00\n1 day, 0:00:05 1 86405000000\n",
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+
+    // 项目自己的结构体照常经 JSON 读写私有字段，例如 MongoDB 文档的 `_id`。
+    fs::write(&file, "use std/json\nstruct Doc:\n    _id: string\n    name: string\nfn main() -> !string:\n    let d: Doc = json.decode(\"{{\\\"_id\\\": \\\"a1\\\", \\\"name\\\": \\\"x\\\"}}\")?\n    println(d._id)\n    println(json.encode(d)?)\n").unwrap();
+    let output = zam("run", &file);
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "a1\n{\"_id\": \"a1\", \"name\": \"x\"}\n",
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+
+    // 用户自己的模块同样适用：模块里随便用，模块外只能经过它的函数。
+    fs::write(
+        root.join("zam.toml"),
+        "[project]\nname = \"bags\"\nentry = \"src/main.zm\"\nmodules = \"src\"\n",
+    )
+    .unwrap();
+    fs::write(
+        root.join("src/bag.zm"),
+        "pub struct Bag:\n    items: [i64]\n    _count: i64\n\n    pub fn add(&mut self, x: i64):\n        self.items.append(x)\n        self._count += 1\n\n    pub fn count(&self) -> i64: self._count\n\npub fn new() -> Bag: Bag(items: [], _count: 0)\n",
+    )
+    .unwrap();
+    let main =
+        "use bag\nfn grow(xs: &mut [i64]): xs.append(1)\nfn main():\n    let mut b = bag.new()\n";
+    for (body, message) in [
+        (
+            "b.items.append(1)",
+            "Bag.items is read-only outside bag; use bag.new(...)",
+        ),
+        ("grow(&mut b.items)", "Bag.items is read-only outside bag"),
+        ("b.items[0] = 1", "Bag.items is read-only outside bag"),
+        (
+            "let mut bags = [bag.new()]\n    bags[0].items.append(1)",
+            "Bag.items is read-only outside bag",
+        ),
+        (
+            "let mut bags = [bag.new()]\n    for each in &mut bags:\n        each.items.append(1)",
+            "Bag.items is read-only outside bag",
+        ),
+        ("println(b._count)", "Bag._count is private to bag"),
+        (
+            "b = bag.Bag(items: [], _count: 9)",
+            "Bag has private fields, so only bag can build it; use bag.new(...)",
+        ),
+    ] {
+        fs::write(root.join("src/main.zm"), format!("{main}    {body}\n")).unwrap();
+        let output = zam("check", &root);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(stderr.contains(message), "{body}\n{stderr}");
+    }
+    fs::write(
+        root.join("src/main.zm"),
+        format!("{main}    b.add(3)\n    b.add(4)\n    println(b.items)\n    println(b.count())\n    println(len(b.items))\n"),
+    )
+    .unwrap();
+    let output = zam("run", &root);
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "[3, 4]\n2\n2\n",
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    fs::remove_dir_all(root).unwrap();
+}

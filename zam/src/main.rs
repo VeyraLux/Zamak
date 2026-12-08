@@ -830,6 +830,47 @@ fn classify(message: &str) -> (&'static str, &'static str, Option<&'static str>)
             "type",
             Some("drop the let and call the function as a statement"),
         )
+    } else if message.contains(" is private to ") {
+        (
+            "ZM205",
+            "name",
+            Some("fields that start with _ belong to the module that defines the struct; use its methods instead"),
+        )
+    } else if message.contains(" has private fields, so only ") {
+        (
+            "ZM205",
+            "name",
+            Some("get the value from a function of its module instead of building it"),
+        )
+    } else if message.contains(" has private fields, so it can't be written as JSON") {
+        (
+            "ZM205",
+            "name",
+            Some(
+                "convert it to strings, numbers or a struct of your own before passing it to json",
+            ),
+        )
+    } else if message.contains(" is read-only outside ") {
+        (
+            "ZM205",
+            "name",
+            Some("a struct with private fields can only be changed by its own module; build a new value instead"),
+        )
+    } else if message.ends_with(" is private") {
+        (
+            "ZM205",
+            "name",
+            Some("mark the function pub in its module, or call a public function instead"),
+        )
+    } else if message.contains("private method ")
+        || message.contains("private constant ")
+        || message.ends_with("private struct")
+    {
+        (
+            "ZM205",
+            "name",
+            Some("mark it pub in its module, or use a public item instead"),
+        )
     } else if message.contains("unknown field ") {
         (
             "ZM202",
@@ -1257,6 +1298,26 @@ mod tests {
             ("missing or ambiguous struct import", "ZM203"),
             ("ambiguous string import", "ZM203"),
             ("duplicate function foo", "ZM204"),
+            ("ui.Label._id is private to std/ui", "ZM205"),
+            (
+                "datetime.Date has private fields, so only std/datetime can build it; use datetime.date(...)",
+                "ZM205",
+            ),
+            ("main: shapes.helper is private", "ZM205"),
+            (
+                "datetime.Date.year is read-only outside std/datetime; use datetime.date(...)",
+                "ZM205",
+            ),
+            ("private method Point.bonus; declare it with pub fn", "ZM205"),
+            (
+                "private constant geo.SECRET; declare it with pub const",
+                "ZM205",
+            ),
+            ("private struct", "ZM205"),
+            (
+                "json.to_json[datetime.Date]: datetime.Date has private fields, so it can't be written as JSON; store plain values instead, such as strings and numbers",
+                "ZM205",
+            ),
             ("reserved type name Thing", "ZM201"),
             ("cannot assign immutable value count", "ZM302"),
             ("unsupported type f64", "ZM900"),

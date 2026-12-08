@@ -45,6 +45,51 @@ fn main():
 
 模块也可以放在子目录里。`src/net/http.zm` 用 `use net/http` 导入，用 `http.get(...)` 调用。
 
+## 私有字段
+
+名字以 `_` 开头的字段只属于定义这个结构体的模块。Python 里开头的 `_` 只是约定，Zamak 会强制执行：
+
+```zamak,project=bank,file=src/account.zm
+pub struct Account:
+    owner: string
+    _cents: i64
+
+    pub fn deposit(&mut self, cents: i64):
+        if cents > 0:
+            self._cents += cents
+
+    pub fn balance(&self) -> i64:
+        self._cents
+
+pub fn open(owner: string) -> Account:
+    Account(owner: owner, _cents: 0)
+```
+
+```zamak,project=bank,file=src/main.zm
+use account
+
+fn main():
+    let mut a = account.open("ada")
+    a.deposit(250)
+    a.deposit(-1000)
+    println(f"{a.owner} has {a.balance()} cents")
+```
+
+```text
+ada has 250 cents
+```
+
+在 `account.zm` 之外，既不能读写 `_cents`，也不能用结构体字面量构造 `Account`，所以 `_cents` 能取哪些值完全由它的方法决定。这种结构体的其他字段在模块外是只读的，和 Python 不可变的 `date` 一样：
+
+```text
+a._cents = 1000000   # error[ZM205]: Account._cents is private to account
+a.owner = "bob"      # error[ZM205]: Account.owner is read-only outside account; use account.open(...)
+```
+
+读 `a.owner`、用 `==` 比较、复制、打印、调用方法、整个换成另一个值，都和平常一样。标准库也用这条规则：`datetime.Date`、`bigint.BigInt`、`re.Match` 和 `ui` 的控件都只能从它们模块的函数得到。
+
+`json.encode`、`json.decode` 和 `cli.parse` 能读写你自己项目里结构体的私有字段，所以 MongoDB 文档的 `_id` 照常能用。对标准库或依赖包里有私有字段的结构体，它们和字面量一样报错。Python 的 `json.dumps(date)` 也会报 `TypeError`；请改存普通的值，例如 `d.isoformat()`。
+
 ## 标准库
 
 标准库是 `std/` 下的一组模块，导入方式相同：
@@ -114,6 +159,7 @@ zam add util ../util
 ## 小结
 
 - 每个文件是一个模块。`use name` 导入它，只有 `pub` 的内容在外部可见。
+- 以 `_` 开头的字段是模块私有的。有这种字段的结构体只能在它的模块里构造和修改。
 - 标准模块在 `std/` 下，例如 `use std/math`。
 - `zam add`、`zam remove`、`zam update` 管理 `zam.toml` 里的依赖，`zam.lock` 固定它们的版本。
 - `zam publish` 通过包索引分享库。

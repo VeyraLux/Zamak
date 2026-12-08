@@ -12,7 +12,7 @@ use std::time::Instant;
 
 pub type Result<T> = std::result::Result<T, String>;
 static TEMP_ID: AtomicU64 = AtomicU64::new(0);
-const VERSION: &str = concat!("zam-", env!("CARGO_PKG_VERSION"), "-native-c-90");
+const VERSION: &str = concat!("zam-", env!("CARGO_PKG_VERSION"), "-native-c-91");
 
 pub fn hash(parts: &[&[u8]]) -> String {
     let mut digest = Sha256::new();
@@ -1103,6 +1103,13 @@ impl Project {
     }
 
     fn linked(&self) -> Result<Module> {
+        compiler::remember_library_modules(
+            self.modules
+                .iter()
+                .filter(|(_, input)| input.package.is_some())
+                .map(|(id, _)| id.clone())
+                .collect(),
+        );
         let mut linked = Module {
             structs: BTreeMap::new(),
             type_names: BTreeMap::new(),

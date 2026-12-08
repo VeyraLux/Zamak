@@ -246,10 +246,10 @@ true
 
 - A `Date` has `year`, `month`, and `day`. `datetime.today()` is today's date, and `datetime.date(y, m, d)` checks the values. Years go from 1 to 9999, as in Python. Arithmetic that goes past them stops the program with `date value out of range`.
 - A `DateTime` also has `hour`, `minute`, `second`, `microsecond`, and `offset` (seconds east of UTC). `datetime.now()` uses the local time zone, and `datetime.utcnow()` uses UTC. `datetime.from_timestamp(t)` converts a `time.time()` value.
-- `end - start` gives a `TimeDelta` with `days`, `seconds`, and `microseconds`, all whole numbers, and `total_seconds()`. Make one with `datetime.timedelta(days=1, hours=2)`. A time plus or minus a `TimeDelta` is a time, and `3 * delta` works too. A date minus a `TimeDelta` subtracts only its whole days, as in Python. `<`, `>`, and `==` compare the actual moments, even across time zones. A `TimeDelta` prints as Python's does, such as `2 days, 1:30:15.500000`. Dates work the same way.
+- `end - start` gives a `TimeDelta` with `days`, `seconds`, and `microseconds`, all whole numbers, and `total_seconds()`. Make one with `datetime.timedelta(days=1, hours=2)`. A time plus or minus a `TimeDelta` is a time, and `3 * delta` works too. A date minus a `TimeDelta` subtracts only its whole days, as in Python. `<`, `>`, and `==` compare the actual moments, even across time zones. A `TimeDelta` prints as Python's does, such as `2 days, 1:30:15.500000`.
 - `add_days(n)`, `days_since(other)`, `add_seconds(s)`, and `seconds_since(other)` also do arithmetic. `weekday()` is 0 for Monday.
 - `isoformat()`, `strftime(format)`, `date_from_iso(text)`, and `datetime_from_iso(text)` convert to and from text. The text takes ASCII digits only, with two digits for each of the hour, minute, and second, as in Python's `fromisoformat`; `+123-01-01` and `T8:30` are errors. Spaces before and after the text are ignored.
-- Dates and times hold only numbers, so they're copied like numbers.
+- Dates and times hold only numbers, so they're copied like numbers. As in Python, they can't be changed: you can read `d.year`, but `d.year = 2027` is an error, so build a new value such as `d.add_days(1)` or `datetime.date(2027, d.month, d.day)?`. `println(d)` shows `2026-11-01`, and a `DateTime` shows `2026-11-01 08:30:00+08:00`, as Python's `str()` does. `json.encode` can't write a date, as in Python; store `d.isoformat()` and read it back with `datetime.date_from_iso`.
 
 ## Strings: std/string
 

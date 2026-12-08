@@ -103,6 +103,8 @@ fn main():
 
 Methods live in the struct's indented block; the first parameter is `&self`, `&mut self`, or `self`. A function without `self` is an associated function, called through the type name: `Point.new(1, 2)`.
 
+A field whose name starts with `_` is private to the module that defines the struct. Outside that module, the struct can't be built with a literal and its fields are read-only. See [Private fields](modules.md#private-fields).
+
 See [Structs and methods](structs.md).
 
 ## Interfaces

@@ -246,10 +246,10 @@ true
 
 - `Date` 有 `year`、`month`、`day`。`datetime.today()` 是今天的日期，`datetime.date(y, m, d)` 会检查数值是否合法。年份是 1 到 9999，同 Python；加减超出这个范围时程序停下，报 `date value out of range`。
 - `DateTime` 还有 `hour`、`minute`、`second`、`microsecond` 和 `offset`（比 UTC 快多少秒）。`datetime.now()` 用本地时区，`datetime.utcnow()` 用 UTC，`datetime.from_timestamp(t)` 把 `time.time()` 的值转成时间。
-- `end - start` 得到 `TimeDelta`，有 `days`、`seconds`、`microseconds` 三个字段（都是整数）和 `total_seconds()`。用 `datetime.timedelta(days=1, hours=2)` 创建。时间加上或减去 `TimeDelta` 还是时间，`3 * delta` 也可以写。日期减去 `TimeDelta` 只减它的整天部分，同 Python。`<`、`>`、`==` 比较的是实际时刻，时区不同也没关系。`TimeDelta` 显示成 Python 的样子，例如 `2 days, 1:30:15.500000`。日期也一样。
+- `end - start` 得到 `TimeDelta`，有 `days`、`seconds`、`microseconds` 三个字段（都是整数）和 `total_seconds()`。用 `datetime.timedelta(days=1, hours=2)` 创建。时间加上或减去 `TimeDelta` 还是时间，`3 * delta` 也可以写。日期减去 `TimeDelta` 只减它的整天部分，同 Python。`<`、`>`、`==` 比较的是实际时刻，时区不同也没关系。`TimeDelta` 显示成 Python 的样子，例如 `2 days, 1:30:15.500000`。
 - `add_days(n)`、`days_since(other)`、`add_seconds(s)`、`seconds_since(other)` 也能做加减。`weekday()` 星期一是 0。
 - `isoformat()`、`strftime(format)`、`date_from_iso(text)`、`datetime_from_iso(text)` 在时间和文字之间转换。文字里只能有 ASCII 数字，时、分、秒各两位，同 Python 的 `fromisoformat`；`+123-01-01`、`T8:30` 会报错。文字前后的空白不算。
-- 日期和时间只含数字，赋值时像数字一样复制。
+- 日期和时间只含数字，赋值时像数字一样复制。和 Python 一样，它们不能修改：可以读 `d.year`，但 `d.year = 2027` 会报错，要别的日期就构造一个新值，例如 `d.add_days(1)` 或 `datetime.date(2027, d.month, d.day)?`。`println(d)` 显示 `2026-11-01`，`DateTime` 显示 `2026-11-01 08:30:00+08:00`，同 Python 的 `str()`。和 Python 一样，`json.encode` 不能直接写日期；请存 `d.isoformat()`，读回来时用 `datetime.date_from_iso`。
 
 ## 字符串：std/string
 

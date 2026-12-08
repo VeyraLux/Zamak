@@ -159,47 +159,47 @@ pub interface Changing:
 # ---- 窗口 ----
 
 pub struct Window:
-    id: i64
+    _id: i64
 
     pub fn handle(&self) -> i64:
-        self.id
+        self._id
 
     # 窗口的内容：一个控件，通常是 column、row、grid 之类的容器。
     pub fn set_child[C: Control](&self, child: &C):
-        zam_ui_window_set_child(self.id, child.handle())
+        zam_ui_window_set_child(self._id, child.handle())
 
     pub fn set_title(&self, title: &string):
-        zam_ui_window_set_title(self.id, title)
+        zam_ui_window_set_title(self._id, title)
 
     pub fn title(&self) -> string:
-        zam_ui_window_title(self.id)
+        zam_ui_window_title(self._id)
 
     # 内容四周留出边距（默认留）。
     pub fn set_margined(&self, on: bool):
-        zam_ui_window_set_margined(self.id, on)
+        zam_ui_window_set_margined(self._id, on)
 
     pub fn set_size(&self, width: i64, height: i64):
-        zam_ui_window_set_size(self.id, width, height)
+        zam_ui_window_set_size(self._id, width, height)
 
     # 弹出消息框，等用户关掉。
     pub fn message(&self, title: &string, text: &string):
-        zam_ui_message(self.id, title, text, false)
+        zam_ui_message(self._id, title, text, false)
 
     # 弹出错误消息框。
     pub fn error(&self, title: &string, text: &string):
-        zam_ui_message(self.id, title, text, true)
+        zam_ui_message(self._id, title, text, true)
 
     # 选择要打开的文件；用户取消时返回 None。
     pub fn open_file(&self) -> Option[string]:
-        picked(zam_ui_pick(self.id, 0))
+        picked(zam_ui_pick(self._id, 0))
 
     # 选择保存到哪个文件；用户取消时返回 None。
     pub fn save_file(&self) -> Option[string]:
-        picked(zam_ui_pick(self.id, 1))
+        picked(zam_ui_pick(self._id, 1))
 
     # 选择一个文件夹；用户取消时返回 None。
     pub fn open_folder(&self) -> Option[string]:
-        picked(zam_ui_pick(self.id, 2))
+        picked(zam_ui_pick(self._id, 2))
 
 fn picked(path: string) -> Option[string]:
     if path == "":
@@ -209,7 +209,7 @@ fn picked(path: string) -> Option[string]:
 
 # 新窗口：标题与内容区的宽、高（像素）。
 pub fn window(title: &string, width: i64, height: i64) -> Window:
-    let w = Window(id: zam_ui_window(title, width, height, false))
+    let w = Window(_id: zam_ui_window(title, width, height, false))
     w.set_margined(true)
     w
 
@@ -217,266 +217,266 @@ pub fn window(title: &string, width: i64, height: i64) -> Window:
 
 # 从上到下排列控件。
 pub struct Column:
-    id: i64
+    _id: i64
 
     pub fn handle(&self) -> i64:
-        self.id
+        self._id
 
     # 加一个控件；stretchy 为 true 时它分走多余的空间。
     pub fn add[C: Control](&self, child: &C, stretchy: bool = false):
-        zam_ui_box_add(self.id, child.handle(), stretchy)
+        zam_ui_box_add(self._id, child.handle(), stretchy)
 
     pub fn set_padded(&self, on: bool):
-        zam_ui_box_set_padded(self.id, on)
+        zam_ui_box_set_padded(self._id, on)
 
 pub fn column() -> Column:
-    let c = Column(id: zam_ui_box(true))
+    let c = Column(_id: zam_ui_box(true))
     c.set_padded(true)
     c
 
 # 从左到右排列控件。
 pub struct Row:
-    id: i64
+    _id: i64
 
     pub fn handle(&self) -> i64:
-        self.id
+        self._id
 
     # 加一个控件；stretchy 为 true 时它分走多余的空间。
     pub fn add[C: Control](&self, child: &C, stretchy: bool = false):
-        zam_ui_box_add(self.id, child.handle(), stretchy)
+        zam_ui_box_add(self._id, child.handle(), stretchy)
 
     pub fn set_padded(&self, on: bool):
-        zam_ui_box_set_padded(self.id, on)
+        zam_ui_box_set_padded(self._id, on)
 
 pub fn row() -> Row:
-    let r = Row(id: zam_ui_box(false))
+    let r = Row(_id: zam_ui_box(false))
     r.set_padded(true)
     r
 
 # 带标题的框，里面放一个控件。
 pub struct Group:
-    id: i64
+    _id: i64
 
     pub fn handle(&self) -> i64:
-        self.id
+        self._id
 
     pub fn set_child[C: Control](&self, child: &C):
-        zam_ui_group_set_child(self.id, child.handle())
+        zam_ui_group_set_child(self._id, child.handle())
 
 pub fn group(title: &string) -> Group:
-    let g = Group(id: zam_ui_group(title))
-    zam_ui_group_set_margined(g.id, true)
+    let g = Group(_id: zam_ui_group(title))
+    zam_ui_group_set_margined(g._id, true)
     g
 
 # 选项卡：每页一个控件。
 pub struct Tabs:
-    id: i64
+    _id: i64
 
     pub fn handle(&self) -> i64:
-        self.id
+        self._id
 
     pub fn add[C: Control](&self, name: &string, child: &C):
-        zam_ui_tabs_add(self.id, name, child.handle())
+        zam_ui_tabs_add(self._id, name, child.handle())
 
 pub fn tabs() -> Tabs:
-    Tabs(id: zam_ui_tabs())
+    Tabs(_id: zam_ui_tabs())
 
 # 表单：左边是说明文字，右边是控件，一行一项。
 pub struct Form:
-    id: i64
+    _id: i64
 
     pub fn handle(&self) -> i64:
-        self.id
+        self._id
 
     pub fn add[C: Control](&self, label: &string, child: &C, stretchy: bool = false):
-        zam_ui_form_add(self.id, label, child.handle(), stretchy)
+        zam_ui_form_add(self._id, label, child.handle(), stretchy)
 
 pub fn form() -> Form:
-    Form(id: zam_ui_form())
+    Form(_id: zam_ui_form())
 
 # 网格：控件放在第 column 列、第 row 行（从 0 数），可以跨 width 列、height 行。
 pub struct Grid:
-    id: i64
+    _id: i64
 
     pub fn handle(&self) -> i64:
-        self.id
+        self._id
 
     pub fn add[C: Control](&self, child: &C, column: i64, row: i64, width: i64 = 1, height: i64 = 1, expand: bool = false):
-        zam_ui_grid_add(self.id, child.handle(), column, row, width, height, expand)
+        zam_ui_grid_add(self._id, child.handle(), column, row, width, height, expand)
 
 pub fn grid() -> Grid:
-    Grid(id: zam_ui_grid())
+    Grid(_id: zam_ui_grid())
 
 # 分隔线：在 column 里用横线，在 row 里用竖线（vertical=true）。
 pub struct Separator:
-    id: i64
+    _id: i64
 
     pub fn handle(&self) -> i64:
-        self.id
+        self._id
 
 pub fn separator(vertical: bool = false) -> Separator:
-    Separator(id: zam_ui_separator(vertical))
+    Separator(_id: zam_ui_separator(vertical))
 
 # ---- 文字与按钮 ----
 
 pub struct Label:
-    id: i64
+    _id: i64
 
     pub fn handle(&self) -> i64:
-        self.id
+        self._id
 
     pub fn text(&self) -> string:
-        zam_ui_label_text(self.id)
+        zam_ui_label_text(self._id)
 
     pub fn set_text(&self, text: &string):
-        zam_ui_label_set_text(self.id, text)
+        zam_ui_label_set_text(self._id, text)
 
 pub fn label(text: &string) -> Label:
-    Label(id: zam_ui_label(text))
+    Label(_id: zam_ui_label(text))
 
 pub struct Button:
-    id: i64
+    _id: i64
 
     pub fn handle(&self) -> i64:
-        self.id
+        self._id
 
     pub fn text(&self) -> string:
-        zam_ui_button_text(self.id)
+        zam_ui_button_text(self._id)
 
     pub fn set_text(&self, text: &string):
-        zam_ui_button_set_text(self.id, text)
+        zam_ui_button_set_text(self._id, text)
 
 pub fn button(text: &string) -> Button:
-    Button(id: zam_ui_button(text))
+    Button(_id: zam_ui_button(text))
 
 # 单行输入框。
 pub struct Entry:
-    id: i64
+    _id: i64
 
     pub fn handle(&self) -> i64:
-        self.id
+        self._id
 
     pub fn change_kind(&self) -> i64:
         TEXT
 
     pub fn text(&self) -> string:
-        zam_ui_entry_text(self.id)
+        zam_ui_entry_text(self._id)
 
     pub fn set_text(&self, text: &string):
-        zam_ui_entry_set_text(self.id, text)
+        zam_ui_entry_set_text(self._id, text)
 
     pub fn set_read_only(&self, on: bool):
-        zam_ui_entry_set_read_only(self.id, on)
+        zam_ui_entry_set_read_only(self._id, on)
 
 pub fn entry(text: &string = "") -> Entry:
-    let e = Entry(id: zam_ui_entry(0))
+    let e = Entry(_id: zam_ui_entry(0))
     e.set_text(text)
     e
 
 # 输入密码：显示成圆点。
 pub fn password() -> Entry:
-    Entry(id: zam_ui_entry(1))
+    Entry(_id: zam_ui_entry(1))
 
 # 多行文本框。wrap 为 false 时长行不折行，出现横向滚动条。
 pub struct TextArea:
-    id: i64
+    _id: i64
 
     pub fn handle(&self) -> i64:
-        self.id
+        self._id
 
     pub fn change_kind(&self) -> i64:
         TEXT_AREA
 
     pub fn text(&self) -> string:
-        zam_ui_text_area_text(self.id)
+        zam_ui_text_area_text(self._id)
 
     pub fn set_text(&self, text: &string):
-        zam_ui_text_area_set_text(self.id, text)
+        zam_ui_text_area_set_text(self._id, text)
 
     pub fn append(&self, text: &string):
-        zam_ui_text_area_append(self.id, text)
+        zam_ui_text_area_append(self._id, text)
 
     pub fn set_read_only(&self, on: bool):
-        zam_ui_text_area_set_read_only(self.id, on)
+        zam_ui_text_area_set_read_only(self._id, on)
 
 pub fn text_area(wrap: bool = true) -> TextArea:
-    TextArea(id: zam_ui_text_area(wrap))
+    TextArea(_id: zam_ui_text_area(wrap))
 
 # ---- 选择 ----
 
 pub struct Checkbox:
-    id: i64
+    _id: i64
 
     pub fn handle(&self) -> i64:
-        self.id
+        self._id
 
     pub fn change_kind(&self) -> i64:
         TOGGLE
 
     pub fn checked(&self) -> bool:
-        zam_ui_checkbox_checked(self.id)
+        zam_ui_checkbox_checked(self._id)
 
     pub fn set_checked(&self, on: bool):
-        zam_ui_checkbox_set_checked(self.id, on)
+        zam_ui_checkbox_set_checked(self._id, on)
 
 pub fn checkbox(text: &string, checked: bool = false) -> Checkbox:
-    let c = Checkbox(id: zam_ui_checkbox(text))
+    let c = Checkbox(_id: zam_ui_checkbox(text))
     c.set_checked(checked)
     c
 
 # 滑块：取 low 到 high 之间的整数。
 pub struct Slider:
-    id: i64
+    _id: i64
 
     pub fn handle(&self) -> i64:
-        self.id
+        self._id
 
     pub fn change_kind(&self) -> i64:
         SLIDE
 
     pub fn value(&self) -> i64:
-        zam_ui_slider_value(self.id)
+        zam_ui_slider_value(self._id)
 
     pub fn set_value(&self, value: i64):
-        zam_ui_slider_set_value(self.id, value)
+        zam_ui_slider_set_value(self._id, value)
 
 pub fn slider(low: i64, high: i64) -> Slider:
-    Slider(id: zam_ui_slider(low, high))
+    Slider(_id: zam_ui_slider(low, high))
 
 # 数字输入框：带上下箭头，取 low 到 high 之间的整数。
 pub struct Spinbox:
-    id: i64
+    _id: i64
 
     pub fn handle(&self) -> i64:
-        self.id
+        self._id
 
     pub fn change_kind(&self) -> i64:
         SPIN
 
     pub fn value(&self) -> i64:
-        zam_ui_spinbox_value(self.id)
+        zam_ui_spinbox_value(self._id)
 
     pub fn set_value(&self, value: i64):
-        zam_ui_spinbox_set_value(self.id, value)
+        zam_ui_spinbox_set_value(self._id, value)
 
 pub fn spinbox(low: i64, high: i64) -> Spinbox:
-    Spinbox(id: zam_ui_spinbox(low, high))
+    Spinbox(_id: zam_ui_spinbox(low, high))
 
 # 进度条：0 到 100；-1 表示不确定的进度（来回滚动）。
 pub struct Progress:
-    id: i64
+    _id: i64
 
     pub fn handle(&self) -> i64:
-        self.id
+        self._id
 
     pub fn value(&self) -> i64:
-        zam_ui_progress_value(self.id)
+        zam_ui_progress_value(self._id)
 
     pub fn set_value(&self, value: i64):
-        zam_ui_progress_set_value(self.id, value)
+        zam_ui_progress_set_value(self._id, value)
 
 pub fn progress() -> Progress:
-    Progress(id: zam_ui_progress())
+    Progress(_id: zam_ui_progress())
 
 # ---- 画布：自己画 ----
 #
@@ -551,74 +551,74 @@ pub const RIGHT = 2
 # 画笔：只在 on_draw 的回调里有效。先用 begin、move_to、line_to、arc、add_rect 等拼路径，
 # 再 fill 或 stroke；fill_rect、fill_circle、text 这些是一步画好的写法。角度是弧度，顺时针。
 pub struct Painter:
-    p: i64
+    _p: i64
 
     # 画布当前的宽和高。
     pub fn width(&self) -> f64:
-        zam_ui_paint_width(self.p)
+        zam_ui_paint_width(self._p)
 
     pub fn height(&self) -> f64:
-        zam_ui_paint_height(self.p)
+        zam_ui_paint_height(self._p)
 
     pub fn bounds(&self) -> Rect:
         Rect(x: 0.0, y: 0.0, w: self.width(), h: self.height())
 
     # ---- 路径 ----
     pub fn begin(&self):
-        zam_ui_paint_begin(self.p)
+        zam_ui_paint_begin(self._p)
 
     pub fn move_to(&self, x: f64, y: f64):
-        zam_ui_paint_move_to(self.p, x, y)
+        zam_ui_paint_move_to(self._p, x, y)
 
     pub fn line_to(&self, x: f64, y: f64):
-        zam_ui_paint_line_to(self.p, x, y)
+        zam_ui_paint_line_to(self._p, x, y)
 
     # 三次贝塞尔曲线：两个控制点，然后是终点。
     pub fn curve_to(&self, c1x: f64, c1y: f64, c2x: f64, c2y: f64, x: f64, y: f64):
-        zam_ui_paint_curve_to(self.p, c1x, c1y, c2x, c2y, x, y)
+        zam_ui_paint_curve_to(self._p, c1x, c1y, c2x, c2y, x, y)
 
     pub fn arc(&self, cx: f64, cy: f64, r: f64, start: f64, sweep: f64):
-        zam_ui_paint_arc(self.p, cx, cy, r, start, sweep)
+        zam_ui_paint_arc(self._p, cx, cy, r, start, sweep)
 
     pub fn add_rect(&self, r: &Rect):
-        zam_ui_paint_rect(self.p, r.x, r.y, r.w, r.h)
+        zam_ui_paint_rect(self._p, r.x, r.y, r.w, r.h)
 
     # 圆角矩形：radius 超过短边一半时按一半算。
     pub fn add_round_rect(&self, r: &Rect, radius: f64):
         let k = max(0.0, min(radius, min(r.w, r.h) / 2.0))
         let half = 1.5707963267948966
-        zam_ui_paint_arc(self.p, r.x + r.w - k, r.y + k, k, -half, half)
-        zam_ui_paint_arc(self.p, r.x + r.w - k, r.y + r.h - k, k, 0.0, half)
-        zam_ui_paint_arc(self.p, r.x + k, r.y + r.h - k, k, half, half)
-        zam_ui_paint_arc(self.p, r.x + k, r.y + k, k, 2.0 * half, half)
-        zam_ui_paint_close(self.p)
+        zam_ui_paint_arc(self._p, r.x + r.w - k, r.y + k, k, -half, half)
+        zam_ui_paint_arc(self._p, r.x + r.w - k, r.y + r.h - k, k, 0.0, half)
+        zam_ui_paint_arc(self._p, r.x + k, r.y + r.h - k, k, half, half)
+        zam_ui_paint_arc(self._p, r.x + k, r.y + k, k, 2.0 * half, half)
+        zam_ui_paint_close(self._p)
 
     pub fn add_circle(&self, cx: f64, cy: f64, r: f64):
-        zam_ui_paint_arc(self.p, cx, cy, r, 0.0, 6.283185307179586)
-        zam_ui_paint_close(self.p)
+        zam_ui_paint_arc(self._p, cx, cy, r, 0.0, 6.283185307179586)
+        zam_ui_paint_close(self._p)
 
     pub fn close(&self):
-        zam_ui_paint_close(self.p)
+        zam_ui_paint_close(self._p)
 
     # 用颜色填满当前路径。
     pub fn fill(&self, color: &Color):
-        zam_ui_paint_fill(self.p, color.r, color.g, color.b, color.a)
+        zam_ui_paint_fill(self._p, color.r, color.g, color.b, color.a)
 
     # 沿当前路径描边，width 是线宽。
     pub fn stroke(&self, color: &Color, width: f64 = 1.0):
-        zam_ui_paint_stroke(self.p, width, color.r, color.g, color.b, color.a)
+        zam_ui_paint_stroke(self._p, width, color.r, color.g, color.b, color.a)
 
     # 线性渐变填满当前路径：从 (x0, y0) 的 start 渐变到 (x1, y1) 的 end。
     pub fn fill_linear(&self, x0: f64, y0: f64, x1: f64, y1: f64, start: &Color, end: &Color):
-        zam_ui_paint_gradient(self.p, 0, x0, y0, x1, y1, 0.0, start.r, start.g, start.b, start.a, end.r, end.g, end.b, end.a)
+        zam_ui_paint_gradient(self._p, 0, x0, y0, x1, y1, 0.0, start.r, start.g, start.b, start.a, end.r, end.g, end.b, end.a)
 
     # 径向渐变：圆心 (cx, cy) 是 inner，到半径 radius 处是 outer。
     pub fn fill_radial(&self, cx: f64, cy: f64, radius: f64, inner: &Color, outer: &Color):
-        zam_ui_paint_gradient(self.p, 1, cx, cy, cx, cy, radius, inner.r, inner.g, inner.b, inner.a, outer.r, outer.g, outer.b, outer.a)
+        zam_ui_paint_gradient(self._p, 1, cx, cy, cx, cy, radius, inner.r, inner.g, inner.b, inner.a, outer.r, outer.g, outer.b, outer.a)
 
     # 之后只画在当前路径里面（save/restore 之间有效）。
     pub fn clip(&self):
-        zam_ui_paint_clip(self.p)
+        zam_ui_paint_clip(self._p)
 
     # ---- 一步画好 ----
     pub fn fill_rect(&self, r: &Rect, color: &Color):
@@ -655,33 +655,33 @@ pub struct Painter:
     # ---- 文字（系统界面字体）----
     # 左上角在 (x, y)。
     pub fn text(&self, x: f64, y: f64, text: &string, color: &Color, size: f64 = 13.0, bold: bool = false):
-        zam_ui_paint_text(self.p, x, y, text, size, bold, 0.0, 0, color.r, color.g, color.b, color.a)
+        zam_ui_paint_text(self._p, x, y, text, size, bold, 0.0, 0, color.r, color.g, color.b, color.a)
 
     # 在矩形里排版：横向按 align（ui.LEFT、ui.CENTER、ui.RIGHT），纵向居中；太长时换行。
     pub fn text_in(&self, r: &Rect, text: &string, color: &Color, size: f64 = 13.0, bold: bool = false, align: i64 = 1):
         let h = zam_ui_text_extent(text, size, bold, r.w, 1)
-        zam_ui_paint_text(self.p, r.x, r.y + (r.h - h) / 2.0, text, size, bold, r.w, align, color.r, color.g, color.b, color.a)
+        zam_ui_paint_text(self._p, r.x, r.y + (r.h - h) / 2.0, text, size, bold, r.w, align, color.r, color.g, color.b, color.a)
 
     # ---- 变换（save 与 restore 成对用）----
     pub fn save(&self):
-        zam_ui_paint_save(self.p)
+        zam_ui_paint_save(self._p)
 
     pub fn restore(&self):
-        zam_ui_paint_restore(self.p)
+        zam_ui_paint_restore(self._p)
 
     pub fn translate(&self, x: f64, y: f64):
-        zam_ui_paint_transform(self.p, 0, x, y)
+        zam_ui_paint_transform(self._p, 0, x, y)
 
     # 绕原点顺时针转 radians 弧度（先 translate 到中心再转，就是绕中心转）。
     pub fn rotate(&self, radians: f64):
-        zam_ui_paint_transform(self.p, 1, radians, 0.0)
+        zam_ui_paint_transform(self._p, 1, radians, 0.0)
 
     pub fn scale(&self, sx: f64, sy: f64):
-        zam_ui_paint_transform(self.p, 2, sx, sy)
+        zam_ui_paint_transform(self._p, 2, sx, sy)
 
     # 在矩形 r 内绘制 RGBA8 位图（pixels 长度为 img_width * img_height * 4）；opacity 在 0.0..1.0。
     pub fn draw_image(&self, r: &Rect, img_width: i64, img_height: i64, rgba: &bytes, opacity: f64 = 1.0):
-        zam_ui_paint_image(self.p, r.x, r.y, r.w, r.h, img_width, img_height, rgba, len(rgba), opacity)
+        zam_ui_paint_image(self._p, r.x, r.y, r.w, r.h, img_width, img_height, rgba, len(rgba), opacity)
 
     # 在矩形 r 内按原图比例居中绘制 RGBA8 位图。
     pub fn draw_image_fit(&self, r: &Rect, img_width: i64, img_height: i64, rgba: &bytes, opacity: f64 = 1.0):
@@ -693,7 +693,7 @@ pub struct Painter:
         let dh = f64(img_height) * scale
         let dx = r.x + (r.w - dw) / 2.0
         let dy = r.y + (r.h - dh) / 2.0
-        zam_ui_paint_image(self.p, dx, dy, dw, dh, img_width, img_height, rgba, len(rgba), opacity)
+        zam_ui_paint_image(self._p, dx, dy, dw, dh, img_width, img_height, rgba, len(rgba), opacity)
 
 # 文字排出来的宽和高（不用画笔，布局时用）。
 pub fn text_width(text: &string, size: f64 = 13.0, bold: bool = false) -> f64:
@@ -710,61 +710,61 @@ pub const SUPER = 8
 
 # 鼠标事件：只在 on_mouse 的回调里有效。移动时 down() 和 up() 都是 0。
 pub struct Mouse:
-    e: i64
+    _e: i64
 
     pub fn x(&self) -> f64:
-        zam_ui_mouse_x(self.e)
+        zam_ui_mouse_x(self._e)
 
     pub fn y(&self) -> f64:
-        zam_ui_mouse_y(self.e)
+        zam_ui_mouse_y(self._e)
 
     # 这次按下的键：1 左键、2 中键、3 右键；不是按下事件时是 0。
     pub fn down(&self) -> i64:
-        zam_ui_mouse_down(self.e)
+        zam_ui_mouse_down(self._e)
 
     # 这次松开的键，同 down。
     pub fn up(&self) -> i64:
-        zam_ui_mouse_up(self.e)
+        zam_ui_mouse_up(self._e)
 
     # 连击次数：双击时第二次按下是 2。
     pub fn clicks(&self) -> i64:
-        zam_ui_mouse_count(self.e)
+        zam_ui_mouse_count(self._e)
 
     # 移动时有没有键按着（拖动）。
     pub fn dragging(&self) -> bool:
-        zam_ui_mouse_held(self.e)
+        zam_ui_mouse_held(self._e)
 
     pub fn modifiers(&self) -> i64:
-        zam_ui_mouse_modifiers(self.e)
+        zam_ui_mouse_modifiers(self._e)
 
 # 键盘事件：只在 on_key 的回调里有效。画布要先被点一下（得到焦点）才收得到。
 pub struct Key:
-    e: i64
+    _e: i64
 
     # 可打印的键是那个字符（"a"、"1"、" "），其他是名字："Escape"、"Left"、"F1"……
     pub fn name(&self) -> string:
-        zam_ui_key_name(self.e)
+        zam_ui_key_name(self._e)
 
     pub fn released(&self) -> bool:
-        zam_ui_key_up(self.e)
+        zam_ui_key_up(self._e)
 
     pub fn modifiers(&self) -> i64:
-        zam_ui_key_modifiers(self.e)
+        zam_ui_key_modifiers(self._e)
 
 pub struct Canvas:
-    id: i64
-    data: i64
+    _id: i64
+    _data: i64
 
     pub fn handle(&self) -> i64:
-        self.id
+        self._id
 
     # 让界面重画（之后会调用 on_draw）。状态变了、要更新画面时调用。
     pub fn redraw(&self):
-        zam_ui_canvas_redraw(self.data)
+        zam_ui_canvas_redraw(self._data)
 
 pub fn canvas() -> Canvas:
     let data = zam_ui_canvas()
-    Canvas(id: zam_ui_canvas_control(data), data: data)
+    Canvas(_id: zam_ui_canvas_control(data), _data: data)
 
 # ---- 表格 ----
 
@@ -772,12 +772,12 @@ pub fn canvas() -> Canvas:
 # 一次最多选中一行，selected() 是选中行的下标，没有选中时是 -1。用户选中别的行时 on_change 收到通知
 # （程序自己调用 set_selected 不算）。
 pub struct Table:
-    id: i64
-    data: i64
-    columns: i64
+    _id: i64
+    _data: i64
+    _columns: i64
 
     pub fn handle(&self) -> i64:
-        self.id
+        self._id
 
     pub fn change_kind(&self) -> i64:
         SELECT
@@ -785,23 +785,23 @@ pub struct Table:
     # 换成 rows 里的数据。某一行的格数不等于列数时返回错误，表格不变。
     pub fn set_rows(&self, rows: &[[string]]) -> !string:
         for i, row in rows:
-            if len(row) != self.columns:
-                fail f"row {i} has {len(row)} cells, but the table has {self.columns} columns"
+            if len(row) != self._columns:
+                fail f"row {i} has {len(row)} cells, but the table has {self._columns} columns"
 
-        zam_ui_table_set_count(self.data, len(rows))
+        zam_ui_table_set_count(self._data, len(rows))
 
         for i, row in rows:
             for j, cell in row:
-                zam_ui_table_set_cell(self.data, i, j, cell)
+                zam_ui_table_set_cell(self._data, i, j, cell)
 
-            zam_ui_table_changed(self.data, i)
+            zam_ui_table_changed(self._data, i)
 
     pub fn selected(&self) -> i64:
-        zam_ui_table_selected(self.data)
+        zam_ui_table_selected(self._data)
 
     # 选中第 row 行；-1 取消选中。
     pub fn set_selected(&self, row: i64):
-        zam_ui_table_set_selected(self.data, row)
+        zam_ui_table_set_selected(self._data, row)
 
 pub fn table(columns: &[string]) -> Table:
     let data = zam_ui_table(len(columns))
@@ -809,29 +809,29 @@ pub fn table(columns: &[string]) -> Table:
     for i, name in columns:
         zam_ui_table_add_column(data, name, i)
 
-    Table(id: zam_ui_table_control(data), data: data, columns: len(columns))
+    Table(_id: zam_ui_table_control(data), _data: data, _columns: len(columns))
 
 # 下拉选择框，一开始选中第一项。selected() 是选中项的下标，没有选中时是 -1。
 pub struct Choice:
-    id: i64
+    _id: i64
 
     pub fn handle(&self) -> i64:
-        self.id
+        self._id
 
     pub fn change_kind(&self) -> i64:
         CHOOSE
 
     pub fn add(&self, text: &string):
-        zam_ui_choice_add(self.id, text)
+        zam_ui_choice_add(self._id, text)
 
     pub fn selected(&self) -> i64:
-        zam_ui_choice_selected(self.id)
+        zam_ui_choice_selected(self._id)
 
     pub fn set_selected(&self, index: i64):
-        zam_ui_choice_set_selected(self.id, index)
+        zam_ui_choice_set_selected(self._id, index)
 
 pub fn choice(items: &[string]) -> Choice:
-    let c = Choice(id: zam_ui_choice())
+    let c = Choice(_id: zam_ui_choice())
 
     for item in items:
         c.add(item)
@@ -843,25 +843,25 @@ pub fn choice(items: &[string]) -> Choice:
 
 # 一组单选按钮。selected() 是选中项的下标，没有选中时是 -1。
 pub struct Radio:
-    id: i64
+    _id: i64
 
     pub fn handle(&self) -> i64:
-        self.id
+        self._id
 
     pub fn change_kind(&self) -> i64:
         RADIO
 
     pub fn add(&self, text: &string):
-        zam_ui_radio_add(self.id, text)
+        zam_ui_radio_add(self._id, text)
 
     pub fn selected(&self) -> i64:
-        zam_ui_radio_selected(self.id)
+        zam_ui_radio_selected(self._id)
 
     pub fn set_selected(&self, index: i64):
-        zam_ui_radio_set_selected(self.id, index)
+        zam_ui_radio_set_selected(self._id, index)
 
 pub fn radio(items: &[string]) -> Radio:
-    let r = Radio(id: zam_ui_radio())
+    let r = Radio(_id: zam_ui_radio())
 
     for item in items:
         r.add(item)
@@ -896,7 +896,7 @@ pub struct App[T]:
 
     # 点按钮时调用 handler。
     pub fn on_click(&self, button: &Button, handler: kept fn(&mut T)):
-        self.connect(CLICK, button.id, handler)
+        self.connect(CLICK, button._id, handler)
 
     # 控件的内容变了（输入、勾选、拖动、选择）时调用 handler。
     pub fn on_change[C: Changing](&self, control: &C, handler: kept fn(&mut T)):
@@ -905,19 +905,19 @@ pub struct App[T]:
     # 画布需要画的时候调用 handler：第二个参数是画笔。
     pub fn on_draw(&self, canvas: &Canvas, handler: kept fn(&mut T, &Painter)):
         match self.handle:
-            Some(h): _connect_event(h, DRAW, canvas.data, handler)
+            Some(h): _connect_event(h, DRAW, canvas._data, handler)
             None: pass
 
     # 鼠标在画布上移动、按下、松开时调用 handler。
     pub fn on_mouse(&self, canvas: &Canvas, handler: kept fn(&mut T, &Mouse)):
         match self.handle:
-            Some(h): _connect_event(h, MOUSE, canvas.data, handler)
+            Some(h): _connect_event(h, MOUSE, canvas._data, handler)
             None: pass
 
     # 画布有焦点时按键或松开时调用 handler。
     pub fn on_key(&self, canvas: &Canvas, handler: kept fn(&mut T, &Key)):
         match self.handle:
-            Some(h): _connect_event(h, KEY, canvas.data, handler)
+            Some(h): _connect_event(h, KEY, canvas._data, handler)
             None: pass
 
     # 窗口关闭之前调用 handler。
@@ -931,7 +931,7 @@ pub struct App[T]:
     # 显示窗口，处理事件，直到窗口关闭或调用 ui.quit()。state 在此期间交给回调读写，结束后返回。
     pub fn run(&self, window: &Window, state: T) -> T:
         match self.handle:
-            Some(h): return _run(h, window.id, state)
+            Some(h): return _run(h, window._id, state)
             None: pass
 
         state

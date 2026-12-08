@@ -45,6 +45,51 @@ fn main():
 
 Modules can live in subfolders. `src/net/http.zm` is imported as `use net/http` and used as `http.get(...)`.
 
+## Private fields
+
+A field whose name starts with `_` is private to the module that defines the struct. Python treats a leading `_` as a hint; Zamak enforces it:
+
+```zamak,project=bank,file=src/account.zm
+pub struct Account:
+    owner: string
+    _cents: i64
+
+    pub fn deposit(&mut self, cents: i64):
+        if cents > 0:
+            self._cents += cents
+
+    pub fn balance(&self) -> i64:
+        self._cents
+
+pub fn open(owner: string) -> Account:
+    Account(owner: owner, _cents: 0)
+```
+
+```zamak,project=bank,file=src/main.zm
+use account
+
+fn main():
+    let mut a = account.open("ada")
+    a.deposit(250)
+    a.deposit(-1000)
+    println(f"{a.owner} has {a.balance()} cents")
+```
+
+```text
+ada has 250 cents
+```
+
+Outside `account.zm`, you can't read or write `_cents`, and you can't build an `Account` with a struct literal, so its methods decide every value `_cents` can hold. The other fields of such a struct are read-only outside its module, as Python's `date` is immutable:
+
+```text
+a._cents = 1000000   # error[ZM205]: Account._cents is private to account
+a.owner = "bob"      # error[ZM205]: Account.owner is read-only outside account; use account.open(...)
+```
+
+Reading `a.owner`, comparing with `==`, copying, printing, calling methods, and replacing the whole value work as usual. The standard library uses this rule too: `datetime.Date`, `bigint.BigInt`, `re.Match`, and the `ui` widgets can only come from their module's functions.
+
+`json.encode`, `json.decode`, and `cli.parse` read and fill private fields of the structs in your own project, so a MongoDB document's `_id` works. For a struct with private fields from the standard library or a package, they're errors, the same as a literal. As in Python, where `json.dumps(date)` raises `TypeError`, store plain values instead, such as `d.isoformat()`.
+
 ## The standard library
 
 The standard library is a set of modules under `std/`. Import them the same way:
@@ -114,6 +159,7 @@ To share your own library:
 ## Summary
 
 - Each file is a module. `use name` imports it, and only `pub` items are visible outside.
+- A field that starts with `_` is private to its module. A struct with one is built and changed only inside that module.
 - Standard modules live under `std/`, such as `use std/math`.
 - `zam add`, `zam remove`, and `zam update` manage dependencies in `zam.toml`, and `zam.lock` pins them.
 - `zam publish` shares a library through the package index.
