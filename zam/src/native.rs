@@ -86,6 +86,11 @@ static const char *zam_zh(const char *en) {
         {"cannot start a thread", "无法启动线程"},
         {"cannot read standard input", "无法读取标准输入"},
         {"input() reached the end of standard input; use io.read_line()? to handle it", "input() 读到了标准输入的末尾；要自己处理这种情况，请用 io.read_line()?"},
+        {"list.remove(x): x is not in the list", "list.remove(x)：列表里没有 x"},
+        {"called unwrap on Option.None", "对 Option.None 调用了 unwrap"},
+        {"byte must be in range(0, 256)", "字节必须在 range(0, 256) 之内"},
+        {"negative count", "数量不能为负"},
+        {"the fill character must be exactly one character", "填充字符必须正好是一个字符"},
         {NULL, NULL},
     };
     int i;
@@ -10813,6 +10818,50 @@ pub fn link_with(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 运行时报错都由 `zam_panic_one("原文")` 打印，中文来自 RUNTIME 里 `zam_zh()` 的对照表；
+    /// 不在表里的句子在中文环境下照样显示英文（#55）。zh.rs 的检查只管编译器的报错。
+    #[test]
+    fn every_runtime_message_has_chinese() {
+        let table: Vec<&str> = RUNTIME
+            .split("static const char *zam_zh")
+            .nth(1)
+            .and_then(|rest| rest.split("{NULL, NULL}").next())
+            .expect("the zam_zh table")
+            .lines()
+            .filter_map(|line| {
+                let entry = line.trim().strip_prefix("{\"")?;
+                entry.split_once("\", \"").map(|(english, _)| english)
+            })
+            .collect();
+        // 只看测试模块之前的代码：这里的字符串本身也含有要找的写法。按 `mod tests {` 切，
+        // 不带换行，Windows 检出成 CRLF 时也切得开。
+        let source = include_str!("native.rs")
+            .split("mod tests {")
+            .next()
+            .expect("source");
+        let mut missing = Vec::new();
+        // 原始字符串里写 `zam_panic_one("…")`，普通字符串里写 `zam_panic_one(\"…\")`。
+        for (open, close) in [("zam_panic_one(\"", "\""), ("zam_panic_one(\\\"", "\\\"")] {
+            for rest in source.split(open).skip(1) {
+                let message = rest.split(close).next().expect("message");
+                if !table.contains(&message) {
+                    missing.push(message.to_owned());
+                }
+            }
+        }
+        missing.sort_unstable();
+        missing.dedup();
+        assert!(
+            missing.is_empty(),
+            "这些运行时报错不在 zam_zh() 的对照表里：\n{}",
+            missing.join("\n")
+        );
+        assert!(
+            table.len() > 20,
+            "the zam_zh table was not found: {table:?}"
+        );
+    }
 
     #[test]
     fn toolchain_selection_prefers_cc_then_msvc_then_path_fallbacks() {
