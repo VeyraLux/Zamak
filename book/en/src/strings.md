@@ -129,6 +129,7 @@ fn main():
     println(word.byte_len())
     println(word[0])
     println(word[-1])
+    println(word[0].upper())
     println(word[2:5])
     println(word[:5])
     println(word[6:])
@@ -139,13 +140,14 @@ fn main():
 13
 n
 好
+N
 ïve
 naïve
 你好
 ```
 
 - `len(s)` counts characters. `s.byte_len()` counts UTF-8 bytes.
-- `s[i]` is the character at position `i`, as a one-character string. A negative index counts from the end.
+- `s[i]` is the character at position `i`, as a one-character string. A negative index counts from the end. It works wherever a string does: `word[0].upper()`, `int(s[i])`, `"x" in s[i]`.
 - `s[a:b]` copies the characters from `a` up to, but not including, `b`. Leave out either end to start at the beginning or stop at the end. Bounds out of range are clamped, as in Python.
 
 ## Loop over characters

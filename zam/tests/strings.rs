@@ -120,6 +120,38 @@ fn string_methods_work_on_elements_and_their_fields() {
     );
 }
 
+#[test]
+fn a_character_of_a_string_works_as_an_argument_and_a_receiver() {
+    // `s[i]` 是第 i 个字符：借给参数、交给 int/len/in、在上面调方法都要能用，不能当成列表元素。
+    let out = run_source(
+        "char-receiver",
+        r#"struct P:
+    name: string
+
+fn show(c: &string):
+    println(c)
+
+fn first_upper(s: &string) -> string:
+    s[0].upper()
+
+fn main():
+    let s = "hi7"
+    show(s[1])
+    let n = int(s[2]) catch e: -1
+    println(n)
+    println(len(s[1]))
+    println(s[1].upper())
+    println(s[-1].isdigit())
+    println("i" in s[1])
+    println("x" not in s[0])
+    let p = P(name: "zed")
+    println(len(p.name[1]))
+    println(first_upper(p.name))
+"#,
+    );
+    assert_eq!(out, "i\n7\n1\nI\ntrue\ntrue\ntrue\n1\nZ\n");
+}
+
 fn run_source(name: &str, source: &str) -> String {
     let case = common::Case::new("strings", name);
     let output = case.run(source);

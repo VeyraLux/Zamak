@@ -129,6 +129,7 @@ fn main():
     println(word.byte_len())
     println(word[0])
     println(word[-1])
+    println(word[0].upper())
     println(word[2:5])
     println(word[:5])
     println(word[6:])
@@ -139,13 +140,14 @@ fn main():
 13
 n
 好
+N
 ïve
 naïve
 你好
 ```
 
 - `len(s)` 统计字符数，`s.byte_len()` 统计 UTF-8 字节数。
-- `s[i]` 是位置 `i` 上的字符，结果是只含一个字符的字符串。负数下标从末尾数起。
+- `s[i]` 是位置 `i` 上的字符，结果是只含一个字符的字符串。负数下标从末尾数起。能用字符串的地方都能用它：`word[0].upper()`、`int(s[i])`、`"x" in s[i]`。
 - `s[a:b]` 复制从 `a` 到 `b`（不含 `b`）的字符。省略一端表示从开头开始或一直到结尾。越界的边界会被收拢，与 Python 相同。
 
 ## 遍历字符

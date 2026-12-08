@@ -6197,6 +6197,15 @@ impl<'a> Generator<'a> {
             }
             return membership(expr, is_text(self.ty(item)));
         }
+        // 与检查器一致：`s[i].upper()`、`len(s[i])`，s 是字符串时 s[i] 是第 i 个字符（临时字符串）。
+        // 要在 bytes_call 之前：那里按列表元素取类型，碰到字符串会走不下去。
+        if let Expr::ElementMethod(path, index, field, method, args) = expr {
+            let root = path.split('.').next().unwrap_or(path);
+            if field.is_empty() && self.locals.contains_key(root) && is_string(self.place_ty(path))
+            {
+                return string_method(&self.module.functions, char_at(path, index), method, args);
+            }
+        }
         if let Some(call) = self.bytes_call(expr) {
             return Some(call);
         }
@@ -6508,6 +6517,14 @@ impl<'a> Generator<'a> {
     }
     /// 借用参数位置上的值：变量、显式借用或列表元素借用，结果都是指针。
     fn borrowed(&mut self, expr: &Expr) -> String {
+        // `show(s[i])`、`int(s[i])`：s 是字符串时 s[i] 是第 i 个字符，先算成临时字符串再借出去，
+        // 不能当成列表元素借用（检查器那边 s[i] 早已改写成 char_at）。
+        if let Some(call) = matches!(expr, Expr::Index(..))
+            .then(|| self.string_call(expr))
+            .flatten()
+        {
+            return self.borrowed(&call);
+        }
         if let Some(borrow) = auto_borrow(expr).filter(|_| !matches!(expr, Expr::Variable(_))) {
             return self.borrowed(&borrow);
         }
@@ -9089,6 +9106,12 @@ pub fn generate_with(
                     let string = crate::compiler::string_function(method, args.len());
                     if module.functions.contains_key(&string) {
                         needed.insert(string);
+                    }
+                    // `s[i].upper()`、`len(s[i])`：s 是字符串时接收者是 string.char_at 的结果。
+                    if matches!(expr, Expr::ElementMethod(_, _, field, _, _) if field.is_empty())
+                        && module.functions.contains_key("std/string:char_at")
+                    {
+                        needed.insert("std/string:char_at".to_owned());
                     }
                     let bytes = format!("std/bytes:{method}");
                     if module.functions.contains_key(&bytes) {

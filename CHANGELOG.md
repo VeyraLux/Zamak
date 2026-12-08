@@ -30,6 +30,7 @@ and this file is the source for the text of each GitHub release.
 - **`std/zlib` dynamic Huffman tables are complete and interoperable.** `huff_lengths` now rebalances clipped code lengths until the Kraft sum equals `2^max_bits` (not only `<=`), so `compress` / `deflate` / `gzip_compress` streams inflate with system zlib and Pillow. `build_huff` rejects incomplete prefix codes unless the maximum length is 1, matching zlib's `inflate_table`. Dynamic blocks with no matches emit a dummy distance code, and a single code-length symbol gets a second length-1 dummy so the code-length alphabet stays complete (#35).
 - **`copy()` works on borrows of plain structs, enums, and tuples.** `copy(&items[0].flag)`, `copy(&pts[i])`, `copy(&m["k"])`, and `copy(p)` for a parameter `p: &Pt` used to pass the check and then fail in the C compiler, because the generated code assigned a pointer to a value. They now copy the value. A generic `fn first[T](xs: &[T]) -> T: copy(&xs[0])` also works when `T` is `i64`, `f64`, or `bool` (#33).
 - **`len(rows[0])`, `x in rows[0]`, and `sum(items[i].vals)` work.** `len`, `sum`, `sorted`, one-argument `min` and `max`, and `in` / `not in` used to report `cannot move a list or map out of rows[..]` when given an inner list or map, so you had to write `rows[0].len()`. They now read the inner container in place, as the method form does. `let row = rows[0]` and passing `rows[0]` to a parameter that takes the list by value are still errors, because they move the row (#52).
+- **A character of a string, `s[i]`, works as an argument and as a method receiver.** Passing `s[i]` to a `&string` parameter, as in `show(s[i])` or `int(s[i])`, stopped the compiler with an internal error, and `s[i].upper()` reported `s is not a list or map` (#52).
 
 ## 0.2.3
 
@@ -447,6 +448,7 @@ this preview.
 - **`std/zlib` 动态 Huffman 码表完整且可与系统 zlib 互通。** `huff_lengths` 在码长裁剪后会把 Kraft 和补到恰好等于 `2^max_bits`（不再只保证 `<=`），因此 `compress` / `deflate` / `gzip_compress` 的输出能被系统 zlib 与 Pillow 解压。`build_huff` 在最大码长不是 1 时拒绝不完整前缀码，与 zlib 的 `inflate_table` 一致。无匹配的动态块会写入哑距离码；码长字母表若只有一个符号会再补一个码长为 1 的哑符号，避免不完整表 (#35)。
 - **`copy()` 可以复制按值结构体、枚举和元组的借用。** `copy(&items[0].flag)`、`copy(&pts[i])`、`copy(&m["k"])`，以及对参数 `p: &Pt` 写 `copy(p)`，以前能通过检查，却在 C 编译阶段报错，因为生成的代码把指针赋给了值。现在会复制值本身。泛型函数 `fn first[T](xs: &[T]) -> T: copy(&xs[0])` 在 `T` 是 `i64`、`f64` 或 `bool` 时也能用了 (#33)。
 - **`len(rows[0])`、`x in rows[0]`、`sum(items[i].vals)` 能用了。** 以前把内层的列表或字典交给 `len`、`sum`、`sorted`、只给一个参数的 `min` 和 `max`，或者用在 `in` / `not in` 右边，会报 `cannot move a list or map out of rows[..]`，只能写成 `rows[0].len()`。现在和方法写法一样，直接读内层容器。`let row = rows[0]`，以及把 `rows[0]` 传给按值接收列表的参数，仍然报错，因为它们会把这一行移走 (#52)。
+- **字符串里的单个字符 `s[i]` 能当参数、能调方法了。** 把 `s[i]` 传给 `&string` 参数，比如 `show(s[i])` 或 `int(s[i])`，以前会让编译器内部出错退出；`s[i].upper()` 会报 `s 不是列表或字典` (#52)。
 
 ## 0.2.3（中文）
 

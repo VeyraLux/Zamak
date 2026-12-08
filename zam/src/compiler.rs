@@ -8387,6 +8387,13 @@ impl<'a> Checker<'a> {
                 }
                 ((**inner).clone(), method, args)
             }
+            // `s[i].upper()`、`len(s[i])`、`"x" in s[i]`：s 本身是字符串时 s[i] 是第 i 个字符，
+            // 一个临时字符串，按调用结果上的方法处理。生成器的 string_call 做同样的判断。
+            Expr::ElementMethod(path, index, field, method, args)
+                if field.is_empty() && self.place(path).is_ok_and(|(_, ty)| is_string(ty)) =>
+            {
+                (char_at(path, index), method, args)
+            }
             // `parts[0].strip()`、`rows[i].name.upper()`：字符串元素或字段借给 std/string 函数。
             Expr::ElementMethod(path, index, field, method, args) => {
                 if !self.element(path, field).is_ok_and(|(_, ty)| is_string(ty)) {
