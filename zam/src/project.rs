@@ -12,7 +12,7 @@ use std::time::Instant;
 
 pub type Result<T> = std::result::Result<T, String>;
 static TEMP_ID: AtomicU64 = AtomicU64::new(0);
-const VERSION: &str = concat!("zam-", env!("CARGO_PKG_VERSION"), "-native-c-83");
+const VERSION: &str = concat!("zam-", env!("CARGO_PKG_VERSION"), "-native-c-84");
 
 pub fn hash(parts: &[&[u8]]) -> String {
     let mut digest = Sha256::new();
@@ -455,17 +455,35 @@ void zam_libui_draw_rgba(uiDrawContext *ctx, double x, double y, double w, doubl
 }
 "#;
 
+/// Windows 上 std/ui 程序的 DPI 声明，链接时与 libui 自带的清单合并成一份嵌进程序。
+/// 不声明时，缩放大于 100% 的屏幕上 Windows 把整个窗口按 96 DPI 画好再拉伸，文字发糊（#56）。
+/// libui-ng 按系统 DPI 画（Direct2D 的 DPI 取自 GetDeviceCaps，控件按系统字体排版），
+/// 不处理 WM_DPICHANGED，所以声明“系统 DPI 感知”，不声明按显示器感知。
+const LIBUI_DPI_MANIFEST: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
+<application xmlns="urn:schemas-microsoft-com:asm.v3">
+    <windowsSettings>
+        <dpiAware xmlns="http://schemas.microsoft.com/SMI/2005/WindowsSettings">true</dpiAware>
+    </windowsSettings>
+</application>
+</assembly>
+"#;
+
 /// libui-ng 按静态库编进程序：common/ 加上本平台的实现（Windows 是 C++，macOS 是 Objective-C，
 /// 其他是用 GTK 3 的 C）。`msvc` 表示用 MSVC 编译与链接。
 fn libui_native(msvc: bool) -> Result<(PathBuf, package::Native)> {
-    let (extra_path, extra_code) = if cfg!(windows) {
+    let mut extra = vec![if cfg!(windows) {
         ("windows/zam_draw_image.cpp", LIBUI_DRAW_IMAGE_WIN)
     } else if cfg!(target_os = "macos") {
         ("darwin/zam_draw_image.m", LIBUI_DRAW_IMAGE_DARWIN)
     } else {
         ("unix/zam_draw_image.c", LIBUI_DRAW_IMAGE_UNIX)
-    };
-    let (dir, files) = unpack_vendor(LIBUI, "libui-ng", "libui-ng", &[(extra_path, extra_code)])?;
+    }];
+    let extra_path = extra[0].0;
+    if cfg!(windows) {
+        extra.push(("windows/zam_dpi.manifest", LIBUI_DPI_MANIFEST));
+    }
+    let (dir, files) = unpack_vendor(LIBUI, "libui-ng", "libui-ng", &extra)?;
     let (platform, extension) = if cfg!(windows) {
         ("windows/", ".cpp")
     } else if cfg!(target_os = "macos") {
@@ -518,12 +536,17 @@ fn libui_native(msvc: bool) -> Result<(PathBuf, package::Native)> {
         ]
         .map(String::from)
         .to_vec();
-        // 原生控件要 Common Controls 6：把 libui 的清单嵌进程序。
+        // 原生控件要 Common Controls 6：把 libui 的清单嵌进程序；再合并上 DPI 声明，
+        // 高缩放比例的屏幕上文字才清晰（LIBUI_DPI_MANIFEST）。
         native.link_args = vec![
             "/MANIFEST:EMBED".into(),
             format!(
                 "/MANIFESTINPUT:{}",
                 dir.join("windows").join("libui.manifest").display()
+            ),
+            format!(
+                "/MANIFESTINPUT:{}",
+                dir.join("windows").join("zam_dpi.manifest").display()
             ),
         ];
     } else if cfg!(target_os = "macos") {

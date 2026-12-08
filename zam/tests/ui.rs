@@ -2,10 +2,34 @@ mod common;
 
 use common::Case;
 
+/// Windows 上窗口程序嵌入的清单：要有 Common Controls 6（原生控件的新样式），还要声明系统
+/// DPI 感知，否则缩放大于 100% 的屏幕上 Windows 会把窗口拉伸，文字发糊（#56）。
+fn assert_windows_manifest(exe: &std::path::Path) {
+    let bytes = std::fs::read(exe).unwrap();
+    let text = String::from_utf8_lossy(&bytes);
+    assert!(
+        text.contains("Microsoft.Windows.Common-Controls"),
+        "{} has no Common Controls 6 manifest",
+        exe.display()
+    );
+    let declared = text.match_indices("dpiAware").any(|(at, _)| {
+        let rest = &text[at..];
+        rest.find('>')
+            .is_some_and(|end| rest[end + 1..].starts_with("true</"))
+    });
+    assert!(declared, "{} does not declare DPI awareness", exe.display());
+}
+
 /// 界面要有图形环境：没有显示器、Linux 上没装 GTK 3 时说明原因并跳过（返回 None）。
 fn run_ui(case: &Case, source: &str) -> Option<String> {
     let output = case.run(source);
     let stderr = String::from_utf8_lossy(&output.stderr);
+    // 程序编出来了就查清单，不管这台机器能不能打开窗口。
+    if cfg!(windows) {
+        if let Some(exe) = stderr.lines().find_map(|line| line.strip_prefix("OUTPUT ")) {
+            assert_windows_manifest(&case.path(".").join(exe.trim()));
+        }
+    }
     if stderr.contains("cannot start the user interface") || stderr.contains("std/ui needs GTK 3") {
         eprintln!("skipping: no user interface here: {}", stderr.trim());
         return None;
