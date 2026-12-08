@@ -1,4 +1,4 @@
-# 列表与字典的常用方法：排序、查找、插入、删除、反转、切片、合并、清空。
+# 列表与字典的常用方法：排序、查找、计数、复制、插入、删除、反转、切片、合并、清空。
 
 fn show(label: &string, xs: &[i64]):
     let mut text = ""
@@ -15,6 +15,8 @@ fn main():
     println(xs.contains(8))
     println(xs.index_of(9))
     println(xs.index_of(7))
+    println(xs.index(9))
+    let backup = xs.copy()
 
     xs.insert(0, 0)
     xs.insert(xs.len(), 10)
@@ -32,11 +34,13 @@ fn main():
     println(xs.len())
     xs.clear()
     println(xs.len())
+    show("backup", &backup)
 
     let mut names: [string] = ["mia", "Bob", "amy", "bob"]
     names.sort()
     println(string_list(&names))
     println(names.contains("amy"))
+    println(names.count("bob"))
     let first = names.pop(0)
     println("first {first}")
 

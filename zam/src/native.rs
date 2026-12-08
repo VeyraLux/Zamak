@@ -1,6 +1,6 @@
 use crate::compiler::{
     auto_borrow, bitwise, block_roots, borrow_of, bytes_method, captured_view, char_at, compound,
-    constructed, copied, each_bindings, elem_from, field_function, field_path, func_error,
+    constructed, copied, copy_of, each_bindings, elem_from, field_function, field_path, func_error,
     func_sig, func_type, func_type_full, generic_value, instance_explicit, instance_of, is_bytes,
     is_string, lambda_body, lambda_prints, linked_tuple, loop_list, membership, method_args,
     method_signature, nest, nested, numeric, overload, promote, record_id, record_method_explicit,
@@ -90,6 +90,8 @@ static const char *zam_zh(const char *en) {
         {"cannot read standard input", "无法读取标准输入"},
         {"input() reached the end of standard input; use io.read_line()? to handle it", "input() 读到了标准输入的末尾；要自己处理这种情况，请用 io.read_line()?"},
         {"list.remove(x): x is not in the list", "list.remove(x)：列表里没有 x"},
+        {"list.index(x): x is not in the list", "list.index(x)：列表里没有 x"},
+        {"s.index(sub): sub is not in the string", "s.index(sub)：字符串里没有 sub"},
         {"called unwrap on Option.None", "对 Option.None 调用了 unwrap"},
         {"byte must be in range(0, 256)", "字节必须在 range(0, 256) 之内"},
         {"negative count", "数量不能为负"},
@@ -4931,6 +4933,17 @@ if (p1->len > p0->len) return -1;
 for (i = 0; i + p1->len <= p0->len; i++) if (memcmp(p0->data + i, p1->data, p1->len) == 0) return (int64_t)zam_char_of(p0, i);
 return -1;"#,
     },
+    // 同 Python 的 str.index：和 find 一样按字符算位置，找不到时停下程序（find 返回 -1）。
+    Builtin {
+        name: "std/string:index",
+        params: &[Type::Shared, Type::Shared],
+        result: Type::Int,
+        fallible: false,
+        body: r#"size_t i;
+if (!p1->len) return 0;
+if (p1->len <= p0->len) for (i = 0; i + p1->len <= p0->len; i++) if (memcmp(p0->data + i, p1->data, p1->len) == 0) return (int64_t)zam_char_of(p0, i);
+zam_panic_one("s.index(sub): sub is not in the string"); exit(1);"#,
+    },
     // 最后一次出现的位置（按字符算），找不到是 -1。与 Python 的 str.rfind 相同。
     Builtin {
         name: "std/string:rfind",
@@ -5676,6 +5689,8 @@ static void sort{l}({l} *l) {{
     if (a != l->data) {{ memcpy(l->data, a, n * sizeof({t})); free(a); }} else free(b);
 }}
 static int64_t index{l}({l} *l, {param} v) {{ size_t i; for (i = 0; i < l->len; i++) {{ {t} x = l->data[i]; if ({equal}) return (int64_t)i; }} return -1; }}
+static int64_t indexval{l}({l} *l, {param} v) {{ int64_t i = index{l}(l, v); if (i < 0) {{ zam_panic_one(\"list.index(x): x is not in the list\"); exit(1); }} return i; }}
+static int64_t count{l}({l} *l, {param} v) {{ size_t i; int64_t n = 0; for (i = 0; i < l->len; i++) {{ {t} x = l->data[i]; if ({equal}) n++; }} return n; }}
 static int has{l}({l} *l, {param} v) {{ return index{l}(l, v) >= 0; }}
 static void removeval{l}({l} *l, {param} v) {{ int64_t i = index{l}(l, v); {t} x; if (i < 0) {{ zam_panic_one(\"list.remove(x): x is not in the list\"); exit(1); }} x = removeat{l}(l, i); {drop} }}
 static {l} slice{l}({l} *l, int64_t from, int64_t to) {{ {l} out = {{0}}; int64_t i; zam_clamp(&from, &to, l->len); for (i = from; i < to; i++) {{ {t} x = l->data[i]; push{l}(&out, {copy}); }} return out; }}
@@ -6243,6 +6258,24 @@ impl<'a> Generator<'a> {
             {
                 return string_method(&self.module.functions, char_at(path, index), method, args);
             }
+        }
+        // 与检查器一致：列表、字典、集合上的 `.copy()` 就是 `copy(&xs)`。
+        match expr {
+            Expr::Method(path, method, args) if method == "copy" && args.is_empty() => {
+                let root = path.split('.').next().unwrap_or(path);
+                if self.locals.contains_key(root) && self.place_ty(path).container().is_some() {
+                    return Some(copy_of(Expr::Borrow(path.clone(), false)));
+                }
+            }
+            Expr::ElementMethod(path, index, field, method, args)
+                if method == "copy"
+                    && args.is_empty()
+                    && self.element_ty(path, field).container().is_some() =>
+            {
+                let element = Expr::BorrowIndex(path.clone(), index.clone(), field.clone(), false);
+                return Some(copy_of(element));
+            }
+            _ => {}
         }
         if let Some(call) = self.bytes_call(expr) {
             return Some(call);
@@ -7747,6 +7780,8 @@ impl<'a> Generator<'a> {
             "remove" if list => "removeval",
             "remove" | "discard" => "del",
             "index_of" => "index",
+            // 要写出来：落到兜底的 `other` 会调 `index{l}`，找不到时悄悄返回 -1。
+            "index" => "indexval",
             "sort_by" => "sortby",
             "$at" => "valat",
             "$put" => "put",

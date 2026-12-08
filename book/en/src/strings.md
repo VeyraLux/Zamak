@@ -247,7 +247,7 @@ true
 ababab
 ```
 
-`find` returns the character position of the first match, or `-1`; `s.find(sub, start)` starts looking at character `start`, and `rfind` finds the last match. Python's names work: `strip`, `lstrip`, `rstrip`, `startswith`, `endswith`, `removeprefix`, `removesuffix`, `capitalize`, `title`, `center`, `zfill`, `isdigit`, `isalpha`, `isspace`, `isupper`, `islower`, `ljust`, and `rjust`.
+`find` returns the character position of the first match, or `-1`; `s.find(sub, start)` starts looking at character `start`, and `rfind` finds the last match. `s.index(sub)` is like `find`, but stops the program when there's no match, as in Python. Python's names work: `strip`, `lstrip`, `rstrip`, `startswith`, `endswith`, `removeprefix`, `removesuffix`, `capitalize`, `title`, `center`, `zfill`, `isdigit`, `isalpha`, `isspace`, `isupper`, `islower`, `ljust`, and `rjust`.
 
 ## Split and join
 

@@ -25,6 +25,7 @@ and this file is the source for the text of each GitHub release.
 - **Errors inside a generic function show the types it was used with**, such as `f[P]: ...` or `json.encode[Store]: ...`, instead of an internal name such as `f[Record(7767…)]`. Errors inside a method no longer start with `main:P.area:`, and the message for `?` on a call that can't fail now has its Chinese.
 - **`s.split()` with no separator splits on whitespace**, as in Python: `"  a\tb  c\n".split()` is `["a", "b", "c"]` and `"".split()` is `[]`. It's the same as `s.words()`. `s.split(",")` still keeps empty fields (#48).
 - **`ord(ch)` and `chr(n)` built-ins**, as in Python: `ord("李")` is `26446` and `chr(26446)` is `"李"`. `ord('a')` is `97`, because a character in single quotes is already a code point. `ord` of a string that isn't exactly one character, or `chr` of a number outside 0 to 0x10FFFF or inside the surrogates 0xD800 to 0xDFFF, stops the program with a message. A function of your own named `chr` or `ord` still takes precedence (#49).
+- **Python's `xs.index(x)`, `xs.count(x)`, `xs.copy()`, and `s.index(sub)`.** `index` gives the position of the first match and stops the program when there's none, as in Python; `index_of` still returns -1. `copy()` works on lists, dicts, sets, and elements such as `rows[0].copy()`, and returns an independent copy. A struct's own `copy` method still runs. The hint for an unknown list method now lists `append`, `copy`, `index`, and `count` too (#53).
 
 ### Fixes
 
@@ -446,6 +447,7 @@ this preview.
 - **泛型函数里的报错写出用到的类型**，如 `f[P]: ...`、`json.encode[Store]: ...`，不再露出 `f[Record(7767…)]` 这样的内部名。方法里的报错不再以 `main:P.area:` 开头；对不会失败的调用用 `?` 时的报错也有了中文。
 - **不带分隔符的 `s.split()` 按空白切分**，同 Python：`"  a\tb  c\n".split()` 是 `["a", "b", "c"]`，`"".split()` 是 `[]`，与 `s.words()` 相同。`s.split(",")` 仍然保留空字段 (#48)。
 - **内置函数 `ord(ch)` 和 `chr(n)`**，同 Python：`ord("李")` 是 `26446`，`chr(26446)` 是 `"李"`。`ord('a')` 是 `97`，因为单引号字符本身就是码点。`ord` 的参数不是正好一个字符，或 `chr` 的参数不在 0 到 0x10FFFF 之间、落在代理区 0xD800 到 0xDFFF 之内时，程序停下并说明原因。自己定义的 `chr`、`ord` 仍然优先 (#49)。
+- **Python 的 `xs.index(x)`、`xs.count(x)`、`xs.copy()` 和 `s.index(sub)`。** `index` 给出第一个匹配的位置，找不到时程序停下，同 Python；`index_of` 仍然返回 -1。`copy()` 可以用在列表、字典、集合和 `rows[0].copy()` 这样的元素上，得到独立的一份。结构体自己定义的 `copy` 方法照常调用。列表方法写错时的提示也列出了 `append`、`copy`、`index`、`count` (#53)。
 
 ### 修复
 

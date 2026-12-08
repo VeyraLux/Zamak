@@ -617,6 +617,11 @@ pub fn method_args(
 /// 所以不在函数表里，检查器与生成器按名字特判。
 pub const COPY: &str = "std/core:copy";
 
+/// `copy(borrowed)`：容器上的 `.copy()` 方法改写成它（检查器与生成器的 string_call 共用）。
+pub fn copy_of(borrowed: Expr) -> Expr {
+    Expr::Call(COPY.into(), vec![borrowed])
+}
+
 /// 按值复制、不需要释放的值：数字、布尔、函数值，以及只由它们组成的结构体与枚举（见 `note_plain`）。
 pub fn copied(ty: Type) -> bool {
     match ty {
@@ -1087,6 +1092,10 @@ pub fn method_signature(receiver: Type, method: &str) -> Option<(bool, Vec<Type>
         (Type::List(elem), "index_of") if elem.comparable() => {
             (false, vec![elem.key_arg()], Type::Int)
         }
+        // Python 的名字：`index(x)` 找不到时停下程序（`index_of` 返回 -1），`count(x)` 数相等的元素。
+        (Type::List(elem), "index" | "count") if elem.comparable() => {
+            (false, vec![elem.key_arg()], Type::Int)
+        }
         (Type::List(elem), "remove") if elem.comparable() => {
             (true, vec![elem.key_arg()], Type::Unit)
         }
@@ -1131,25 +1140,33 @@ fn supported_methods(container: Type, method: &str) -> &'static str {
         Type::List(Elem::Record(_))
             if matches!(
                 method,
-                "sort" | "sorted" | "contains" | "index_of" | "min" | "max"
+                "sort" | "sorted" | "contains" | "index" | "index_of" | "count" | "min" | "max"
             ) =>
         {
             "struct elements have no natural order; use sort_by, or a loop with == to find one"
         }
         Type::List(Elem::Byte) => {
-            "bytes support len, push, pop, insert, remove, swap, reverse, clear, extend, sort, sorted, contains, index_of, slice, sum, min, max, decode and hex"
+            "bytes support len, push, pop, insert, remove, swap, reverse, clear, extend, append, copy, sort, sorted, contains, index, index_of, count, slice, sum, min, max, decode and hex"
         }
         Type::List(_) if method == "sum" => "sum needs i64 or f64 elements",
         Type::List(_)
             if matches!(
                 method,
-                "sort" | "sorted" | "contains" | "index_of" | "slice" | "min" | "max"
+                "sort"
+                    | "sorted"
+                    | "contains"
+                    | "index"
+                    | "index_of"
+                    | "count"
+                    | "slice"
+                    | "min"
+                    | "max"
             ) =>
         {
-            "sort, sorted, contains, index_of, slice, min and max need i64, f64, bool or string elements"
+            "sort, sorted, contains, index, index_of, count, slice, min and max need i64, f64, bool or string elements"
         }
         Type::List(_) => {
-            "lists support len, push, pop, insert, remove, swap, reverse, clear, extend, sort, sorted, sort_by, contains, index_of, slice, sum, min and max"
+            "lists support len, push, pop, insert, remove, swap, reverse, clear, extend, append, copy, sort, sorted, sort_by, contains, index, index_of, count, slice, sum, min and max"
         }
         _ if method.starts_with('$') => {
             "indexing twice, such as grid[i][j], reads i64, f64, bool and string elements; borrow deeper levels with for row in &grid"
@@ -8372,6 +8389,28 @@ impl<'a> Checker<'a> {
                 });
             }
             return Ok(membership(expr, self.ty(item).is_ok_and(is_text)));
+        }
+        // `xs.copy()`、`m.copy()`、`rows[0].copy()`：Python 容器的 copy 方法就是 `copy(&xs)`。
+        // Zamak 的值之间不共享，所以和 Python 的浅拷贝看不出区别。接收者是结构体时不改写，
+        // 它自己定义的 copy 方法照常调用。生成器的 string_call 做同样的判断。
+        let container = |ty: Type| ty.container().is_some();
+        match expr {
+            Expr::Method(path, method, args)
+                if method == "copy"
+                    && args.is_empty()
+                    && self.place(path).is_ok_and(|(_, ty)| container(ty)) =>
+            {
+                return Ok(Some(copy_of(Expr::Borrow(path.clone(), false))));
+            }
+            Expr::ElementMethod(path, index, field, method, args)
+                if method == "copy"
+                    && args.is_empty()
+                    && self.element(path, field).is_ok_and(|(_, ty)| container(ty)) =>
+            {
+                let element = Expr::BorrowIndex(path.clone(), index.clone(), field.clone(), false);
+                return Ok(Some(copy_of(element)));
+            }
+            _ => {}
         }
         if let Some(call) = self.bytes_call(expr) {
             return Ok(Some(call));

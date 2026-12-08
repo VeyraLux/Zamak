@@ -453,8 +453,9 @@ const GLOBALS: &[(&str, &str)] = &[
     ("f64", "fn f64(n: i64) -> f64"),
 ];
 const LIST_METHODS: &[&str] = &[
-    "len", "push", "pop", "insert", "remove", "swap", "reverse", "clear", "extend", "sort",
-    "sorted", "sort_by", "contains", "index_of", "slice", "sum", "min", "max",
+    "len", "push", "append", "pop", "insert", "remove", "swap", "reverse", "clear", "extend",
+    "copy", "sort", "sorted", "sort_by", "contains", "index", "index_of", "count", "slice", "sum",
+    "min", "max",
 ];
 const MAP_METHODS: &[&str] = &[
     "len", "contains", "get", "remove", "keys", "values", "clear",

@@ -255,7 +255,7 @@ true
 
 每个字符串函数都可以当方法用，所以很少需要导入 `std/string`。常用的见[字符串](strings.md)一章，完整列表包括：
 
-- 测量与比较：`len`、`byte_len`、`starts_with`、`ends_with`、`contains`、`count`、`find`、`find_from`。
+- 测量与比较：`len`、`byte_len`、`starts_with`、`ends_with`、`contains`、`count`、`find`、`find_from`、`index`。
 - 变换：`trim`、`lower`、`upper`、`replace`、`repeat`、`pad_left`、`pad_right`、`slice`。
 - 切分与连接：`split`、`words`、`lines`、`join`、`chars`。
 - 转换：`parse_i64`、`parse_f64`、`codepoints`、`from_code`、`encode`、`bytes`、`from_bytes`。

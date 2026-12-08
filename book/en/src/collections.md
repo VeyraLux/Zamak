@@ -72,6 +72,7 @@ fn main():
 | `xs.remove(x)` | Removes the first element equal to `x`. It's an error if there's none. |
 | `xs.extend(ys)` | Moves all of `ys` to the end. |
 | `xs.reverse()`, `xs.clear()`, `xs.swap(i, j)` | Reverse, empty, and swap in place. |
+| `xs.copy()` | Returns a copy. Changing the copy leaves `xs` as it was. |
 
 ### Search, sort, and summarize
 
@@ -81,7 +82,8 @@ These work on lists of numbers, booleans, and strings:
 fn main():
     let xs: [i64] = [4, 1, 3, 1]
     println(3 in xs)
-    println(xs.index_of(1))
+    println(xs.index(1))
+    println(xs.count(1))
     println(sorted(xs))
     println(f"min {min(xs)}, max {max(xs)}, sum {sum(xs)}")
     println(xs[1:3])
@@ -93,13 +95,17 @@ fn main():
 ```text
 true
 1
+2
 [1, 1, 3, 4]
 min 1, max 4, sum 9
 [1, 3]
 ["Ada", "Grace", "Linus"]
 ```
 
-`sorted(xs)` returns a sorted copy, and `xs.sort()` sorts in place. Both are stable. A slice `xs[a:b]` copies part of the list, as in Python.
+- `xs.index(x)` is the position of the first element equal to `x`. When there's none, the program stops, as in Python. `xs.index_of(x)` returns -1 instead.
+- `xs.count(x)` counts the elements equal to `x`.
+- `sorted(xs)` returns a sorted copy, and `xs.sort()` sorts in place. Both are stable.
+- A slice `xs[a:b]` copies part of the list, as in Python.
 
 To sort any list, including a list of structs, give `sort_by` a function that returns `true` when `a` goes first:
 

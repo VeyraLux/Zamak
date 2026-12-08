@@ -19,8 +19,8 @@ fn main() -> !string:
             env.exit(1)
 
     let header = &records[0]
-    let category_at = header.index_of("category")
-    let amount_at = header.index_of("amount")
+    let category_at = header.index("category")
+    let amount_at = header.index("amount")
     let mut totals: {string: i64} = {}
 
     for number in range(1, len(records)):

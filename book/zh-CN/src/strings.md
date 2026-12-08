@@ -247,7 +247,7 @@ true
 ababab
 ```
 
-`find` 返回第一个匹配的字符位置，找不到时返回 `-1`；`s.find(sub, start)` 从第 `start` 个字符开始找，`rfind` 找最后一个匹配。Python 的方法名都能用：`strip`、`lstrip`、`rstrip`、`startswith`、`endswith`、`removeprefix`、`removesuffix`、`capitalize`、`title`、`center`、`zfill`、`isdigit`、`isalpha`、`isspace`、`isupper`、`islower`、`ljust` 和 `rjust`。
+`find` 返回第一个匹配的字符位置，找不到时返回 `-1`；`s.find(sub, start)` 从第 `start` 个字符开始找，`rfind` 找最后一个匹配。`s.index(sub)` 和 `find` 一样，只是找不到时程序停下，与 Python 相同。Python 的方法名都能用：`strip`、`lstrip`、`rstrip`、`startswith`、`endswith`、`removeprefix`、`removesuffix`、`capitalize`、`title`、`center`、`zfill`、`isdigit`、`isalpha`、`isspace`、`isupper`、`islower`、`ljust` 和 `rjust`。
 
 ## 切分与连接
 

@@ -72,6 +72,7 @@ fn main():
 | `xs.remove(x)` | 删掉第一个等于 `x` 的元素；没有时是运行时错误。 |
 | `xs.extend(ys)` | 把 `ys` 全部移到末尾。 |
 | `xs.reverse()`、`xs.clear()`、`xs.swap(i, j)` | 就地反转、清空、交换。 |
+| `xs.copy()` | 返回一份副本。改副本不影响 `xs`。 |
 
 ### 查找、排序与统计
 
@@ -81,7 +82,8 @@ fn main():
 fn main():
     let xs: [i64] = [4, 1, 3, 1]
     println(3 in xs)
-    println(xs.index_of(1))
+    println(xs.index(1))
+    println(xs.count(1))
     println(sorted(xs))
     println(f"min {min(xs)}, max {max(xs)}, sum {sum(xs)}")
     println(xs[1:3])
@@ -93,13 +95,17 @@ fn main():
 ```text
 true
 1
+2
 [1, 1, 3, 4]
 min 1, max 4, sum 9
 [1, 3]
 ["Ada", "Grace", "Linus"]
 ```
 
-`sorted(xs)` 返回排好序的副本，`xs.sort()` 就地排序，两者都是稳定排序。切片 `xs[a:b]` 复制列表的一部分，与 Python 相同。
+- `xs.index(x)` 是第一个等于 `x` 的元素的位置。没有时程序停下，与 Python 相同。`xs.index_of(x)` 则返回 -1。
+- `xs.count(x)` 数出等于 `x` 的元素个数。
+- `sorted(xs)` 返回排好序的副本，`xs.sort()` 就地排序，两者都是稳定排序。
+- 切片 `xs[a:b]` 复制列表的一部分，与 Python 相同。
 
 要给任意列表排序（包括结构体列表），就给 `sort_by` 一个函数，`a` 应该排在前面时返回 `true`：
 

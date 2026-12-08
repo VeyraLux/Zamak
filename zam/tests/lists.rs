@@ -252,7 +252,7 @@ fn list_and_map_methods() {
     let source = include_str!("../../examples/collections/listops.zm");
     assert_eq!(
         stdout(&case.run(source)),
-        "sorted: 1 2 3 5 8 9\ntrue\n5\n-1\nremoved 2\nedited: 0 1 3 5 8 9 10\nreversed: 10 9 8 5 3 1 0\nmiddle: 9 8 5\n9\n0\nBob;amy;bob;mia;\ntrue\nfirst Bob\n-1.0 0.5 2.5\nages: 30 25\n0\n"
+        "sorted: 1 2 3 5 8 9\ntrue\n5\n-1\n5\nremoved 2\nedited: 0 1 3 5 8 9 10\nreversed: 10 9 8 5 3 1 0\nmiddle: 9 8 5\n9\n0\nbackup: 1 2 3 5 8 9\nBob;amy;bob;mia;\ntrue\n1\nfirst Bob\n-1.0 0.5 2.5\nages: 30 25\n0\n"
     );
     // 排序稳定：-0.0 与 0.0 保持原顺序；NaN 排在最后；字符串元素移出与清空都不泄漏。
     let output = case.run(
@@ -309,6 +309,99 @@ fn list_and_map_methods() {
             "use after move: s",
         ),
         ("let xs: [i64] = [1]\n    xs.reverse()", "immutable"),
+    ] {
+        let source = format!("struct P:\n    x: i64\nfn main():\n    {body}\n");
+        rejected(&case.run(&source), message, &source);
+    }
+}
+
+#[test]
+fn python_index_count_and_copy() {
+    // 期望值是 Python 3 对同样输入的输出。`index` 找不到时停下程序（`index_of` 返回 -1）；
+    // 容器的 `copy()` 得到独立的一份；结构体自己的 copy 方法照常调用。
+    let case = Case::new("lists", "python-index");
+    let output = case.run(
+        r#"struct Doc:
+    n: i64
+
+    fn copy(&self) -> i64:
+        self.n * 2
+
+struct Bag:
+    tags: [string]
+
+fn copied(xs: &[i64]) -> [i64]:
+    xs.copy()
+
+fn main():
+    let xs: [i64] = [3, 1, 3, 2]
+    println(xs.index(3))
+    println(xs.index(2))
+    println(xs.count(3))
+    println(xs.count(9))
+    let empty: [string] = []
+    println(empty.count("a"))
+    let words = ["a", "b", "a"]
+    println(words.index("b"))
+    println(words.count("a"))
+    let data = "a,a".encode()
+    println(data.count(97))
+    println(data.index(44))
+    println(data.index_of(300))
+    let mut ys = xs.copy()
+    ys.append(7)
+    println(xs)
+    println(ys)
+    println(copied(xs))
+    let m = {"a": 1}
+    let mut m2 = m.copy()
+    m2["b"] = 2
+    println(len(m))
+    println(len(m2))
+    let s = {1, 2}
+    let mut s2 = s.copy()
+    s2.add(3)
+    println(len(s))
+    println(len(s2))
+    let grid = [[1, 2], [3]]
+    let mut row = grid[0].copy()
+    row.append(9)
+    println(grid)
+    println(row)
+    let bag = Bag(tags: ["x"])
+    let mut tags = bag.tags.copy()
+    tags.append("y")
+    println(bag.tags)
+    println(tags)
+    let d = Doc(n: 21)
+    println(d.copy())
+    let fruit = "banana"
+    println(fruit.index("na"))
+    let hello = "你好世界"
+    println(hello.index("世"))
+"#,
+    );
+    assert_eq!(
+        stdout(&output),
+        "0\n3\n2\n0\n0\n1\n2\n2\n1\n-1\n[3, 1, 3, 2]\n[3, 1, 3, 2, 7]\n[3, 1, 3, 2]\n1\n2\n2\n3\n[[1, 2], [3]]\n[1, 2, 9]\n[\"x\"]\n[\"x\", \"y\"]\n42\n2\n2\n"
+    );
+    for (body, message) in [
+        (
+            "let xs: [i64] = [1, 2]\n    println(xs.index(5))",
+            "zam: list.index(x): x is not in the list",
+        ),
+        (
+            "let xs: [string] = []\n    println(xs.index(\"a\"))",
+            "zam: list.index(x): x is not in the list",
+        ),
+        (
+            "let s = \"abc\"\n    println(s.index(\"z\"))",
+            "zam: s.index(sub): sub is not in the string",
+        ),
+        (
+            "let ps: [P] = []\n    println(ps.count(P(x: 1)))",
+            "struct elements have no natural order",
+        ),
     ] {
         let source = format!("struct P:\n    x: i64\nfn main():\n    {body}\n");
         rejected(&case.run(&source), message, &source);
