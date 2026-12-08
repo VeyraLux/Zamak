@@ -1728,6 +1728,152 @@ static INSTANCES: std::sync::RwLock<BTreeMap<String, Function>> =
 static INSTANCE_ARGS: std::sync::RwLock<BTreeMap<String, Vec<Type>>> =
     std::sync::RwLock::new(BTreeMap::new());
 
+/// 谁要了这个副本：实例名 → （请求它的函数, 那条语句的位置）。副本出错时 `function_error`
+/// 顺着它找回用户自己的代码。副本是共用的，一次检查里只记第一次请求。
+static INSTANCE_SITES: std::sync::RwLock<BTreeMap<String, (String, SourcePosition)>> =
+    std::sync::RwLock::new(BTreeMap::new());
+
+/// 每次检查项目前清空 `INSTANCE_SITES`：副本表在语言服务器里一直留着，用户改了代码以后，
+/// 要这个副本的语句换了位置，旧的记录会指错行。
+pub fn forget_instance_sites() {
+    INSTANCE_SITES.write().expect("instance sites").clear();
+}
+
+/// 记下当前的 `SITE` 要了 `instance`，新生成和复用的副本都记。
+fn note_site(instance: &str) {
+    if let Some(site) = SITE.with(|site| site.borrow().clone()) {
+        INSTANCE_SITES
+            .write()
+            .expect("instance sites")
+            .entry(instance.to_owned())
+            .or_insert(site);
+    }
+}
+
+thread_local! {
+    /// 正在检查或改写的函数与语句位置，`instance_full` 生成新副本时记进 `INSTANCE_SITES`。
+    static SITE: std::cell::RefCell<Option<(String, SourcePosition)>> =
+        const { std::cell::RefCell::new(None) };
+    /// 正在改写的外部副本（模板在库里或另一个文件里）嵌套了几层：只有最外层（用户直接调用的
+    /// 那个）在报错前写上副本名。
+    static FOREIGN_DEPTH: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// 在 `function` 里做事期间把 `SITE` 设成它，结束（包括出错返回）时恢复原值。
+struct SiteGuard(Option<(String, SourcePosition)>);
+
+impl SiteGuard {
+    fn enter(function: &str, position: SourcePosition) -> SiteGuard {
+        SiteGuard(SITE.with(|site| site.replace(Some((function.to_owned(), position)))))
+    }
+}
+
+impl Drop for SiteGuard {
+    fn drop(&mut self) {
+        SITE.with(|site| *site.borrow_mut() = self.0.take());
+    }
+}
+
+/// 当前函数里的语句换了：之后生成的副本记在这一行。
+fn site_at(position: SourcePosition) {
+    SITE.with(|site| {
+        if let Some((_, at)) = site.borrow_mut().as_mut() {
+            *at = position;
+        }
+    });
+}
+
+/// 改写外部副本的函数体期间多算一层 `FOREIGN_DEPTH`。
+struct ForeignLevel;
+
+impl ForeignLevel {
+    fn enter() -> ForeignLevel {
+        FOREIGN_DEPTH.with(|depth| depth.set(depth.get() + 1));
+        ForeignLevel
+    }
+}
+
+impl Drop for ForeignLevel {
+    fn drop(&mut self) {
+        FOREIGN_DEPTH.with(|depth| depth.set(depth.get() - 1));
+    }
+}
+
+/// 改写外部副本的函数体时出的错：去掉那个文件里的位置，由外层按用户那次调用的位置重新标；
+/// 最外层（用户直接调用的副本）在前面写上副本名，例如 `json.decode[ui.Label]: ...`。
+fn from_elsewhere(instance: &str, error: String, outermost: bool) -> String {
+    let error = match error.split_once(": ") {
+        Some((position, rest)) if position.starts_with("line ") => rest.to_owned(),
+        _ => error,
+    };
+    if !outermost {
+        return error;
+    }
+    let structs: BTreeMap<String, Struct> = STRUCT_TABLE
+        .read()
+        .expect("struct table")
+        .values()
+        .cloned()
+        .collect();
+    format!("{}: {error}", function_label(instance, &structs))
+}
+
+/// 报错开头的函数：普通函数是 `模块:函数`；泛型副本写成 `模块:f[P]`。副本的模块只供
+/// project.rs 找到文件，找到后由 `located_function` 去掉。
+fn report_head(name: &str, structs: &BTreeMap<String, Struct>) -> String {
+    if INSTANCE_ARGS
+        .read()
+        .expect("instance args")
+        .contains_key(name)
+    {
+        let module = name.split(':').next().unwrap_or(name);
+        format!("{module}:{}", function_label(name, structs))
+    } else {
+        name.to_owned()
+    }
+}
+
+/// 检查一个函数出错时的整条报错。标准库或依赖包里泛型函数的副本出错时，用户改不了库的代码，
+/// 库里的行号对他没有用：顺着“谁要了这个副本”往回找到用户自己的语句，报在那里，并写出用户
+/// 调用的是哪个副本（`json.decode[ui.Label]: ...`）。找不到时报在库的文件和行上。
+fn function_error(
+    name: &str,
+    (line, column): SourcePosition,
+    error: &str,
+    structs: &BTreeMap<String, Struct>,
+) -> String {
+    let instance = |name: &str| {
+        INSTANCE_ARGS
+            .read()
+            .expect("instance args")
+            .contains_key(name)
+    };
+    let module = |name: &str| name.split(':').next().unwrap_or(name).to_owned();
+    if instance(name) && library_module(&module(name)) {
+        let sites = INSTANCE_SITES.read().expect("instance sites");
+        let mut current = name.to_owned();
+        let mut label = function_label(name, structs);
+        // 请求者总是比副本先生成，所以链上不会有环；步数上限只是保险。
+        for _ in 0..=sites.len() {
+            let Some((requester, (line, column))) = sites.get(&current) else {
+                break;
+            };
+            if !library_module(&module(requester)) {
+                let head = report_head(requester, structs);
+                return format!("line {line}, column {column}: {head}: {label}: {error}");
+            }
+            // 库里普通函数要的副本：是库自己的问题，报在库里。
+            if !instance(requester) {
+                break;
+            }
+            label = function_label(requester, structs);
+            current = requester.clone();
+        }
+    }
+    let head = report_head(name, structs);
+    format!("line {line}, column {column}: {head}: {error}")
+}
+
 /// 报错开头标出的函数名：泛型函数的副本写成用户看得懂的 `f[P]`、`json.encode[Store]`
 /// （实例名里方括号中是内部的类型编号）。其他函数原样返回，由显示层按需去掉模块名。
 fn function_label(name: &str, structs: &BTreeMap<String, Struct>) -> String {
@@ -2169,6 +2315,7 @@ fn instance_full(
         }
     }
     let instance = format!("{name}[{}]", types.join(", "));
+    note_site(&instance);
     if INSTANCES
         .read()
         .expect("instance table")
@@ -2202,7 +2349,29 @@ fn instance_full(
         .expect("instance table")
         .insert(instance.clone(), function.clone());
     // 副本里的 `thread.spawn` 与按标注推断的调用：类型参数换成具体类型之后才能改写。
-    rewrite_block(functions, &mut function.body)?;
+    // 模板在库里，或者在项目的另一个文件里时，函数体里的行号不属于请求者的文件。
+    let module = name.split(':').next().unwrap_or(name);
+    let requester = SITE.with(|site| {
+        site.borrow()
+            .as_ref()
+            .map(|(function, _)| function.split(':').next().unwrap_or(function).to_owned())
+    });
+    let foreign = library_module(module) || requester.is_some_and(|other| other != module);
+    let outermost = FOREIGN_DEPTH.with(|depth| depth.get()) == 0;
+    let rewritten = {
+        let _site = SiteGuard::enter(&instance, template.position);
+        let _level = foreign.then(ForeignLevel::enter);
+        rewrite_block(functions, &mut function.body)
+    };
+    if let Err(error) = rewritten {
+        // 没改写完的副本不留在表里：否则下一轮检查会再查一遍它的函数体，同一处报两次。
+        INSTANCES.write().expect("instance table").remove(&instance);
+        return Err(if foreign {
+            from_elsewhere(&instance, error, outermost)
+        } else {
+            error
+        });
+    }
     INSTANCES
         .write()
         .expect("instance table")
@@ -2984,6 +3153,7 @@ pub fn rewrite_block(
     block: &mut Block,
 ) -> Result<(), String> {
     for (instruction, position) in block.iter_mut() {
+        site_at(*position);
         rewrite_let(functions, instruction).map_err(|error| at_position(error, *position))?;
     }
     // `xs.pop(i)`：列表方法按实参个数选版本，带下标的叫 `$pop_at`（结构体自己的 pop 照旧，见
@@ -3017,6 +3187,19 @@ pub fn rewrite_block(
         Ok(())
     })?;
     visit_exprs_mut(block, &mut |expr| rewrite_spawn(functions, expr))
+}
+
+/// 同 `rewrite_block`，改写的是函数 `name` 的函数体：这期间生成的副本记下是这个函数要的。
+pub fn rewrite_function(
+    functions: &BTreeMap<String, Function>,
+    name: &str,
+    body: &mut Block,
+) -> Result<(), String> {
+    let position = functions
+        .get(name)
+        .map_or((1, 1), |function| function.position);
+    let _site = SiteGuard::enter(name, position);
+    rewrite_block(functions, body)
 }
 
 /// 有类型参数只出现在返回类型里（`fn decode[T](text: &string) -> T`），调用点推断不出来，
@@ -3112,6 +3295,7 @@ fn rewrite_let(
         }
         Instruction::If(_, yes, no) => {
             for (instruction, position) in yes.iter_mut().chain(no.iter_mut()) {
+                site_at(*position);
                 rewrite_let(functions, instruction)
                     .map_err(|error| at_position(error, *position))?;
             }
@@ -3121,6 +3305,7 @@ fn rewrite_let(
         | Instruction::For(_, _, _, body)
         | Instruction::Each(_, _, _, _, body) => {
             for (instruction, position) in body.iter_mut() {
+                site_at(*position);
                 rewrite_let(functions, instruction)
                     .map_err(|error| at_position(error, *position))?;
             }
@@ -3129,6 +3314,7 @@ fn rewrite_let(
         Instruction::Match(_, arms) => {
             for (_, body) in arms {
                 for (instruction, position) in body.iter_mut() {
+                    site_at(*position);
                     rewrite_let(functions, instruction)
                         .map_err(|error| at_position(error, *position))?;
                 }
@@ -10357,6 +10543,7 @@ impl<'a> Checker<'a> {
         let mut terminated = false;
         for (instruction, position) in body {
             self.position = *position;
+            site_at(*position);
             if returned || terminated {
                 return Err("unreachable statement after return".into());
             }
@@ -11000,6 +11187,7 @@ pub fn check(module: &Module, entry: &str) -> Result<(), String> {
         {
             continue;
         }
+        let _site = SiteGuard::enter(name, function.position);
         let mut checker = Checker {
             structs: &module.structs,
             functions: &module.functions,
@@ -11053,9 +11241,12 @@ pub fn check(module: &Module, entry: &str) -> Result<(), String> {
             Ok(())
         })();
         if let Err(error) = result {
-            let (line, column) = checker.position;
-            let name = function_label(name, &module.structs);
-            errors.push(format!("line {line}, column {column}: {name}: {error}"));
+            errors.push(function_error(
+                name,
+                checker.position,
+                &error,
+                &module.structs,
+            ));
         }
     }
     if errors.is_empty() {

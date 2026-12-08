@@ -1079,6 +1079,7 @@ impl Project {
             format!("{}:main", self.entry)
         };
         // 泛型函数的新副本同理：副本里再调用泛型函数时会生成更多副本，直到不再增加。
+        compiler::forget_instance_sites();
         let result = loop {
             let counts = || {
                 (
@@ -1226,7 +1227,7 @@ impl Project {
         for name in rewrite {
             let mut body =
                 std::mem::take(&mut linked.functions.get_mut(&name).expect("listed").body);
-            let rewritten = compiler::rewrite_block(&linked.functions, &mut body);
+            let rewritten = compiler::rewrite_function(&linked.functions, &name, &mut body);
             linked.functions.get_mut(&name).expect("listed").body = body;
             rewritten.map_err(|error| {
                 self.located_function(error.replacen(": ", &format!(": {name}: "), 1))
@@ -1383,10 +1384,21 @@ impl Project {
         if !position.starts_with("line ") {
             return error;
         }
-        let Some((module, _)) = rest.split_once(':') else {
+        let Some((module, label)) = rest.split_once(':') else {
             return error;
         };
         let module = module.to_string();
+        // 泛型副本的开头写成 `std/json:json.encode[Date]`（见 compiler::report_head）：模块只用来
+        // 找文件，报错里留 `json.encode[Date]`，说明是哪种类型的副本出的错。
+        let error = if label
+            .split(": ")
+            .next()
+            .is_some_and(|head| head.contains('['))
+        {
+            format!("{position}: {label}")
+        } else {
+            error
+        };
         let error = if self.single {
             strip_function_module(&error)
         } else {

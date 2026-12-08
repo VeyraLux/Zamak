@@ -540,7 +540,7 @@ fn diagnostic(entry: &str, error: &str) -> Diagnostic {
     // `message` 会留着这个前缀；classify 按句子开头匹配，先去掉它再分。
     let body = match message.split_once(": ") {
         Some((head, tail)) if identifier(head, true) => tail.to_owned(),
-        _ => message.clone(),
+        _ => after_instance(&message).unwrap_or(&message).to_owned(),
     };
     let (code, category, suggestion) = classify(&body);
     Diagnostic {
@@ -553,6 +553,32 @@ fn diagnostic(entry: &str, error: &str) -> Diagnostic {
         message,
         suggestion,
     }
+}
+
+/// 报错开头是泛型副本的名字（`json.decode[ui.Label]: ...`）时，返回名字后面的部分。名字的
+/// 结尾按方括号配对来找：类型里可能有 `: `，例如 `json.encode[{string: i64}]`。
+fn after_instance(message: &str) -> Option<&str> {
+    let open = message.find('[')?;
+    if !message[..open]
+        .split('.')
+        .all(|part| identifier(part, false))
+    {
+        return None;
+    }
+    let mut depth = 0;
+    for (at, c) in message[open..].char_indices() {
+        match c {
+            '[' => depth += 1,
+            ']' => {
+                depth -= 1;
+                if depth == 0 {
+                    return message[open + at + 1..].strip_prefix(": ");
+                }
+            }
+            _ => {}
+        }
+    }
+    None
 }
 
 /// 把 Python 的内置名写成未知函数/变量时，在报错末尾补上 Zamak 的写法。

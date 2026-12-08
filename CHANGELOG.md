@@ -45,6 +45,7 @@ and this file is the source for the text of each GitHub release.
 - **No `std/ui` callback runs after `ui.quit()`.** On Linux, a timer callback that took longer than its interval could run once more after it called `ui.quit()`, because GTK quits only when the event loop is idle and a due timer comes first. Windows didn't do this. Now `ui.quit()` and closing the window stop all callbacks right away on every platform (#58).
 - **Type errors write generic types as you do.** A mismatch with a generic type said `Option[Int]` or `Option[Owned]`, the compiler's internal names, and now says `Option[i64]` and `Option[string]`; editor hovers changed the same way. Returning or assigning a struct of the wrong type said only `struct type mismatch`, and now says `type mismatch: this value is Point, but Line is expected` (#61).
 - **`std/datetime` writes the seconds of a UTC offset.** An offset such as Shanghai's local mean time before 1901, `+08:05:43`, printed as `+08:05` in `isoformat()` and `+0805` in `strftime("%z")`, which dropped the seconds. They now print as `+08:05:43` and `+080543`, as in Python (#60).
+- **Errors inside a generic function from another file point at your call.** When `json.decode`, `json.encode`, or a generic function in another module of your project failed for the type you gave it, the error showed your file with a line number from the other file (`main.zm:138:5` in an 8-line file), or line `1:1`. It now points at the statement in your code that called the function, and starts with the call's type, as in `json.decode[ui.Label]: ui.Label has private fields, so only std/ui can build it`. The message `type mismatch: fn(i64) -> i64 cannot be converted to or from JSON` also has its Chinese text now (#59).
 
 ## 0.2.3
 
@@ -477,6 +478,7 @@ this preview.
 - **`ui.quit()` 之后不再运行任何 `std/ui` 回调。** Linux 上，定时器回调比间隔还慢时，调用 `ui.quit()` 之后还会再跑一次：GTK 要等事件循环空闲才退出，而到点的定时器排在前面。Windows 上没有这个问题。现在三个平台上 `ui.quit()` 和关窗口都会立刻停掉所有回调 (#58)。
 - **类型报错里的泛型类型按源码写法显示。** 以前和泛型类型对不上时，报错写的是编译器内部的名字 `Option[Int]`、`Option[Owned]`，现在写 `Option[i64]`、`Option[string]`，编辑器悬停提示也一样。返回或赋值的结构体类型不对时，以前只说 `struct type mismatch`，现在说 `类型不匹配：这个值是 Point，这里需要 Line` (#61)。
 - **`std/datetime` 写出 UTC 偏移里的秒。** 像上海 1901 年以前的地方时 `+08:05:43` 这样的偏移，以前 `isoformat()` 写成 `+08:05`、`strftime("%z")` 写成 `+0805`，把秒丢掉了。现在写成 `+08:05:43` 和 `+080543`，同 Python (#60)。
+- **另一个文件里的泛型函数出错时，报错指向你的调用。** `json.decode`、`json.encode` 或项目里另一个模块的泛型函数对你给的类型不适用时，以前报错写的是你的文件、行号却是那个文件里的（8 行的 `main.zm` 报 `main.zm:138:5`），或者是 `1:1`。现在指向你代码里调用它的那条语句，开头写出调用的类型，例如 `json.decode[ui.Label]: ui.Label 有私有字段，只有 std/ui 能构造它`。`type mismatch: fn(i64) -> i64 cannot be converted to or from JSON` 这句也有了中文 (#59)。
 
 ## 0.2.3（中文）
 

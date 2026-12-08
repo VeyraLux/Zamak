@@ -461,6 +461,8 @@ static TABLE: &[(&str, &str)] = &[
     ("% has private fields, so only % can build it", "{0} 有私有字段，只有 {1} 能构造它"),
     ("% is read-only outside %", "{0} 在 {1} 之外只读"),
     ("% has private fields, so it can't be written as JSON", "{0} 有私有字段，不能写成 JSON"),
+    ("type mismatch: % cannot be converted to or from JSON", "类型不匹配：{0} 不能和 JSON 互相转换"),
+    ("use numbers, booleans, strings, lists, maps with string or i64 keys, structs, enums and Option", "请用数字、布尔值、字符串、列表、键是 string 或 i64 的字典、结构体、枚举和 Option"),
     ("store plain values instead, such as strings and numbers", "请改存普通的值，例如字符串和数字"),
     ("convert it to strings, numbers or a struct of your own before passing it to json", "传给 json 之前，先把它转成字符串、数字或你自己的结构体"),
     ("a struct with private fields can only be changed by its own module", "有私有字段的结构体只有它自己的模块能改"),

@@ -752,6 +752,128 @@ fn project_check_errors_report_module_path() {
     fs::remove_dir_all(root).unwrap();
 }
 
+/// 泛型函数的副本（`json.decode[ui.Label]`）出错时，用户改不了标准库的代码：报错指向用户要
+/// 这个副本的那条语句，并写出是哪个副本。以前文件是用户的、行号却是库里的（`main.zm:138`），
+/// 或者是合成函数体的 `1:1`。
+#[test]
+fn errors_inside_generic_copies_point_at_the_users_call() {
+    let check = |input: &std::path::Path| {
+        let output = Command::new(env!("CARGO_BIN_EXE_zam"))
+            .args(["check", "--json"])
+            .arg(input)
+            .output()
+            .unwrap();
+        let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
+        assert!(!output.status.success(), "{stdout}");
+        assert!(!stdout.contains("Record("), "{stdout}");
+        stdout
+    };
+    let expect = |stdout: &str, file: &std::path::Path, line: usize, code: &str, message: &str| {
+        let escaped = file.display().to_string().replace('\\', "\\\\");
+        for field in [
+            format!("\"file\":\"{escaped}\""),
+            format!("\"line\":{line},"),
+            "\"column\":5,".to_string(),
+            format!("\"code\":\"{code}\""),
+            format!("\"message\":\"{message}"),
+        ] {
+            assert!(stdout.contains(&field), "{field} missing from {stdout}");
+        }
+    };
+    let root = std::env::temp_dir().join(format!("zam-copy-location-{}", std::process::id()));
+    fs::create_dir_all(root.join("src")).unwrap();
+
+    // 每段程序的第 10 行是出错的语句；库里对应的行在 100 行以后。
+    let file = root.join("main.zm");
+    let head = "use std/json\nuse std/ui\nuse std/datetime\n\nstruct Job:\n    name: string\n    run: fn(i64) -> i64\n\n";
+    let date = "fn main():\n    let d = datetime.date(2026, 1, 2) catch e:\n        println(e)\n        return\n";
+    let job = "fn main():\n    let j: Job = json.decode(\"{{}}\") catch e:\n        println(e)\n        return\n    println(j.name)\n";
+    for (body, code, message) in [
+        // 改写 `let` 时生成的副本出错。
+        (
+            "fn main():\n    let l: ui.Label = json.decode(\"{{}}\") catch e:\n        println(e)\n        return\n    println(l.handle())\n".to_string(),
+            "ZM205",
+            "json.decode[ui.Label]: ui.Label has private fields, so only std/ui can build it",
+        ),
+        (
+            job.to_string(),
+            "ZM200",
+            "json.decode[Job]: type mismatch: fn(i64) -> i64 cannot be converted to or from JSON",
+        ),
+        // 检查副本自己的函数体时出错。
+        (
+            format!("fn show(d: datetime.Date) -> !string:\n    println(json.encode(d)?)\n\n{date}    show(d) catch e:\n        println(e)\n"),
+            "ZM205",
+            "json.encode[datetime.Date]: datetime.Date has private fields",
+        ),
+        // 用户的泛型函数里调用库的泛型函数：两层副本都写出来。
+        (
+            format!("fn save[T](value: &T) -> !string:\n    println(json.encode(value)?)\n\n{date}    save(&d) catch e:\n        println(e)\n"),
+            "ZM205",
+            "save[datetime.Date]: json.encode[datetime.Date]: datetime.Date has private fields",
+        ),
+    ] {
+        fs::write(&file, format!("{head}{body}")).unwrap();
+        expect(&check(&file), &file, 10, code, message);
+    }
+    // 终端里的中文：副本名后面的句子照常翻译，箭头指向用户那一行。
+    fs::write(&file, format!("{head}{job}")).unwrap();
+    let chinese = Command::new(env!("CARGO_BIN_EXE_zam"))
+        .arg("check")
+        .arg(&file)
+        .env("ZAMAK_LANG", "zh")
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&chinese.stderr);
+    for text in [
+        "json.decode[Job]：类型不匹配：fn(i64) -> i64 不能和 JSON 互相转换；请用数字、布尔值",
+        "main.zm:10:5",
+    ] {
+        assert!(stderr.contains(text), "{text} missing from {stderr}");
+    }
+
+    // 项目里另一个文件的泛型函数：检查副本时出错报在那个文件里；改写时出错报在调用处。
+    // util.zm 里 `load` 出错的行（第 10 行）要和 main.zm 里调用它的行（第 8 行）错开，
+    // 否则文件拼错了也测不出来。
+    fs::write(
+        root.join("zam.toml"),
+        "[project]\nname = \"probe\"\nentry = \"src/main.zm\"\nmodules = \"src\"\n",
+    )
+    .unwrap();
+    let util = root.join("src").join("util.zm");
+    fs::write(
+        &util,
+        "use std/json\n\npub fn save[T](value: &T) -> !string:\n    let text = json.encode(value)?\n    println(text)\n\n\n\npub fn load[T](text: &string) -> T!string:\n    let value: T = json.decode(text)?\n    return value\n",
+    )
+    .unwrap();
+    let main = root.join("src").join("main.zm");
+    fs::write(
+        &main,
+        "use std/datetime\nuse util\n\nfn main():\n    let d = datetime.date(2026, 1, 2) catch e:\n        println(e)\n        return\n    util.save(&d) catch e:\n        println(e)\n",
+    )
+    .unwrap();
+    expect(
+        &check(&root),
+        &util,
+        4,
+        "ZM205",
+        "save[datetime.Date]: json.encode[datetime.Date]: datetime.Date has private fields",
+    );
+    fs::write(
+        &main,
+        "use util\n\nstruct Job:\n    name: string\n    run: fn(i64) -> i64\n\nfn main():\n    let j: Job = util.load(\"{{}}\") catch e:\n        println(e)\n        return\n    println(j.name)\n",
+    )
+    .unwrap();
+    expect(
+        &check(&root),
+        &main,
+        8,
+        "ZM200",
+        "load[Job]: type mismatch: fn(i64) -> i64 cannot be converted to or from JSON",
+    );
+    fs::remove_dir_all(root).unwrap();
+}
+
 #[test]
 fn python_habits_get_the_zamak_spelling() {
     // 常见的 Python 写法：报错末尾给出 Zamak 的写法，记号按源码样子显示。
