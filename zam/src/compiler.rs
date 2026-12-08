@@ -9157,7 +9157,7 @@ impl<'a> Checker<'a> {
             Expr::Record(_, fields) => {
                 let (id, declaration) = self.constructor(expr, Some(expected))?;
                 if expected != Type::Record(id) {
-                    return Err("struct type mismatch".into());
+                    return Err(self.mismatch(Type::Record(id), expected));
                 }
                 let declaration = declaration.fields.clone();
                 let mut seen = BTreeSet::new();
@@ -9316,7 +9316,7 @@ impl<'a> Checker<'a> {
                     return Err(format!("cannot move borrowed value {name}"));
                 }
                 if ty != expected {
-                    return Err("struct type mismatch".into());
+                    return Err(self.mismatch(ty, expected));
                 }
                 if copied(ty) {
                     return Ok(());
@@ -10036,17 +10036,19 @@ impl<'a> Checker<'a> {
             }
             // 其他组合都是类型对不上：说出两边各是什么，例如给 &P 参数传了 5。
             _ => Err(match self.value_type(expr) {
-                Ok(found) => {
-                    let wanted = expected.borrowable().map_or(expected, |(owned, _)| owned);
-                    format!(
-                        "type mismatch: this value is {}, but {} is expected",
-                        type_text(found, self.structs),
-                        type_text(wanted, self.structs)
-                    )
-                }
+                Ok(found) => self.mismatch(found, expected),
                 Err(_) => "type mismatch".into(),
             }),
         }
+    }
+    /// 类型对不上时的报错：说出值是什么、这里要什么（借用参数说它借的类型）。
+    fn mismatch(&self, found: Type, expected: Type) -> String {
+        let wanted = expected.borrowable().map_or(expected, |(owned, _)| owned);
+        format!(
+            "type mismatch: this value is {}, but {} is expected",
+            type_text(found, self.structs),
+            type_text(wanted, self.structs)
+        )
     }
     /// 函数值（局部变量、参数、结构体字段）的错误类型。
     fn value_error(&self, path: &str) -> Result<Option<Type>, String> {
@@ -11116,15 +11118,25 @@ fn struct_module(name: &str) -> &str {
 }
 
 fn record_text(id: u64, structs: &BTreeMap<String, Struct>) -> String {
+    // 泛型实例的名字里，类型实参是内部写法（`Option[Int]`），显示时按源码写法重拼：`Option[i64]`。
+    if let Some((template, args, _)) = instance_of(id) {
+        let args: Vec<String> = args.iter().map(|ty| type_text(*ty, structs)).collect();
+        return format!("{}[{}]", record_name_text(&template), args.join(", "));
+    }
     let Some(name) = structs.keys().find(|name| record_id(name) == id) else {
         return format!("#{id}");
     };
+    record_name_text(name)
+}
+
+/// 结构体全名的显示写法：内置的和本模块的只写短名，标准库的写成 `datetime.Date`。
+fn record_name_text(name: &str) -> String {
     match name.split_once(':') {
         Some((module, short)) => match module.strip_prefix("std/") {
             Some("core") | None => short.to_owned(),
             Some(module) => format!("{}.{short}", module.trim_start_matches('_')),
         },
-        None => name.clone(),
+        None => name.to_owned(),
     }
 }
 

@@ -342,3 +342,79 @@ fn errors_in_generic_functions_name_the_function_not_the_instance() {
         "{stderr}"
     );
 }
+
+#[test]
+fn type_mismatches_write_types_as_the_source_does() {
+    // Generic instances are named internally with `Int` and `Owned`, and that name
+    // used to reach the message (`Option[Int]`); a struct of the wrong type said only
+    // "struct type mismatch". Each function reports its first error.
+    let case = common::Case::new("errors", "mismatch-names");
+    let source = r#"struct Point:
+    x: i64
+    y: i64
+
+struct Line:
+    a: i64
+
+struct Pair[A, B]:
+    first: A
+    second: B
+
+struct Task:
+    title: string
+    due: Option[string]
+
+fn wrong_let():
+    let x: Option[i64] = "a"
+    println(x.is_some())
+
+fn wrong_field():
+    let t = Task(title="a", due=5)
+    println(t.title)
+
+fn wrong_return(p: Point) -> Option[i64]:
+    return p
+
+fn wrong_literal():
+    let l: Line = Point(x: 1, y: 2)
+    println(l.a)
+
+fn wrong_pair():
+    let p: Pair[string, [i64]] = 5
+    println(p.first)
+
+fn main():
+    wrong_let()
+"#;
+    let output = case.run(source);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success());
+    for expected in [
+        "type mismatch: this value is string, but Option[i64] is expected",
+        "type mismatch: this value is i64, but Option[string] is expected",
+        "type mismatch: this value is Point, but Option[i64] is expected",
+        "type mismatch: this value is Point, but Line is expected",
+        "type mismatch: this value is i64, but Pair[string, [i64]] is expected",
+    ] {
+        assert!(
+            stderr.contains(expected),
+            "missing {expected:?} in {stderr}"
+        );
+    }
+    assert!(
+        !stderr.contains("Int]") && !stderr.contains("Owned") && !stderr.contains("struct type"),
+        "{stderr}"
+    );
+
+    let chinese = Command::new(env!("CARGO_BIN_EXE_zam"))
+        .arg("check")
+        .arg(case.path("main.zm"))
+        .env("ZAMAK_LANG", "zh")
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&chinese.stderr);
+    assert!(
+        stderr.contains("类型不匹配：这个值是 Point，这里需要 Option[i64]"),
+        "{stderr}"
+    );
+}

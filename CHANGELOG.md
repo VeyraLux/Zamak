@@ -40,6 +40,7 @@ and this file is the source for the text of each GitHub release.
 - **A character of a string, `s[i]`, works as an argument and as a method receiver.** Passing `s[i]` to a `&string` parameter, as in `show(s[i])` or `int(s[i])`, stopped the compiler with an internal error, and `s[i].upper()` reported `s is not a list or map` (#52).
 - **`std/datetime` keeps years from 1 to 9999, as in Python.** `datetime.date(0, 1, 1)` used to give `0000-01-01`, and `date_from_iso("+123-01-01")` read the year as 123. Now `date` and `datetime` fail with `year 0 is out of range (1..9999)`, ISO text takes ASCII digits only, with two digits for each of the hour, minute, and second and a time zone below 24 hours, and arithmetic that goes past the range stops the program with `date value out of range`, like Python's `OverflowError` (#50).
 - **No `std/ui` callback runs after `ui.quit()`.** On Linux, a timer callback that took longer than its interval could run once more after it called `ui.quit()`, because GTK quits only when the event loop is idle and a due timer comes first. Windows didn't do this. Now `ui.quit()` and closing the window stop all callbacks right away on every platform (#58).
+- **Type errors write generic types as you do.** A mismatch with a generic type said `Option[Int]` or `Option[Owned]`, the compiler's internal names, and now says `Option[i64]` and `Option[string]`; editor hovers changed the same way. Returning or assigning a struct of the wrong type said only `struct type mismatch`, and now says `type mismatch: this value is Point, but Line is expected` (#61).
 
 ## 0.2.3
 
@@ -467,6 +468,7 @@ this preview.
 - **字符串里的单个字符 `s[i]` 能当参数、能调方法了。** 把 `s[i]` 传给 `&string` 参数，比如 `show(s[i])` 或 `int(s[i])`，以前会让编译器内部出错退出；`s[i].upper()` 会报 `s 不是列表或字典` (#52)。
 - **`std/datetime` 的年份限定在 1 到 9999，同 Python。** 以前 `datetime.date(0, 1, 1)` 得到 `0000-01-01`，`date_from_iso("+123-01-01")` 把年份读成 123。现在 `date` 和 `datetime` 报错 `year 0 is out of range (1..9999)`；ISO 文字只接受 ASCII 数字，时、分、秒各两位，时区不到 24 小时；加减超出范围时程序停下，报 `date value out of range`，同 Python 的 `OverflowError` (#50)。
 - **`ui.quit()` 之后不再运行任何 `std/ui` 回调。** Linux 上，定时器回调比间隔还慢时，调用 `ui.quit()` 之后还会再跑一次：GTK 要等事件循环空闲才退出，而到点的定时器排在前面。Windows 上没有这个问题。现在三个平台上 `ui.quit()` 和关窗口都会立刻停掉所有回调 (#58)。
+- **类型报错里的泛型类型按源码写法显示。** 以前和泛型类型对不上时，报错写的是编译器内部的名字 `Option[Int]`、`Option[Owned]`，现在写 `Option[i64]`、`Option[string]`，编辑器悬停提示也一样。返回或赋值的结构体类型不对时，以前只说 `struct type mismatch`，现在说 `类型不匹配：这个值是 Point，这里需要 Line` (#61)。
 
 ## 0.2.3（中文）
 

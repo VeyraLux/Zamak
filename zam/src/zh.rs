@@ -526,7 +526,6 @@ static TABLE: &[(&str, &str)] = &[
     ("type mismatch: %", "类型不匹配：{0}"),
     ("type mismatch in constant", "常量的类型不匹配"),
     ("type mismatch: this value is %, but % is expected", "类型不匹配：这个值是 {0}，这里需要 {1}"),
-    ("struct type mismatch", "结构体类型不匹配"),
     ("field type mismatch", "字段类型不匹配"),
     ("array length or element type mismatch", "数组的长度或元素类型不匹配"),
     ("return type mismatch for %", "{0} 的返回类型不匹配"),
