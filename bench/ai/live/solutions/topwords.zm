@@ -1,0 +1,40 @@
+use std/env
+use std/io
+
+struct Entry:
+    word: string
+    count: i64
+
+fn is_letter(ch: &string) -> bool:
+    (ch >= "a" and ch <= "z") or (ch >= "A" and ch <= "Z")
+
+fn main() -> !string:
+    let args = env.args()
+
+    if len(args) != 1 or not args[0].isdigit() or int(args[0])? == 0:
+        io.eprintln("usage: topwords N")
+        env.exit(2)
+
+    let n = int(args[0])?
+    let text = io.read_all()?
+    # 同一个词第一次出现时记下它在 entries 里的位置，并列时保持这个顺序。
+    let mut index: {string: i64} = {}
+    let mut entries: [Entry] = []
+    let mut word = ""
+
+    for ch in text + " ":
+        if is_letter(ch):
+            word += ch.lower()
+        elif word != "":
+            if word in index:
+                entries[index[word]].count += 1
+            else:
+                index[word] = len(entries)
+                entries.append(Entry(word: word, count: 1))
+
+            word = ""
+
+    entries.sort_by(fn(a, b): a.count > b.count)
+
+    for i in range(min(n, len(entries))):
+        print(f"{entries[i].count} {entries[i].word}")

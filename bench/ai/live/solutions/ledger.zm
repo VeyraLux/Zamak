@@ -1,0 +1,67 @@
+use std/env
+use std/io
+
+# "12.5" -> 1250，"-0.75" -> -75。金额用整数分来算，结果精确。
+fn parse_cents(text: &string) -> i64!string:
+    let negative = text.startswith("-")
+    let body = text.removeprefix("-")
+    let parts = body.split(".")
+
+    if len(parts) > 2 or parts[0] == "" or not parts[0].isdigit():
+        fail "bad amount"
+
+    let mut cents = int(parts[0])? * 100
+
+    if len(parts) == 2:
+        let fraction = parts[1]
+
+        if len(fraction) < 1 or len(fraction) > 2 or not fraction.isdigit():
+            fail "bad amount"
+
+        cents += int(fraction.ljust(2, "0"))?
+
+    if negative:
+        return -cents
+
+    cents
+
+fn money(cents: i64) -> string:
+    let sign = if cents < 0: "-" else: ""
+    let a = abs(cents)
+    f"{sign}{a // 100}.{a % 100:02}"
+
+fn main() -> !string:
+    let text = io.read_all()?
+    let mut balances: {string: i64} = {}
+    let mut number = 0
+
+    for line in text.split("\n"):
+        number += 1
+
+        if line.strip() == "":
+            continue
+
+        let fields = line.split(",")
+
+        if len(fields) != 2:
+            io.eprintln(f"line {number}: invalid")
+            env.exit(1)
+
+        let account = fields[0].strip()
+        let cents = parse_cents(fields[1].strip()) catch e:
+            io.eprintln(f"line {number}: invalid")
+            env.exit(1)
+
+        if account == "":
+            io.eprintln(f"line {number}: invalid")
+            env.exit(1)
+
+        balances[account] = balances.get(account, 0) + cents
+
+    let mut total = 0
+
+    for account in sorted(balances.keys()):
+        print(f"{account}: {money(balances[account])}")
+        total += balances[account]
+
+    print(f"total: {money(total)}")

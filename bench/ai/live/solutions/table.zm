@@ -1,0 +1,47 @@
+use std/env
+use std/io
+
+struct Row:
+    name: string
+    score: string
+
+fn is_integer(s: &string) -> bool:
+    let digits = s.removeprefix("-")
+    digits != "" and digits.isdigit()
+
+fn main() -> !string:
+    let text = io.read_all()?
+    let mut rows: [Row] = []
+    let mut number = 0
+
+    for line in text.split("\n"):
+        number += 1
+
+        if line.strip() == "":
+            continue
+
+        let tab = line.find("\t")
+
+        if tab < 0:
+            io.eprintln(f"line {number}: missing tab")
+            env.exit(1)
+
+        let name = line[:tab].strip()
+        let score = line[tab + 1:].strip()
+
+        if not is_integer(score):
+            io.eprintln(f"line {number}: bad score")
+            env.exit(1)
+
+        rows.append(Row(name: name, score: score))
+
+    # len() 数的是字符，不是字节，所以 "李雷" 的长度是 2。
+    let mut name_width = 0
+    let mut score_width = 0
+
+    for row in &rows:
+        name_width = max(name_width, len(row.name))
+        score_width = max(score_width, len(row.score))
+
+    for row in &rows:
+        print(f"{row.name.ljust(name_width)}  {row.score.rjust(score_width)}")

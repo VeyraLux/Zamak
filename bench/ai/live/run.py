@@ -7,6 +7,7 @@ serialized behind a lock so concurrent model calls cannot distort the compile ti
 Credentials: ZAM_LLM_BASE_URL / ZAM_LLM_API_KEY, or a cc-switch provider via --provider (read at
 runtime from ~/.cc-switch/cc-switch.db; the key is never printed or written to the results).
 
+    python bench/ai/live/run.py --verify-oracles     # check the tests with the Python oracles
     python bench/ai/live/run.py --verify-solutions
     python bench/ai/live/run.py --provider kouri --models deepseek-v4.1-flash claude-opus-5-5-code
 """
@@ -20,6 +21,8 @@ import shutil
 import sqlite3
 import statistics
 import subprocess
+import sys
+import tempfile
 import threading
 import time
 import urllib.error
@@ -111,12 +114,17 @@ def build(language, directory, zam, cache):
 
 
 def run_tests(exe, tests):
+    command = exe if isinstance(exe, list) else [str(exe)]
     for index, test in enumerate(tests):
-        try:
-            result = subprocess.run([str(exe)] + test.get('args', []), capture_output=True,
-                                    input=test.get('stdin', '').encode(), timeout=20)
-        except subprocess.TimeoutExpired:
-            return index, 'timed out after 20 seconds', None
+        # A test may provide files; the program runs in a fresh directory that holds them.
+        with tempfile.TemporaryDirectory(prefix='zam-live-') as cwd:
+            for name, text in test.get('files', {}).items():
+                (Path(cwd) / name).write_bytes(text.encode('utf-8'))
+            try:
+                result = subprocess.run(command + test.get('args', []), capture_output=True,
+                                        input=test.get('stdin', '').encode(), timeout=20, cwd=cwd)
+            except subprocess.TimeoutExpired:
+                return index, 'timed out after 20 seconds', None
         stdout = result.stdout.decode('utf-8', 'replace').replace('\r\n', '\n')
         expected_exit = test.get('exit', 0)
         if stdout != test['stdout'] or result.returncode != expected_exit:
@@ -129,6 +137,8 @@ def describe_failure(task, index, stdout, result):
     lines = [f'Test {index + 1} failed.']
     if test.get('args'):
         lines.append(f'Arguments: {json.dumps(test["args"])}')
+    for name, text in test.get('files', {}).items():
+        lines.append(f'File {name} in the working directory:\n```\n{text}```')
     lines.append(f'Standard input:\n```\n{test.get("stdin", "")}```')
     lines.append(f'Expected standard output:\n```\n{test["stdout"]}```')
     lines.append(f'Expected exit status: {test.get("exit", 0)}')
@@ -226,6 +236,25 @@ def verify_solutions(zam):
     raise SystemExit(1 if failed else 0)
 
 
+def verify_oracles():
+    """Run each task's Python oracle (oracles/<id>.py) against its tests, so a test is checked
+    by an implementation that does not depend on Zamak. Tasks without an oracle are listed."""
+    tasks = json.loads((HERE / 'tasks.json').read_text(encoding='utf-8'))
+    failed = 0
+    for task in tasks:
+        oracle = HERE / 'oracles' / f'{task["id"]}.py'
+        if not oracle.exists():
+            print(f'{task["id"]}: no oracle')
+            continue
+        index, stdout, result = run_tests([sys.executable, '-I', str(oracle)], task['tests'])
+        status = None if index is None else describe_failure(task, index, stdout, result)
+        print(f'{task["id"]}: {"ok" if status is None else "FAIL"}')
+        if status:
+            print(status)
+            failed += 1
+    raise SystemExit(1 if failed else 0)
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--provider')
@@ -237,7 +266,10 @@ def main():
     parser.add_argument('--jobs', type=int, default=6)
     parser.add_argument('--zam', default=shutil.which('zam') or 'zam')
     parser.add_argument('--verify-solutions', action='store_true')
+    parser.add_argument('--verify-oracles', action='store_true')
     args = parser.parse_args()
+    if args.verify_oracles:
+        verify_oracles()
     # Builds run inside per-trial directories, so a relative compiler path must be made absolute.
     if os.sep in args.zam or '/' in args.zam:
         args.zam = str(Path(args.zam).resolve())

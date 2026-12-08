@@ -4,13 +4,22 @@ Can a model that has never seen Zamak write working Zamak programs from a one-pa
 
 ## Method
 
-- **Tasks**: 8 small CLI programs in [tasks.json](tasks.json): integer sum with error reporting, word frequency, bracket matching, run-length encoding, CSV totals, prime counting, line/word reversal, and deduplication. Each task has 2 to 4 tests covering stdin, arguments, stdout and the exit status.
+- **Tasks**: 13 CLI programs in [tasks.json](tasks.json). The first 8 are small: integer sum with error reporting, word frequency, bracket matching, run-length encoding, CSV totals, prime counting, line/word reversal, and deduplication. The other 5 have stricter specs where a careless program goes wrong:
+  - `topwords`: the N most frequent words, with ties kept in first-appearance order.
+  - `ledger`: account balances in exact cents, including amounts past 2^53.
+  - `table`: a two-column table aligned by character count, so `李雷` is 2 wide.
+  - `inventory`: a JSON array decoded into records, with type errors rejected.
+  - `wc`: line, word and byte counts over files and stdin, with a missing file reported and the rest still counted.
+
+  The small tasks have 2 to 4 tests each and the newer ones 6 to 11, covering stdin, arguments, input files, stdout and the exit status. Every test runs in a fresh temporary directory, and a test's `files` are written there first.
 - **Loop**: the model gets the task and replies with a complete program. The harness builds it and runs every test. On a compile error or a failing test it sends back the first error, and the model replies with a corrected program. At most 5 rounds.
-- **Prompts**: Rust and Go get one line naming the language. Zamak also gets [zamak-reference.md](zamak-reference.md) (about 11 KB), since no model has seen the language before.
+- **Prompts**: Rust and Go get one line naming the language. Zamak also gets [zamak-reference.md](zamak-reference.md) (about 42.7 KB), since no model has seen the language before.
 - **Builds**: `zam build`, `rustc --edition 2021` on a single file (no Cargo), and `go build`. Builds run one at a time so concurrent model calls do not distort the timings.
 - **Reference solutions**: [solutions/](solutions) solves every task in Zamak; `--verify-solutions` checks them, which keeps the tasks and expected outputs honest.
+- **Oracles**: [oracles/](oracles) holds a Python program for each newer task. `--verify-oracles` runs them against the same tests, so the expected outputs match what an independent implementation prints, not only what the Zamak solution prints.
 
 ```sh
+python bench/ai/live/run.py --verify-oracles
 python bench/ai/live/run.py --verify-solutions
 ZAM_LLM_BASE_URL=https://... ZAM_LLM_API_KEY=... python bench/ai/live/run.py --models <model> ...
 ```

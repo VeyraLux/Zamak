@@ -1,0 +1,53 @@
+use std/env
+use std/fs
+use std/io
+
+struct Counts:
+    lines: i64
+    words: i64
+    bytes: i64
+
+# 按字节数：行数是 \n 的个数，词是连续的非空白字节（空格、\t、\n、\r 之外）。
+fn count(data: &bytes) -> Counts:
+    let mut c = Counts(lines: 0, words: 0, bytes: len(data))
+    let mut in_word = false
+
+    for b in data:
+        if b == 10:
+            c.lines += 1
+
+        let space = b == 32 or b == 9 or b == 10 or b == 13
+
+        if not space and not in_word:
+            c.words += 1
+
+        in_word = not space
+
+    c
+
+fn main() -> !string:
+    let names = env.args()
+
+    if len(names) == 0:
+        let c = count(io.read_all()?.encode())
+        print(f"{c.lines} {c.words} {c.bytes}")
+        return
+
+    let mut status = 0
+    let mut total = Counts(lines: 0, words: 0, bytes: 0)
+
+    for name in &names:
+        let data = fs.read_bytes(name) catch e:
+            io.eprintln(f"wc: {name}: cannot open")
+            status = 1
+            continue
+        let c = count(data)
+        print(f"{c.lines} {c.words} {c.bytes} {name}")
+        total.lines += c.lines
+        total.words += c.words
+        total.bytes += c.bytes
+
+    if len(names) > 1:
+        print(f"{total.lines} {total.words} {total.bytes} total")
+
+    env.exit(status)

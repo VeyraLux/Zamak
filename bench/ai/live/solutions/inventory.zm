@@ -1,0 +1,33 @@
+use std/env
+use std/io
+use std/json
+
+struct Item:
+    name: string
+    qty: i64
+    price: f64
+
+struct Row:
+    name: string
+    value: f64
+
+fn main() -> !string:
+    let text = io.read_all()?
+    let items: [Item] = json.decode(text) catch e:
+        io.eprintln("invalid input")
+        env.exit(1)
+    let mut rows: [Row] = []
+    let mut total = 0.0
+
+    for item in &items:
+        let value = item.qty * item.price
+        rows.append(Row(name: copy(&item.name), value: value))
+        total += value
+
+    # 金额从高到低，金额相同按名字排。
+    rows.sort_by(fn(a, b): a.value > b.value or (a.value == b.value and a.name < b.name))
+
+    for row in &rows:
+        print(f"{row.name}: {row.value:.2f}")
+
+    print(f"total: {total:.2f}")

@@ -69,5 +69,79 @@
       {"stdin": "", "stdout": "removed 0\n"},
       {"stdin": "x\r\nx\n", "stdout": "x\nremoved 1\n"}
     ]
+  },
+  {
+    "id": "topwords",
+    "spec": "The program takes exactly one command-line argument N, written with decimal digits only and at least 1. Read all of standard input. A word is a maximal run of ASCII letters (A-Z, a-z); every other character, including digits, apostrophes and non-ASCII letters, separates words. Words are compared case-insensitively and printed in lowercase. Print the N most frequent words, one per line, as `<count> <word>`, most frequent first. Words with the same count keep the order in which each word first appears in the input. If there are fewer than N distinct words, print all of them. If the argument is missing, extra, or not a valid N (such as `0`, `-3`, `+3` or `x`), print `usage: topwords N` to standard error and exit with status 2 without printing anything to standard output.",
+    "tests": [
+      {"args": ["2"], "stdin": "the cat and the hat. The end!\n", "stdout": "3 the\n1 cat\n"},
+      {"args": ["10"], "stdin": "b a B c a b\n", "stdout": "3 b\n2 a\n1 c\n"},
+      {"args": ["3"], "stdin": "zeta alpha mid alpha zeta mid end", "stdout": "2 zeta\n2 alpha\n2 mid\n"},
+      {"args": ["2"], "stdin": "don't stop: don't 42times\n", "stdout": "2 don\n2 t\n"},
+      {"args": ["1"], "stdin": "café CAFÉ\n", "stdout": "2 caf\n"},
+      {"args": ["5"], "stdin": "", "stdout": ""},
+      {"args": ["0"], "stdin": "a\n", "stdout": "", "exit": 2},
+      {"args": [], "stdin": "a\n", "stdout": "", "exit": 2},
+      {"args": ["+3"], "stdin": "a\n", "stdout": "", "exit": 2},
+      {"args": ["2", "3"], "stdin": "a\n", "stdout": "", "exit": 2}
+    ]
+  },
+  {
+    "id": "ledger",
+    "spec": "Read lines from standard input, each of the form `account,amount`. Spaces around each field are allowed. Blank lines (empty or only spaces) are ignored. `amount` is a decimal number: an optional `-`, one or more digits, and optionally a `.` followed by one or two digits (for example `12`, `12.5`, `-0.75` or `1234567890123456.78`). Balances must be exact to the cent, even for amounts with 18 significant digits. After reading everything, print one line per account, sorted by account name in byte order, as `<account>: <balance>`, then a final line `total: <sum of all balances>`. Print every amount with exactly two decimals, a leading `-` when it is negative, and no `-` for zero. If a non-blank line does not have exactly two fields, has an empty account, or has an invalid amount, print `line N: invalid` (N is the 1-based line number) to standard error and exit with status 1 without printing anything to standard output.",
+    "tests": [
+      {"stdin": "food, 12.50\nrent,-1000\nfood,0.5\n", "stdout": "food: 13.00\nrent: -1000.00\ntotal: -987.00\n"},
+      {"stdin": "a,0.10\na,0.20\nb,1234567890123456.78\nb,0.01\n", "stdout": "a: 0.30\nb: 1234567890123456.79\ntotal: 1234567890123457.09\n"},
+      {"stdin": "x,-0.50\nx,0.5\n", "stdout": "x: 0.00\ntotal: 0.00\n"},
+      {"stdin": "b,1\nB,2\na,3\n", "stdout": "B: 2.00\na: 3.00\nb: 1.00\ntotal: 6.00\n"},
+      {"stdin": "acc , 7 \n", "stdout": "acc: 7.00\ntotal: 7.00\n"},
+      {"stdin": "\n  \n", "stdout": "total: 0.00\n"},
+      {"stdin": "a,1\nb,1.234\n", "stdout": "", "exit": 1},
+      {"stdin": "a,1\n\nc\n", "stdout": "", "exit": 1},
+      {"stdin": "a,-.5\n", "stdout": "", "exit": 1},
+      {"stdin": ",5\n", "stdout": "", "exit": 1},
+      {"stdin": "a,1,2\n", "stdout": "", "exit": 1}
+    ]
+  },
+  {
+    "id": "table",
+    "spec": "Read lines from standard input and ignore blank lines. Every other line has a name and a score separated by the first tab character; trim spaces around both. The score is an integer: an optional `-` followed by one or more digits. Print the rows in input order as a table: the name left-aligned and padded with spaces to the length of the longest name, then two spaces, then the score right-aligned to the length of the longest score. Lengths count Unicode characters (code points), not bytes: `José` has length 4 and `李雷` has length 2. If a non-blank line has no tab, or its score is not an integer, print an error to standard error and exit with status 1 without printing anything to standard output. Empty input prints nothing.",
+    "tests": [
+      {"stdin": "Bob\t7\nJosé\t1200\n李雷\t-35\n", "stdout": "Bob      7\nJosé  1200\n李雷     -35\n"},
+      {"stdin": "  Ann \t 5 \n", "stdout": "Ann  5\n"},
+      {"stdin": "\n\nZoë\t10\nAl\t9\n", "stdout": "Zoë  10\nAl    9\n"},
+      {"stdin": "", "stdout": ""},
+      {"stdin": "x\t1\ny 2\n", "stdout": "", "exit": 1},
+      {"stdin": "x\t1.5\n", "stdout": "", "exit": 1}
+    ]
+  },
+  {
+    "id": "inventory",
+    "spec": "Read a JSON array from standard input. Each element must be an object with a string field `name`, an integer field `qty` and a number field `price`; other fields are ignored, and fields can come in any order. Strings may contain JSON escapes such as `\\\"` and `\\u00e9`. For each item compute value = qty * price. Print one line per item as `<name>: <value>` with the value rounded to two decimals, sorted by value from highest to lowest; items with the same value are sorted by name in Unicode code point order. Then print `total: <sum of the values>` with two decimals. If the input is not valid JSON, is not an array, or an element is missing a field or has a field of the wrong type (for example a `qty` of 1.5), print `invalid input` to standard error and exit with status 1 without printing anything to standard output. Use only the standard library.",
+    "tests": [
+      {"stdin": "[{\"name\": \"pen\", \"qty\": 3, \"price\": 1.5}, {\"name\": \"book\", \"qty\": 1, \"price\": 12}, {\"name\": \"caf\\u00e9\", \"qty\": 2, \"price\": 2.25}]", "stdout": "book: 12.00\ncafé: 4.50\npen: 4.50\ntotal: 21.00\n"},
+      {"stdin": "[]", "stdout": "total: 0.00\n"},
+      {"stdin": "[{\"price\": 0.1, \"qty\": 3, \"name\": \"a \\\"b\\\"\"}]", "stdout": "a \"b\": 0.30\ntotal: 0.30\n"},
+      {"stdin": "\n[ {\"name\":\"z\",\"qty\":10,\"price\":0.25} ]\n", "stdout": "z: 2.50\ntotal: 2.50\n"},
+      {"stdin": "[{\"name\": \"x\", \"qty\": 2, \"price\": 3, \"color\": \"red\"}]", "stdout": "x: 6.00\ntotal: 6.00\n"},
+      {"stdin": "[{\"name\": \"x\", \"qty\": 1, \"price\": 2}", "stdout": "", "exit": 1},
+      {"stdin": "[{\"name\": \"x\", \"qty\": 1.5, \"price\": 2}]", "stdout": "", "exit": 1},
+      {"stdin": "[{\"name\": \"x\", \"qty\": 1}]", "stdout": "", "exit": 1},
+      {"stdin": "{\"name\": \"x\", \"qty\": 1, \"price\": 2}", "stdout": "", "exit": 1}
+    ]
+  },
+  {
+    "id": "wc",
+    "spec": "Count lines, words and bytes, like a simplified `wc`. Lines is the number of newline (`\\n`) bytes, words is the number of maximal runs of bytes that are not space, tab, newline or carriage return, and bytes is the size in bytes (each byte of UTF-8 text counts). With no command-line arguments, read standard input and print `<lines> <words> <bytes>`. Otherwise every argument is a file name: for each file print `<lines> <words> <bytes> <name>`, in argument order. If two or more file names were given, finish with `<lines> <words> <bytes> total`, the sums over the files that could be read. If a file cannot be opened, print `wc: <name>: cannot open` to standard error, skip it, continue with the others, and exit with status 1 at the end (otherwise 0). Numbers are separated by single spaces.",
+    "tests": [
+      {"stdin": "hello world\nsecond line here\n", "stdout": "2 5 29\n"},
+      {"stdin": "", "stdout": "0 0 0\n"},
+      {"args": ["a.txt"], "files": {"a.txt": "one two\nthree"}, "stdout": "1 3 13 a.txt\n"},
+      {"args": ["a.txt", "b.txt"], "files": {"a.txt": "x\n", "b.txt": "héllo wörld\r\n"}, "stdout": "1 1 2 a.txt\n1 2 15 b.txt\n2 3 17 total\n"},
+      {"args": ["a.txt", "missing.txt"], "files": {"a.txt": "a b c\n"}, "stdout": "1 3 6 a.txt\n1 3 6 total\n", "exit": 1},
+      {"args": ["missing.txt"], "stdout": "", "exit": 1},
+      {"args": ["e.txt"], "files": {"e.txt": ""}, "stdout": "0 0 0 e.txt\n"},
+      {"args": ["s.txt"], "files": {"s.txt": "  lead  \t trail  "}, "stdout": "0 2 17 s.txt\n"}
+    ]
   }
 ]
