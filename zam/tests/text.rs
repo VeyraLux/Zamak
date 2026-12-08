@@ -99,7 +99,7 @@ fn characters_bytes_and_padding() {
     let source = include_str!("../../examples/values/chars.zm");
     assert_eq!(
         stdout(&case.run(source)),
-        "9\n!好你 kamaZ\n20320 97\n好!\n195 169\né\nababab\n2\n|amy   |  30|\n|李雷    |  20|\n|bob   |  30|\n"
+        "9\n!好你 kamaZ\n20320 97\n好!\nIBM 97 90\n195 169\né\nababab\n2\n|amy   |  30|\n|李雷    |  20|\n|bob   |  30|\n"
     );
     let output = case.run("use std/string\nfn main():\n    println(string.repeat(\"x\", -2) == \"\")\n    println(string.count(\"aaaa\", \"aa\"))\n    println(string.count(\"你好\", \"\"))\n    let empty = string.chars(\"\")\n    println(empty.len())\n    println(string.pad_left(\"long\", 2))\n");
     assert_eq!(stdout(&output), "true\n2\n3\n0\nlong\n");

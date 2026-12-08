@@ -16,6 +16,14 @@ fn main() -> !string:
     println("{codes[0]} {codes[1]}")
     println(string.from_code(22909) + string.from_code('!'))
 
+    # 内置的 ord 和 chr 与 Python 相同：单个字符和它的码点互相转换。
+    let mut shifted = ""
+
+    for c in "HAL":
+        shifted += chr(ord(c) + 1)
+
+    println("{shifted} {ord('a')} {ord(text[0])}")
+
     let bytes = string.bytes("é")
     println("{bytes[0]} {bytes[1]}")
     let back = string.from_bytes(&bytes)?
