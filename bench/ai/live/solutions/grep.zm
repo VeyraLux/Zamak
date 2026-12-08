@@ -1,0 +1,89 @@
+use std/env
+use std/fs
+use std/io
+
+struct Options:
+    ignore_case: bool
+    number: bool
+    invert: bool
+    count: bool
+
+fn usage():
+    io.eprintln("usage: grep [-i] [-n] [-v] [-c] PATTERN [FILE...]")
+    env.exit(2)
+
+# 打印选中的行（或只打印个数），返回选中了几行。
+fn search(o: &Options, pattern: &string, prefix: &string, text: &string) -> i64:
+    let mut lines = text.split("\n")
+
+    if len(lines) > 0 and lines[-1] == "":
+        lines.pop()
+
+    let mut count = 0
+
+    for i, line in lines:
+        let hay = if o.ignore_case: line.lower() else: line
+        let hit = pattern in hay
+
+        if hit != o.invert:
+            count += 1
+
+            if not o.count:
+                if o.number:
+                    print(f"{prefix}{i + 1}:{line}")
+                else:
+                    print(f"{prefix}{line}")
+
+    if o.count:
+        print(f"{prefix}{count}")
+
+    count
+
+fn main() -> !string:
+    let args = env.args()
+    let mut o = Options(ignore_case: false, number: false, invert: false, count: false)
+    let mut i = 0
+
+    while i < len(args) and args[i].startswith("-") and len(args[i]) > 1:
+        let arg = args[i]
+        i += 1
+
+        if arg == "--":
+            break
+
+        for letter in arg[1:]:
+            if letter == "i":
+                o.ignore_case = true
+            elif letter == "n":
+                o.number = true
+            elif letter == "v":
+                o.invert = true
+            elif letter == "c":
+                o.count = true
+            else:
+                usage()
+
+    if i >= len(args):
+        usage()
+
+    let pattern = if o.ignore_case: args[i].lower() else: args[i]
+    let names = args[i + 1:]
+    let mut selected = 0
+    let mut error = false
+
+    if len(names) == 0:
+        selected += search(&o, pattern, "", io.read_all()?)
+
+    for name in &names:
+        let text = fs.read(name) catch e:
+            io.eprintln(f"grep: {name}: cannot open")
+            error = true
+            continue
+        let prefix = if len(names) > 1: f"{name}:" else: ""
+        selected += search(&o, pattern, prefix, text)
+
+    if error:
+        env.exit(2)
+
+    if selected == 0:
+        env.exit(1)

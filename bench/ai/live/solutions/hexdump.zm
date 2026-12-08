@@ -1,0 +1,44 @@
+use std/env
+use std/fs
+use std/io
+use std/string
+
+fn main() -> !string:
+    let args = env.args()
+
+    if len(args) != 1:
+        io.eprintln("usage: hexdump FILE")
+        env.exit(2)
+
+    let data = fs.read_bytes(args[0]) catch e:
+        io.eprintln(f"hexdump: {args[0]}: cannot open")
+        env.exit(1)
+
+    let mut offset = 0
+
+    while offset < len(data):
+        let chunk = data[offset:offset + 16]
+        let mut left: [string] = []
+        let mut right: [string] = []
+        let mut text = ""
+
+        for i in range(len(chunk)):
+            let b = chunk[i]
+
+            if i < 8:
+                left.append(f"{b:02x}")
+            else:
+                right.append(f"{b:02x}")
+
+            if b >= 32 and b <= 126:
+                text += string.from_code(b)
+            else:
+                text += "."
+
+        # 最后一行不足 16 字节时，两半各补到 23 个字符，| 才对得齐。
+        let l = " ".join(left)
+        let r = " ".join(right)
+        print(f"{offset:08x}  {l:<23}  {r:<23}  |{text}|")
+        offset += 16
+
+    print(f"{len(data):08x}")

@@ -143,5 +143,79 @@
       {"args": ["e.txt"], "files": {"e.txt": ""}, "stdout": "0 0 0 e.txt\n"},
       {"args": ["s.txt"], "files": {"s.txt": "  lead  \t trail  "}, "stdout": "0 2 17 s.txt\n"}
     ]
+  },
+  {
+    "id": "template",
+    "spec": "The program takes exactly one command-line argument, the name of a template file. Read variable definitions from standard input, one per line, as `name=value`: the name is everything before the first `=` and must not be empty, and the value is everything after it, kept exactly (it may contain `=`, spaces or braces, and may be empty). Blank lines (empty or only spaces) are ignored, and a later definition of a name replaces an earlier one. In the template, a placeholder starts at `{{` and ends at the next `}}`; its name is the text between them with surrounding spaces removed, so `{{ name }}` is the same as `{{name}}`. Replace every placeholder with its value and write the result to standard output exactly, adding nothing (no extra newline). Inserted values are never scanned for placeholders again, and single braces or a `}}` outside a placeholder are copied unchanged. On an error print the message to standard error and nothing to standard output: a placeholder whose name has no definition (`unknown variable: <name>`, exit status 1); a `{{` with no `}}` after it (`unclosed placeholder`, exit status 1); a non-blank input line without `=` or with an empty name (`line N: invalid`, N is the 1-based line number, exit status 1); a template file that cannot be opened (`cannot open <name>`, exit status 1); not exactly one argument (`usage: template FILE`, exit status 2).",
+    "tests": [
+      {"args": ["t.txt"], "files": {"t.txt": "Hello, {{name}}!\nYou owe {{ amount }}.\n"}, "stdin": "name=Bob\nname=Ada\namount=$5 {cash}\n", "stdout": "Hello, Ada!\nYou owe $5 {cash}.\n"},
+      {"args": ["t.txt"], "files": {"t.txt": "{{a}} and {b} and }} and {{b}}\n"}, "stdin": "a={{b}}\nb=x=y\n", "stdout": "{{b}} and {b} and }} and x=y\n"},
+      {"args": ["t.txt"], "files": {"t.txt": "名字：{{name}}；备注：{{note}}。"}, "stdin": "\nname=李雷\n  \nnote=\n", "stdout": "名字：李雷；备注：。"},
+      {"args": ["t.txt"], "files": {"t.txt": "Hi {{who}}\n"}, "stdin": "name=Ada\n", "stdout": "", "exit": 1},
+      {"args": ["t.txt"], "files": {"t.txt": "Hi {{name}} and {{name\n"}, "stdin": "name=Ada\n", "stdout": "", "exit": 1},
+      {"args": ["t.txt"], "files": {"t.txt": "x\n"}, "stdin": "name=Ada\noops\n", "stdout": "", "exit": 1},
+      {"args": ["t.txt"], "files": {"t.txt": "x\n"}, "stdin": "=x\n", "stdout": "", "exit": 1},
+      {"args": ["nope.txt"], "stdin": "", "stdout": "", "exit": 1},
+      {"args": [], "stdin": "a=1\n", "stdout": "", "exit": 2}
+    ]
+  },
+  {
+    "id": "days",
+    "spec": "Each non-blank line of standard input holds two dates separated by spaces or tabs (spaces and tabs before and after them are allowed). A date is written `YYYY-MM-DD` with exactly 4, 2 and 2 digits, and must exist in the Gregorian calendar with a year from 0001 to 9999 (so `2024-02-29` is valid, while `2023-02-29`, `1900-02-29`, `2024-13-01` and `0000-01-01` are not). For each line print `<days> <weekday>`: the number of days from the first date to the second (negative when the second is earlier), and the English name of the second date's weekday (`Monday` to `Sunday`). Blank lines (empty or only spaces and tabs) are skipped. At the first non-blank line that does not hold exactly two valid dates, print `line N: invalid date` (N is the 1-based line number) to standard error and exit with status 1; the results of earlier lines stay printed.",
+    "tests": [
+      {"stdin": "2024-02-28 2024-03-01\n2023-02-28 2023-03-01\n", "stdout": "2 Friday\n1 Wednesday\n"},
+      {"stdin": "2000-01-01 1999-12-31\n1970-01-01 2026-12-08\n", "stdout": "-1 Friday\n20795 Tuesday\n"},
+      {"stdin": "1900-02-28 1900-03-01\n2000-02-28 2000-03-01\n", "stdout": "1 Thursday\n2 Wednesday\n"},
+      {"stdin": "\n  2024-12-31 \t  2025-01-01  \n\n", "stdout": "1 Wednesday\n"},
+      {"stdin": "", "stdout": ""},
+      {"stdin": "2024-01-01 2024-01-02\n2023-02-29 2023-03-01\n", "stdout": "1 Tuesday\n", "exit": 1},
+      {"stdin": "2024-1-01 2024-01-02\n", "stdout": "", "exit": 1},
+      {"stdin": "2024-13-01 2024-01-01\n", "stdout": "", "exit": 1},
+      {"stdin": "0000-01-01 2024-01-01\n", "stdout": "", "exit": 1},
+      {"stdin": "2024-01-01 2024-01-02 2024-01-03\n", "stdout": "", "exit": 1}
+    ]
+  },
+  {
+    "id": "hexdump",
+    "spec": "Print a hex dump of the file named by the only command-line argument. Each output line covers 16 bytes of the file: the offset of its first byte as 8 lowercase hex digits, two spaces, the hex column, two spaces, then `|`, the same bytes as text, and `|`. The hex column shows each byte as 2 lowercase hex digits: the first 8 bytes separated by single spaces, then two spaces, then the next 8 separated by single spaces, so a full line's hex column is 48 characters wide. On the last line, pad the hex column with spaces to 48 characters so the `|` lines up. In the text part, bytes 32 to 126 appear as their ASCII character and every other byte as `.`. After the last line, print the file size as 8 lowercase hex digits on a line of its own (an empty file prints only `00000000`). With no argument or more than one, print `usage: hexdump FILE` to standard error and exit with status 2; if the file cannot be opened, print `hexdump: <name>: cannot open` to standard error and exit with status 1.",
+    "tests": [
+      {"args": ["h.txt"], "files": {"h.txt": "Hello, world\n"}, "stdout": "00000000  48 65 6c 6c 6f 2c 20 77  6f 72 6c 64 0a           |Hello, world.|\n0000000d\n"},
+      {"args": ["s.txt"], "files": {"s.txt": "0123456789abcdef"}, "stdout": "00000000  30 31 32 33 34 35 36 37  38 39 61 62 63 64 65 66  |0123456789abcdef|\n00000010\n"},
+      {"args": ["a.txt"], "files": {"a.txt": "ABCDEFGHIJKLMNOPQ"}, "stdout": "00000000  41 42 43 44 45 46 47 48  49 4a 4b 4c 4d 4e 4f 50  |ABCDEFGHIJKLMNOP|\n00000010  51                                                |Q|\n00000011\n"},
+      {"args": ["c.bin"], "files": {"c.bin": "a\tb\u0000é~\u007f"}, "stdout": "00000000  61 09 62 00 c3 a9 7e 7f                           |a.b...~.|\n00000008\n"},
+      {"args": ["e.bin"], "files": {"e.bin": ""}, "stdout": "00000000\n"},
+      {"args": ["nope.bin"], "stdout": "", "exit": 1},
+      {"args": [], "stdout": "", "exit": 2}
+    ]
+  },
+  {
+    "id": "roman",
+    "spec": "Each non-blank line of standard input (spaces and tabs around it are ignored) is either a number or a Roman numeral; print its conversion on a line of its own. A number is written with ASCII digits only, without a sign or leading zeros, and is from 1 to 3999; print it as a Roman numeral. A Roman numeral uses the uppercase letters I, V, X, L, C, D and M and must be in standard form, the form you get by converting its value to a Roman numeral (with `IV`, `IX`, `XL`, `XC`, `CD` and `CM` for 4, 9, 40, 90, 400 and 900, so `IIII`, `IC`, `VX` and `MMMM` are rejected); print its value. For any other line, print `line N: invalid` (N is the 1-based line number) to standard error, skip it, and continue. At the end, exit with status 1 if any line was invalid, otherwise 0.",
+    "tests": [
+      {"stdin": "1994\nMCMXCIV\n4\nIX\n3999\n", "stdout": "MCMXCIV\n1994\nIV\n9\nMMMCMXCIX\n"},
+      {"stdin": "1\nI\n3888\nMMMDCCCLXXXVIII\n", "stdout": "I\n1\nMMMDCCCLXXXVIII\n3888\n"},
+      {"stdin": "  XIV  \n\n2026\n", "stdout": "14\nMMXXVI\n"},
+      {"stdin": "", "stdout": ""},
+      {"stdin": "IIII\n12\nIC\n0\n4000\nXL\n007\nmc\nVX\nMMMM\n", "stdout": "XII\n40\n", "exit": 1},
+      {"stdin": "+5\n-1\n1.0\nIL\n", "stdout": "", "exit": 1}
+    ]
+  },
+  {
+    "id": "grep",
+    "spec": "A simplified `grep` for fixed strings: `grep [OPTIONS] PATTERN [FILE...]`. Options come before the pattern; each starts with `-` and holds one or more of the letters `i`, `n`, `v` and `c`, which may be combined (`-in` means `-i -n`). The argument `--` ends the options, so the next argument is the pattern even if it starts with `-`. The pattern is a plain substring, not a regular expression. A line is selected when it contains the pattern; `-i` compares ASCII letters without regard to case, and `-v` selects the lines that do not contain the pattern instead. Print each selected line; with `-n`, prefix it with its 1-based line number and `:`. With `-c`, print only the number of selected lines instead of the lines (and ignore `-n`). With no FILE, read standard input; otherwise read each file in order, and when two or more files are given, prefix every output line (including `-c` counts) with the file name and `:`, before any line number. Lines are separated by `\\n`; text after the last `\\n`, if not empty, is also a line, and every printed line ends with `\\n`. If a file cannot be opened, print `grep: <name>: cannot open` to standard error and continue with the next file. Exit status: 2 if any file could not be opened or the arguments are invalid (an unknown option letter or a missing pattern: print a usage message to standard error and nothing to standard output); otherwise 0 if at least one line was selected and 1 if none was.",
+    "tests": [
+      {"args": ["an"], "stdin": "apple\nBanana\ncherry\nbanana split\n", "stdout": "Banana\nbanana split\n"},
+      {"args": ["-in", "BAN"], "stdin": "apple\nBanana\ncherry\nbanana split\n", "stdout": "2:Banana\n4:banana split\n"},
+      {"args": ["-vc", "an"], "stdin": "apple\nBanana\ncherry\nbanana split\n", "stdout": "2\n"},
+      {"args": ["-n", "tw", "a.txt", "b.txt"], "files": {"a.txt": "one\ntwo\n", "b.txt": "three\ntwenty"}, "stdout": "a.txt:2:two\nb.txt:2:twenty\n"},
+      {"args": ["-c", "o", "a.txt", "b.txt"], "files": {"a.txt": "one\ntwo\n", "b.txt": "three\ntwenty"}, "stdout": "a.txt:2\nb.txt:0\n"},
+      {"args": ["-n", "t", "a.txt"], "files": {"a.txt": "one\ntwo\n", "b.txt": "three\ntwenty"}, "stdout": "2:two\n"},
+      {"args": ["--", "-n"], "stdin": "a-n\nb\n", "stdout": "a-n\n"},
+      {"args": ["zzz"], "stdin": "abc\n", "stdout": "", "exit": 1},
+      {"args": ["-c", "x"], "stdin": "", "stdout": "0\n", "exit": 1},
+      {"args": ["o", "a.txt", "nope.txt"], "files": {"a.txt": "one\ntwo\n", "b.txt": "three\ntwenty"}, "stdout": "a.txt:one\na.txt:two\n", "exit": 2},
+      {"args": ["-x", "a"], "stdin": "a\n", "stdout": "", "exit": 2},
+      {"args": [], "stdin": "a\n", "stdout": "", "exit": 2}
+    ]
   }
 ]

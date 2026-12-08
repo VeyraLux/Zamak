@@ -4,14 +4,19 @@ Can a model that has never seen Zamak write working Zamak programs from a one-pa
 
 ## Method
 
-- **Tasks**: 13 CLI programs in [tasks.json](tasks.json). The first 8 are small: integer sum with error reporting, word frequency, bracket matching, run-length encoding, CSV totals, prime counting, line/word reversal, and deduplication. The other 5 have stricter specs where a careless program goes wrong:
+- **Tasks**: 18 CLI programs in [tasks.json](tasks.json). The first 8 are small: integer sum with error reporting, word frequency, bracket matching, run-length encoding, CSV totals, prime counting, line/word reversal, and deduplication. The other 10 have stricter specs where a careless program goes wrong:
   - `topwords`: the N most frequent words, with ties kept in first-appearance order.
   - `ledger`: account balances in exact cents, including amounts past 2^53.
   - `table`: a two-column table aligned by character count, so `李雷` is 2 wide.
   - `inventory`: a JSON array decoded into records, with type errors rejected.
   - `wc`: line, word and byte counts over files and stdin, with a missing file reported and the rest still counted.
+  - `template`: `{{name}}` placeholders filled from `name=value` lines, where inserted values are never expanded again.
+  - `days`: days between two dates and the weekday, with leap years and invalid dates such as `2023-02-29` and `0000-01-01`.
+  - `hexdump`: a hex dump whose last line is padded so the text column lines up.
+  - `roman`: Roman numerals in both directions, accepting only the standard form (`IV`, not `IIII`).
+  - `grep`: fixed-string search with combined options (`-in`), `--`, file name prefixes and exit status 0, 1 or 2.
 
-  The small tasks have 2 to 4 tests each and the newer ones 6 to 11, covering stdin, arguments, input files, stdout and the exit status. Every test runs in a fresh temporary directory, and a test's `files` are written there first.
+  The small tasks have 2 to 4 tests each and the newer ones 6 to 12, covering stdin, arguments, input files, stdout and the exit status. Every test runs in a fresh temporary directory, and a test's `files` are written there first.
 - **Loop**: the model gets the task and replies with a complete program. The harness builds it and runs every test. On a compile error or a failing test it sends back the first error, and the model replies with a corrected program. At most 5 rounds.
 - **Prompts**: Rust and Go get one line naming the language. Zamak also gets [zamak-reference.md](zamak-reference.md) (about 42.7 KB), since no model has seen the language before.
 - **Builds**: `zam build`, `rustc --edition 2021` on a single file (no Cargo), and `go build`. Builds run one at a time so concurrent model calls do not distort the timings.

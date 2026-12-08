@@ -1,0 +1,41 @@
+use std/datetime
+use std/env
+use std/io
+
+# 严格的 YYYY-MM-DD：位数固定，只许 ASCII 数字。
+fn parse(text: &string) -> datetime.Date!string:
+    if len(text) != 10 or text[4] != "-" or text[7] != "-":
+        fail "bad date"
+
+    let year = text[:4]
+    let month = text[5:7]
+    let day = text[8:]
+
+    if not (year.isdigit() and month.isdigit() and day.isdigit()) or int(year)? < 1:
+        fail "bad date"
+
+    datetime.date(int(year)?, int(month)?, int(day)?)?
+
+fn main() -> !string:
+    let names = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
+    let mut number = 0
+
+    for line in io.read_all()?.split("\n"):
+        number += 1
+        let fields = line.words()
+
+        if len(fields) == 0:
+            continue
+
+        if len(fields) != 2:
+            io.eprintln(f"line {number}: invalid date")
+            env.exit(1)
+
+        let first = parse(fields[0]) catch e:
+            io.eprintln(f"line {number}: invalid date")
+            env.exit(1)
+        let second = parse(fields[1]) catch e:
+            io.eprintln(f"line {number}: invalid date")
+            env.exit(1)
+
+        print(f"{(second - first).days} {names[second.weekday()]}")
