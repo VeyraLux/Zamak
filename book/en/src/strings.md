@@ -271,7 +271,7 @@ red | green |  | blue
 ```
 
 - `split(sep)` keeps empty fields, as in Python.
-- `split()` with no separator splits on any run of whitespace and drops empty pieces, as in Python. `words()` does the same.
+- `split()` with no separator splits on any run of whitespace and drops empty pieces, as in Python. `words()` does the same. Whitespace is Python's: besides spaces, tabs, and newlines, it includes the full-width space `\u3000` common in Chinese text, so `"甲\u3000乙".split()` is `["甲", "乙"]`. `strip`, `lstrip`, `rstrip`, and `isspace` use the same definition.
 - `lines()` splits on newlines, drops a trailing `\r`, and doesn't add an empty line after a final newline.
 - `sep.join(list)` joins a list of strings.
 
@@ -281,16 +281,20 @@ red | green |  | blue
 
 ```zamak
 fn main() -> !string:
-    let n = int("42")?
+    let n = int(" 42\n")?
     let x = float("2.5")?
     println(n + 1)
     println(x * 2)
+    println(int("1_000_000")?)
 ```
 
 ```text
 43
 5.0
+1000000
 ```
+
+As in Python, whitespace around the number and single underscores between digits are allowed. Anything else, such as `"4 2"` or `"1__0"`, fails with `invalid integer`.
 
 ## Bytes
 

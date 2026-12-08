@@ -271,7 +271,7 @@ red | green |  | blue
 ```
 
 - `split(sep)` 保留空字段，与 Python 相同。
-- 不带分隔符的 `split()` 按连续的空白切分，丢掉空的片段，与 Python 相同。`words()` 效果一样。
+- 不带分隔符的 `split()` 按连续的空白切分，丢掉空的片段，与 Python 相同。`words()` 效果一样。空白按 Python 的定义：除了空格、制表符和换行，还包括中文里常见的全角空格 `\u3000`，所以 `"甲\u3000乙".split()` 是 `["甲", "乙"]`。`strip`、`lstrip`、`rstrip` 和 `isspace` 用同样的定义。
 - `lines()` 按换行切分，去掉行尾的 `\r`，末尾的换行之后不会多出一个空行。
 - `sep.join(list)` 连接一个字符串列表。
 
@@ -281,16 +281,20 @@ red | green |  | blue
 
 ```zamak
 fn main() -> !string:
-    let n = int("42")?
+    let n = int(" 42\n")?
     let x = float("2.5")?
     println(n + 1)
     println(x * 2)
+    println(int("1_000_000")?)
 ```
 
 ```text
 43
 5.0
+1000000
 ```
+
+和 Python 一样，数字两头可以有空白，数字之间可以有单个下划线。其他写法，比如 `"4 2"`、`"1__0"`，会报 `invalid integer`。
 
 ## 字节：bytes
 

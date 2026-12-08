@@ -229,7 +229,8 @@ fn expand(m: &Match, repl: &string) -> string!string:
 
             i += 1
             let key = "".join(name)
-            let number = int(key) catch e: -1
+            # 组号只能是 ASCII 数字（同 Python 3.12）：int() 会收下 `1_0`、` 1`。
+            let number = if key.isdigit(): int(key)? else: -1
 
             if number >= 0:
                 out.push(group_text(m, number)?)

@@ -78,6 +78,60 @@ fn chr_and_ord_match_python() {
 }
 
 #[test]
+fn whitespace_and_underscores_match_python() {
+    // 期望值是 Python 3 对同样输入的输出。空白是 Python 认的 29 个码点（含 \x0b、\x1c、
+    // U+0085、U+00A0、U+3000），U+200B 不算；int()/float() 先去掉两头的空白，数字之间可以有单个 _。
+    let case = Case::new("text", "python-space");
+    let output = case.run(
+        r#"use std/re
+
+fn show_int(text: &string):
+    let value = int(text) catch e:
+        println(e)
+        return
+    println(value)
+
+fn show_float(text: &string):
+    let value = float(text) catch e:
+        println(e)
+        return
+    println(value)
+
+fn main() -> !string:
+    let ints: [string] = [" 12\n", "　-7\t", "1_000", "+1_2_3", "-9_223_372_036_854_775_808", "9_223_372_036_854_775_808", "_1", "1_", "1__0", " ", "1 2", "​1"]
+    for text in &ints:
+        show_int(text)
+    let floats: [string] = [" 1.5\n", "1_0.2_5", "-1_0e-0_1", "1_.5", "1._5", "1e_1", "　"]
+    for text in &floats:
+        show_float(text)
+    let text = "a　b\x0b\x1cc\x85d "
+    println(text.split())
+    for word in text.split():
+        print(word)
+    println("[" + " x\x0b".strip() + "]")
+    println("[" + "\xa0x ".lstrip() + "]")
+    println("[" + "é　 ".rstrip() + "]")
+    println("[" + "​x".strip() + "]")
+    println("\x0b\x1c 　".isspace())
+    println("".isspace())
+    println("​".isspace())
+    println("a ".isspace())
+    println(re.sub(r"(a)", r"\g<1>\g<1>", "a")?)
+    println(re.sub(r"(a)", r"\g<1_0>", "a") catch e: e)
+"#,
+    );
+    assert_eq!(
+        stdout(&output),
+        "12\n-7\n1000\n123\n-9223372036854775808\ninteger out of range: 9_223_372_036_854_775_808\n\
+invalid integer: _1\ninvalid integer: 1_\ninvalid integer: 1__0\ninvalid integer:  \n\
+invalid integer: 1 2\ninvalid integer: \u{200b}1\n\
+1.5\n10.25\n-1.0\ninvalid float: 1_.5\ninvalid float: 1._5\ninvalid float: 1e_1\ninvalid float: \u{3000}\n\
+[\"a\", \"b\", \"c\", \"d\"]\na\nb\nc\nd\n[x]\n[x\u{200a}]\n[é]\n[\u{200b}x]\ntrue\nfalse\nfalse\nfalse\n\
+aa\nno group named 1_0\n"
+    );
+}
+
+#[test]
 fn string_search_replace_and_case() {
     let case = Case::new("text", "helpers");
     let output = case.run(

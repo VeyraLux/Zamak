@@ -14,6 +14,7 @@ and this file is the source for the text of each GitHub release.
 - **Floats print exactly as Python's `str` prints them.** The exponent has a sign and at least two digits (`1e+16`, `2.5e-07`, `1.5e+300`), and numbers below `0.0001` switch to scientific notation (`1e-05`, not `0.00001`). This affects `println`, `str`, interpolation, the text of lists and maps, and JSON output, which stays valid JSON (#41).
 - **`{x:.2}` on an `f64` is an error; write `{x:.2f}`.** Zamak read `.2` as two decimals, but in Python it means two significant digits (`f"{1234.5:.2}"` is `1.2e+03`). Rather than give a different answer for the same spelling, the compiler now asks you to write `.2f` for decimals or `.2g` for significant digits (#37).
 - **Strings and other non-numbers are left-aligned when a format has no alignment**, as in Python: `f"[{name:6}]"` is `[Ada   ]`. They used to be right-aligned. Numbers stay right-aligned. An explicit `0` fill such as `{n:0>6}` now puts the zeros before the sign, as Python does (`000-42`); `{n:06}` still gives `-00042` (#37).
+- **Whitespace is Python's whitespace, and `int()` and `float()` accept what Python accepts.** `strip`, `lstrip`, `rstrip`, `split()`, `words`, and `isspace` used to know only space, tab, `\n`, and `\r` (`split()` also knew `\v` and `\f`). They now use Python's 29 whitespace characters, including `\x0b`, `\x1c` to `\x1f`, `\x85`, the no-break space `\xa0`, and the full-width space `　` common in Chinese text, so `"a　b".split()` is `["a", "b"]`. The zero-width space `​` isn't whitespace, as in Python. `int()`, `float()`, `string.parse_i64`, and `string.parse_f64` now ignore whitespace around the number and take single underscores between digits: `int(" 12\n")` is 12 and `int("1_000")` is 1000. `"_1"`, `"1_"`, and `"1__0"` still fail (#54).
 
 ### New
 
@@ -438,6 +439,7 @@ this preview.
 - **浮点数的打印与 Python 的 `str` 完全一致。** 指数带符号、至少两位（`1e+16`、`2.5e-07`、`1.5e+300`）；小于 `0.0001` 的数改写成科学计数（`1e-05`，不再是 `0.00001`）。影响 `println`、`str`、插值、列表和字典的显示，以及 JSON 输出（仍是合法的 JSON）(#41)。
 - **`f64` 上的 `{x:.2}` 改为报错，请写 `{x:.2f}`。** Zamak 以前把 `.2` 当成两位小数，但 Python 里它是两位有效数字（`f"{1234.5:.2}"` 是 `1.2e+03`）。同样的写法不该给出不同的结果，所以编译器现在请你写清：小数位写 `.2f`，有效数字写 `.2g` (#37)。
 - **格式没写对齐时，字符串等非数字靠左**，同 Python：`f"[{name:6}]"` 是 `[Ada   ]`，以前是靠右。数字仍然靠右。显式写 `0` 填充（如 `{n:0>6}`）时，零放在符号前面，同 Python（`000-42`）；`{n:06}` 仍是 `-00042` (#37)。
+- **空白按 Python 的定义，`int()` 和 `float()` 接受 Python 接受的写法。** 以前 `strip`、`lstrip`、`rstrip`、`split()`、`words` 和 `isspace` 只认空格、制表符、`\n` 和 `\r`（`split()` 另外认 `\v` 和 `\f`）。现在它们用 Python 的 29 个空白字符，包括 `\x0b`、`\x1c` 到 `\x1f`、`\x85`、不换行空格 `\xa0` 和中文里常见的全角空格 `　`，所以 `"a　b".split()` 是 `["a", "b"]`。零宽空格 `​` 不算空白，同 Python。`int()`、`float()`、`string.parse_i64` 和 `string.parse_f64` 现在忽略数字两头的空白，数字之间可以有单个下划线：`int(" 12\n")` 是 12，`int("1_000")` 是 1000。`"_1"`、`"1_"`、`"1__0"` 仍然报错 (#54)。
 
 ### 新增
 

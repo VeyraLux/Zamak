@@ -98,12 +98,12 @@ fn fixed_formats_with_digits() {
 fn parsing_and_conversions_check_their_input() {
     let case = Case::new("floats", "parse");
     let output = case.run(
-        "use std/string\nfn parse(text: &string):\n    let value = string.parse_f64(text) catch e:\n        println(e)\n        return\n    println(value)\nfn main():\n    let texts: [string] = [\"42\", \"-0.5\", \"+.5\", \"5.\", \"1e3\", \"2.5E-3\", \"\", \"-\", \".\", \"1e\", \" 1\", \"inf\", \"nan\", \"0x10\", \"1e999\"]\n    for text in &texts:\n        parse(text)\n    println(i64(-7.9))\n    println(i64(9.2e18))\n    println(f64(9007199254740993))\n    println(i64(1e19))\n",
+        "use std/string\nfn parse(text: &string):\n    let value = string.parse_f64(text) catch e:\n        println(e)\n        return\n    println(value)\nfn main():\n    let texts: [string] = [\"42\", \"-0.5\", \"+.5\", \"5.\", \"1e3\", \"2.5E-3\", \"\", \"-\", \".\", \"1e\", \"1 x\", \"inf\", \"nan\", \"0x10\", \"1e999\"]\n    for text in &texts:\n        parse(text)\n    println(i64(-7.9))\n    println(i64(9.2e18))\n    println(f64(9007199254740993))\n    println(i64(1e19))\n",
     );
     assert!(!output.status.success());
     assert_eq!(
         String::from_utf8_lossy(&output.stdout).replace("\r\n", "\n"),
-        "42.0\n-0.5\n0.5\n5.0\n1000.0\n0.0025\ninvalid float: \ninvalid float: -\ninvalid float: .\ninvalid float: 1e\ninvalid float:  1\ninvalid float: inf\ninvalid float: nan\ninvalid float: 0x10\nfloat out of range: 1e999\n-7\n9200000000000000000\n9007199254740992.0\n"
+        "42.0\n-0.5\n0.5\n5.0\n1000.0\n0.0025\ninvalid float: \ninvalid float: -\ninvalid float: .\ninvalid float: 1e\ninvalid float: 1 x\ninvalid float: inf\ninvalid float: nan\ninvalid float: 0x10\nfloat out of range: 1e999\n-7\n9200000000000000000\n9007199254740992.0\n"
     );
     assert!(String::from_utf8_lossy(&output.stderr).contains("zam: f64 value out of i64 range"));
 }

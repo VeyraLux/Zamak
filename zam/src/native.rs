@@ -3273,7 +3273,6 @@ static void zam_last_part(S *p, size_t *start, size_t *end) {
     while (e > 0 && !zam_separator(p->data[e - 1])) e--;
     *start = e;
 }
-static int zam_space(unsigned char c) { return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\v' || c == '\f'; }
 static void zam_string_bounds(void) { zam_panic_one("string index out of bounds"); exit(1); }
 // 从 p 开始的一个 UTF-8 字符：返回字节数并写出码点；不合法（截断、过长编码、代理区、超出范围）时返回 0。
 static size_t zam_utf8_next(const unsigned char *p, size_t n, int64_t *code) {
@@ -3289,6 +3288,44 @@ static size_t zam_utf8_next(const unsigned char *p, size_t n, int64_t *code) {
     if ((len == 2 && c < 0x80) || (len == 3 && c < 0x800) || (len == 4 && c < 0x10000) || c > 0x10FFFF || (c >= 0xD800 && c <= 0xDFFF)) return 0;
     *code = c;
     return len;
+}
+// Python 的空白（str.isspace、split()、strip()、int() 认的 29 个码点）：U+0009–U+000D、
+// U+001C–U+001F、U+0020、U+0085、U+00A0、U+1680、U+2000–U+200A、U+2028、U+2029、U+202F、
+// U+205F、U+3000（中文里常见的全角空格）。
+static int zam_space_code(int64_t c) {
+    return (c >= 0x09 && c <= 0x0D) || (c >= 0x1C && c <= 0x20) || c == 0x85 || c == 0xA0 || c == 0x1680
+        || (c >= 0x2000 && c <= 0x200A) || c == 0x2028 || c == 0x2029 || c == 0x202F || c == 0x205F || c == 0x3000;
+}
+// p 开头是一个空白字符时返回它的字节数，否则返回 0。
+static size_t zam_space_at(const unsigned char *p, size_t n) {
+    int64_t c = 0; size_t len = zam_utf8_next(p, n, &c);
+    return len && zam_space_code(c) ? len : 0;
+}
+// p[0..n) 以一个空白字符结尾时返回它的字节数，否则返回 0。
+static size_t zam_space_before(const unsigned char *p, size_t n) {
+    size_t back = 1;
+    if (!n) return 0;
+    while (back < 4 && back < n && (p[n - back] & 0xC0) == 0x80) back++;
+    return zam_space_at(p + n - back, back) == back ? back : 0;
+}
+// 去掉 p[*a..*b) 前后的空白。
+static void zam_strip_range(const unsigned char *p, size_t *a, size_t *b) {
+    size_t m;
+    while (*a < *b && (m = zam_space_at(p + *a, *b - *a))) *a += m;
+    while (*b > *a && (m = zam_space_before(p + *a, *b - *a))) *b -= m;
+}
+// 从 d[*i] 读一串十进制数字，读到 end 或别的字符为止；数字之间可以有单个下划线，同 Python 的
+// 1_000（`_1`、`1_`、`1__0` 里的下划线不算数字的一部分，停在那里）。数字照抄进 out（可为 NULL）。
+// 返回读到的数字个数。
+static size_t zam_digit_run(const unsigned char *d, size_t *i, size_t end, char *out, size_t *k) {
+    size_t start = *i, count = 0;
+    while (*i < end) {
+        unsigned char c = d[*i];
+        if (c >= '0' && c <= '9') { if (out) out[(*k)++] = (char)c; (*i)++; count++; }
+        else if (c == '_' && *i > start && d[*i - 1] >= '0' && d[*i - 1] <= '9' && *i + 1 < end && d[*i + 1] >= '0' && d[*i + 1] <= '9') (*i)++;
+        else break;
+    }
+    return count;
 }
 static int zam_is_valid_utf8(const unsigned char *p, size_t n) {
     size_t i = 0;
@@ -4155,22 +4192,24 @@ return s;"#,
         params: &[Type::Shared],
         result: Type::Float,
         fallible: true,
-        // 只认十进制：可选符号、数字（可带小数点）、可选指数；不接受空白、inf、nan 与十六进制。
-        body: r#"size_t i = 0, digits = 0, exponent = 0; char *text; double value;
-if (i < p0->len && (p0->data[i] == '-' || p0->data[i] == '+')) i++;
-while (i < p0->len && p0->data[i] >= '0' && p0->data[i] <= '9') { i++; digits++; }
-if (i < p0->len && p0->data[i] == '.') { i++; while (i < p0->len && p0->data[i] >= '0' && p0->data[i] <= '9') { i++; digits++; } }
-if (digits && i < p0->len && (p0->data[i] == 'e' || p0->data[i] == 'E')) {
-    i++;
-    if (i < p0->len && (p0->data[i] == '-' || p0->data[i] == '+')) i++;
-    while (i < p0->len && p0->data[i] >= '0' && p0->data[i] <= '9') { i++; exponent++; }
+        // 同 Python 的 float()：去掉前后的空白，数字之间可以有单个下划线。只认十进制：可选符号、
+        // 数字（可带小数点）、可选指数；不接受 inf、nan 与十六进制。去掉下划线后再交给 strtod。
+        body: r#"size_t a = 0, b = p0->len, i, k = 0, digits, exponent; char *text; double value;
+zam_strip_range(p0->data, &a, &b);
+text = (char*)malloc(b - a + 1);
+if (!text) zam_alloc_failed();
+i = a;
+if (i < b && (p0->data[i] == '-' || p0->data[i] == '+')) text[k++] = (char)p0->data[i++];
+digits = zam_digit_run(p0->data, &i, b, text, &k);
+if (i < b && p0->data[i] == '.') { text[k++] = '.'; i++; digits += zam_digit_run(p0->data, &i, b, text, &k); }
+if (digits && i < b && (p0->data[i] == 'e' || p0->data[i] == 'E')) {
+    text[k++] = 'e'; i++;
+    if (i < b && (p0->data[i] == '-' || p0->data[i] == '+')) text[k++] = (char)p0->data[i++];
+    exponent = zam_digit_run(p0->data, &i, b, text, &k);
     if (!exponent) digits = 0;
 }
-if (!digits || i != p0->len) return F_double_err(zam_message("invalid float: ", p0));
-text = (char*)malloc(p0->len + 1);
-if (!text) zam_alloc_failed();
-memcpy(text, p0->data, p0->len);
-text[p0->len] = 0;
+if (!digits || i != b) { free(text); return F_double_err(zam_message("invalid float: ", p0)); }
+text[k] = 0;
 value = strtod(text, NULL);
 free(text);
 if (value == HUGE_VAL || value == -HUGE_VAL) return F_double_err(zam_message("float out of range: ", p0));
@@ -4450,12 +4489,13 @@ return out;"#,
         params: &[Type::Shared],
         result: Type::List(Elem::Str),
         fallible: false,
-        body: r#"Ls out = {0}; size_t i = 0, start;
+        // 按连续的空白切分（Python 的空白，见 zam_space_code），同 Python 的 s.split()。
+        body: r#"Ls out = {0}; size_t i = 0, start, m; int64_t c;
 while (i < p0->len) {
-    while (i < p0->len && zam_space(p0->data[i])) i++;
+    while (i < p0->len && (m = zam_space_at(p0->data + i, p0->len - i))) i += m;
     if (i == p0->len) break;
     start = i;
-    while (i < p0->len && !zam_space(p0->data[i])) i++;
+    while (i < p0->len && !zam_space_at(p0->data + i, p0->len - i)) { m = zam_utf8_next(p0->data + i, p0->len - i, &c); i += m ? m : 1; }
     pushLs(&out, own(p0->data + start, i - start));
 }
 return out;"#,
@@ -4501,12 +4541,16 @@ return s;"#,
         params: &[Type::Shared],
         result: Type::Int,
         fallible: true,
-        body: r#"size_t i = 0; int negative = 0; uint64_t limit, value = 0, digit;
-if (p0->len && (p0->data[0] == '-' || p0->data[0] == '+')) { negative = p0->data[0] == '-'; i = 1; }
-if (i == p0->len) return F_int64_t_err(zam_message("invalid integer: ", p0));
+        // 同 Python 的 int()：去掉前后的空白，可选符号，数字之间可以有单个下划线（"1_000"）。
+        body: r#"size_t a = 0, b = p0->len, i, j; int negative = 0; uint64_t limit, value = 0, digit;
+zam_strip_range(p0->data, &a, &b);
+i = a;
+if (i < b && (p0->data[i] == '-' || p0->data[i] == '+')) { negative = p0->data[i] == '-'; i++; }
+j = i;
+if (!zam_digit_run(p0->data, &j, b, NULL, NULL) || j != b) return F_int64_t_err(zam_message("invalid integer: ", p0));
 limit = negative ? (uint64_t)INT64_MAX + 1 : (uint64_t)INT64_MAX;
-for (; i < p0->len; i++) {
-    if (p0->data[i] < '0' || p0->data[i] > '9') return F_int64_t_err(zam_message("invalid integer: ", p0));
+for (; i < b; i++) {
+    if (p0->data[i] == '_') continue;
     digit = (uint64_t)(p0->data[i] - '0');
     if (value > (limit - digit) / 10) return F_int64_t_err(zam_message("integer out of range: ", p0));
     value = value * 10 + digit;
@@ -4520,18 +4564,18 @@ return F_int64_t_ok(value == (uint64_t)INT64_MAX + 1 ? INT64_MIN : -(int64_t)val
         result: Type::Owned,
         fallible: false,
         body: r#"size_t a = 0, b = p0->len;
-while (a < b && (p0->data[a] == ' ' || p0->data[a] == '\t' || p0->data[a] == '\n' || p0->data[a] == '\r')) a++;
-while (b > a && (p0->data[b - 1] == ' ' || p0->data[b - 1] == '\t' || p0->data[b - 1] == '\n' || p0->data[b - 1] == '\r')) b--;
+zam_strip_range(p0->data, &a, &b);
 return own(p0->data + a, b - a);"#,
     },
-    // Python 的 lstrip/rstrip 与 is* 判断（空白与 trim 相同；isalpha 把非 ASCII 字符算作字母）。
+    // Python 的 lstrip/rstrip 与 is* 判断（空白是 Python 的 29 个空白字符，见 zam_space_code；
+    // isalpha 把非 ASCII 字符算作字母）。
     Builtin {
         name: "std/string:lstrip",
         params: &[Type::Shared],
         result: Type::Owned,
         fallible: false,
-        body: r#"size_t a = 0;
-while (a < p0->len && (p0->data[a] == ' ' || p0->data[a] == '\t' || p0->data[a] == '\n' || p0->data[a] == '\r')) a++;
+        body: r#"size_t a = 0, m;
+while (a < p0->len && (m = zam_space_at(p0->data + a, p0->len - a))) a += m;
 return own(p0->data + a, p0->len - a);"#,
     },
     Builtin {
@@ -4539,8 +4583,8 @@ return own(p0->data + a, p0->len - a);"#,
         params: &[Type::Shared],
         result: Type::Owned,
         fallible: false,
-        body: r#"size_t b = p0->len;
-while (b > 0 && (p0->data[b - 1] == ' ' || p0->data[b - 1] == '\t' || p0->data[b - 1] == '\n' || p0->data[b - 1] == '\r')) b--;
+        body: r#"size_t b = p0->len, m;
+while (b > 0 && (m = zam_space_before(p0->data, b))) b -= m;
 return own(p0->data, b);"#,
     },
     Builtin {
@@ -4578,9 +4622,9 @@ return 1;"#,
         params: &[Type::Shared],
         result: Type::Bool,
         fallible: false,
-        body: r#"size_t i;
+        body: r#"size_t i = 0, m;
 if (!p0->len) return 0;
-for (i = 0; i < p0->len; i++) if (p0->data[i] != ' ' && p0->data[i] != '\t' && p0->data[i] != '\n' && p0->data[i] != '\r') return 0;
+while (i < p0->len) { if (!(m = zam_space_at(p0->data + i, p0->len - i))) return 0; i += m; }
 return 1;"#,
     },
     Builtin {
@@ -6154,15 +6198,10 @@ impl<'a> Generator<'a> {
             "{{\nS *{src} = {source};\nsize_t {at} = 0;\n// zam: streamed {kind}\nfor (;;) {{\n"
         ));
         if kind == "words" {
-            // 与 std/string:words 相同：按 ASCII 空白切分，跳过空段。
-            let space = |c: &str| {
-                format!("({c} == ' ' || {c} == '\\t' || {c} == '\\n' || {c} == '\\r' || {c} == '\\v' || {c} == '\\f')")
-            };
-            let c = format!("{src}->data[{at}]");
+            // 与 std/string:words 相同：按 Python 的空白（zam_space_code）切分，跳过空段。
+            let rest = format!("{src}->data + {at}, {src}->len - {at}");
             self.code.push_str(&format!(
-                "size_t start;\nwhile ({at} < {src}->len && {}) {at}++;\nif ({at} == {src}->len) break;\nstart = {at};\nwhile ({at} < {src}->len && !{}) {at}++;\nS {view} = {{0}};\n{view}.data = {src}->data + start;\n{view}.len = {at} - start;\n",
-                space(&c),
-                space(&c)
+                "size_t start, zam_step; int64_t zam_code;\nwhile ({at} < {src}->len && (zam_step = zam_space_at({rest}))) {at} += zam_step;\nif ({at} == {src}->len) break;\nstart = {at};\nwhile ({at} < {src}->len && !zam_space_at({rest})) {{ zam_step = zam_utf8_next({rest}, &zam_code); {at} += zam_step ? zam_step : 1; }}\nS {view} = {{0}};\n{view}.data = {src}->data + start;\n{view}.len = {at} - start;\n"
             ));
         } else {
             // 与 std/string:lines 相同：按 \n 切分，去掉行尾的 \r，末尾换行之后不再多一行。
