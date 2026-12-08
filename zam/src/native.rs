@@ -78,6 +78,9 @@ static const char *zam_zh(const char *en) {
         {"f64 value out of i64 range", "f64 的值超出 i64 的范围"},
         {"fmt.fixed digits must be between 0 and 30", "fmt.fixed 的小数位数必须在 0 到 30 之间"},
         {"invalid code point", "码点不合法"},
+        {"chr() needs a code point from 0 to 0x10FFFF outside 0xD800 to 0xDFFF", "chr() 需要 0 到 0x10FFFF 之间、不在 0xD800 到 0xDFFF 之内的码点"},
+        {"ord() needs a code point from 0 to 0x10FFFF outside 0xD800 to 0xDFFF", "ord() 需要 0 到 0x10FFFF 之间、不在 0xD800 到 0xDFFF 之内的码点"},
+        {"ord() needs a string of exactly one character", "ord() 需要恰好一个字符的字符串"},
         {"key not found", "找不到这个键"},
         {"list index out of bounds", "列表下标越界"},
         {"pop from empty list", "对空列表调用 pop"},
@@ -3633,6 +3636,36 @@ const BUILTINS: &[Builtin] = &[
         result: Type::Float,
         fallible: false,
         body: "return fabs(p0);",
+    },
+    // Python 的 `chr(n)` 与 `ord(s)`。UTF-8 写不出代理区（0xD800–0xDFFF），Python 能造出这种
+    // 孤立代理字符串，这里直接停下并说明，不悄悄换成别的字符。
+    Builtin {
+        name: "std/core:chr",
+        params: &[Type::Int],
+        result: Type::Owned,
+        fallible: false,
+        body: r#"unsigned char text[4]; size_t n = zam_utf8_put(p0, text);
+if (!n) { zam_panic_one("chr() needs a code point from 0 to 0x10FFFF outside 0xD800 to 0xDFFF"); exit(1); }
+return own(text, n);"#,
+    },
+    Builtin {
+        name: "std/core:ord",
+        params: &[Type::Shared],
+        result: Type::Int,
+        fallible: false,
+        body: r#"int64_t c = 0; size_t n = p0->len ? zam_utf8_next(p0->data, p0->len, &c) : 0;
+if (!n || n != p0->len) { zam_panic_one("ord() needs a string of exactly one character"); exit(1); }
+return c;"#,
+    },
+    // `ord('a')`：Zamak 的 'a' 已经是码点 97（i64），原样返回；不是合法码点时同 chr() 停下。
+    Builtin {
+        name: "std/core:ord_int",
+        params: &[Type::Int],
+        result: Type::Int,
+        fallible: false,
+        body: r#"unsigned char text[4];
+if (!zam_utf8_put(p0, text)) { zam_panic_one("ord() needs a code point from 0 to 0x10FFFF outside 0xD800 to 0xDFFF"); exit(1); }
+return p0;"#,
     },
     Builtin {
         name: "std/core:min",

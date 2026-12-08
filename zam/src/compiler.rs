@@ -137,6 +137,8 @@ pub fn overload(name: &str, first: Option<Type>) -> &str {
         ("std/core:int", Some(ty)) if is_text(ty) => "std/string:parse_i64",
         ("std/core:float", Some(Type::Int)) => "std/core:f64",
         ("std/core:float", Some(ty)) if is_text(ty) => "std/string:parse_f64",
+        // `ord('a')`：字符字面量本身就是 i64 码点。
+        ("std/core:ord", Some(Type::Int)) => "std/core:ord_int",
         _ => name,
     }
 }

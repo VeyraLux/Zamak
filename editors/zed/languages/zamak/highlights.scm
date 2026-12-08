@@ -103,7 +103,7 @@
 ((call
   function: (identifier) @function.builtin)
   (#match? @function.builtin
-    "^(print|println|len|abs|min|max|sum|sorted|str|int|float|copy|range|input|i64|f64|bool|string|bytes|set)$"))
+    "^(print|println|len|abs|min|max|sum|sorted|str|int|float|copy|range|input|ord|chr|i64|f64|bool|string|bytes|set)$"))
 
 (keyword_argument
   name: (identifier) @variable.parameter)

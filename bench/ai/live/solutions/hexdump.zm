@@ -1,7 +1,6 @@
 use std/env
 use std/fs
 use std/io
-use std/string
 
 fn main() -> !string:
     let args = env.args()
@@ -31,7 +30,7 @@ fn main() -> !string:
                 right.append(f"{b:02x}")
 
             if b >= 32 and b <= 126:
-                text += string.from_code(b)
+                text += chr(b)
             else:
                 text += "."
 

@@ -12,7 +12,7 @@ use std::time::Instant;
 
 pub type Result<T> = std::result::Result<T, String>;
 static TEMP_ID: AtomicU64 = AtomicU64::new(0);
-const VERSION: &str = concat!("zam-", env!("CARGO_PKG_VERSION"), "-native-c-85");
+const VERSION: &str = concat!("zam-", env!("CARGO_PKG_VERSION"), "-native-c-86");
 
 pub fn hash(parts: &[&[u8]]) -> String {
     let mut digest = Sha256::new();
@@ -1917,11 +1917,20 @@ impl Project {
                     (_, arg) => Expr::Chain(Box::new(arg), method, Vec::new()),
                 };
             }
-            // `abs`/`min`/`max`/`copy`/`int`/`float`/`input`：全局内建函数；本模块自己定义了同名函数时用自己的。
+            // `abs`/`min`/`max`/`copy`/`int`/`float`/`input`/`chr`/`ord`：全局内建函数；本模块自己定义了同名函数时用自己的。
             Expr::Call(name, args)
                 if matches!(
                     name.as_str(),
-                    "abs" | "min" | "max" | "copy" | "int" | "float" | "input" | "$pow"
+                    "abs"
+                        | "min"
+                        | "max"
+                        | "copy"
+                        | "int"
+                        | "float"
+                        | "input"
+                        | "chr"
+                        | "ord"
+                        | "$pow"
                 ) && self.resolve(module, name).is_err() =>
             {
                 // `input()` 和 Python 一样可以不带提示。

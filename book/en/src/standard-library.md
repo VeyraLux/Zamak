@@ -14,6 +14,7 @@ These need no import:
 | `str(x)` | Convert a value to its text, as `"{x}"` does. |
 | `int(x)`, `float(x)` | Convert numbers, or parse text (can fail). |
 | `abs(x)`, `min(a, b)`, `max(a, b)` | Absolute value, smaller, larger. |
+| `ord(ch)`, `chr(n)` | The code point of a one-character string, and the character for a code point. |
 | `min(xs)`, `max(xs)`, `sum(xs)`, `sorted(xs)` | Summarize or sort a list. |
 | `copy(&x)` | Deep copy. |
 

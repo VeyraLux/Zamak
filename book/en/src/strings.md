@@ -171,6 +171,27 @@ o
 2=c
 ```
 
+`ord` and `chr` convert between a character and its code point, as in Python:
+
+```zamak
+fn main():
+    println(ord("A"))
+    println(chr(26446))
+    let mut shifted = ""
+    for ch in "abc":
+        shifted += chr(ord(ch) + 1)
+    println(shifted)
+```
+
+```text
+65
+李
+bcd
+```
+
+- `ord(ch)` needs a string of exactly one character. `chr(n)` needs a code point from 0 to 0x10FFFF, outside the surrogates 0xD800 to 0xDFFF. Anything else stops the program with a message.
+- A character in single quotes is already a code point, so `ord('a')` is `97`, the same as in Python.
+
 ## Build and compare strings
 
 `+` joins two strings into a new one. `==` and `<` compare contents:

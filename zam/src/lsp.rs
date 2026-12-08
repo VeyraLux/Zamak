@@ -447,6 +447,8 @@ const GLOBALS: &[(&str, &str)] = &[
     ("min", "fn min(a, b)"),
     ("max", "fn max(a, b)"),
     ("copy", "fn copy(&value) -> value"),
+    ("ord", "fn ord(ch: &string) -> i64"),
+    ("chr", "fn chr(n: i64) -> string"),
     ("i64", "fn i64(x: f64) -> i64"),
     ("f64", "fn f64(n: i64) -> f64"),
 ];

@@ -171,6 +171,27 @@ o
 2=c
 ```
 
+`ord` 和 `chr` 在字符和它的码点之间转换，与 Python 相同：
+
+```zamak
+fn main():
+    println(ord("A"))
+    println(chr(26446))
+    let mut shifted = ""
+    for ch in "abc":
+        shifted += chr(ord(ch) + 1)
+    println(shifted)
+```
+
+```text
+65
+李
+bcd
+```
+
+- `ord(ch)` 的参数必须是正好一个字符的字符串。`chr(n)` 的参数必须是 0 到 0x10FFFF 之间、不在代理区 0xD800 到 0xDFFF 之内的码点。其他值会让程序停下并说明原因。
+- 单引号里的字符本身就是码点，所以 `ord('a')` 是 `97`，与 Python 相同。
+
 ## 拼接与比较
 
 `+` 把两个字符串拼成一个新字符串。`==` 和 `<` 比较内容：
