@@ -238,13 +238,14 @@ def verify_solutions(zam):
 
 def verify_oracles():
     """Run each task's Python oracle (oracles/<id>.py) against its tests, so a test is checked
-    by an implementation that does not depend on Zamak. Tasks without an oracle are listed."""
+    by an implementation that does not depend on Zamak. Every task must have one."""
     tasks = json.loads((HERE / 'tasks.json').read_text(encoding='utf-8'))
     failed = 0
     for task in tasks:
         oracle = HERE / 'oracles' / f'{task["id"]}.py'
         if not oracle.exists():
-            print(f'{task["id"]}: no oracle')
+            print(f'{task["id"]}: FAIL (no oracles/{task["id"]}.py)')
+            failed += 1
             continue
         index, stdout, result = run_tests([sys.executable, '-I', str(oracle)], task['tests'])
         status = None if index is None else describe_failure(task, index, stdout, result)

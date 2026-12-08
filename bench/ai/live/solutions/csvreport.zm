@@ -1,0 +1,44 @@
+use std/csv
+use std/env
+use std/io
+
+fn is_integer(s: &string) -> bool:
+    let digits = s.removeprefix("-")
+    digits != "" and digits.isdigit()
+
+fn main() -> !string:
+    let text = io.read_all()?
+    # std/csv 按 RFC 4180 处理引号、引号里的逗号和换行、"" 以及 \r\n。
+    let records = csv.parse(text) catch e:
+        io.eprintln("invalid csv")
+        env.exit(1)
+
+    if len(records) == 0:
+        io.eprintln("missing column: category")
+        env.exit(1)
+
+    let header = &records[0]
+
+    for column in ["category", "amount"]:
+        if column not in header:
+            io.eprintln(f"missing column: {column}")
+            env.exit(1)
+
+    let category_at = header.index_of("category")
+    let amount_at = header.index_of("amount")
+    let mut totals: {string: i64} = {}
+
+    for number in range(1, len(records)):
+        let record = &records[number]
+
+        if len(record) != len(header) or not is_integer(record[amount_at]):
+            io.eprintln(f"record {number}: invalid")
+            env.exit(1)
+
+        let name = record[category_at]
+        totals[name] = totals.get(name, 0) + int(record[amount_at])?
+
+    for name in sorted(totals.keys()):
+        print(f"{name}: {totals[name]}")
+
+    print(f"total: {sum(totals.values())}")

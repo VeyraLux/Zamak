@@ -1,0 +1,98 @@
+use std/env
+use std/io
+
+# 每个命令跟几个参数；不认识的命令是 -1。
+fn arity(command: &string) -> i64:
+    if command == "open" or command == "balance":
+        return 1
+
+    if command == "deposit" or command == "withdraw":
+        return 2
+
+    if command == "transfer":
+        return 3
+
+    -1
+
+# 只有 ASCII 数字，并且至少是 1（"007" 是 7，"000" 不行）。
+fn amount_ok(s: &string) -> bool:
+    if not s.isdigit():
+        return false
+
+    for ch in s:
+        if ch != "0":
+            return true
+
+    false
+
+# 执行一条命令；没问题返回空字符串，否则返回原因，并且不改动任何余额。
+fn run(balances: &mut {string: i64}, words: &[string]) -> string:
+    let command = words[0]
+    let n = arity(command)
+
+    if n < 0:
+        return "unknown command"
+
+    if len(words) - 1 != n:
+        return "bad arguments"
+
+    let needs_amount = command == "deposit" or command == "withdraw" or command == "transfer"
+
+    if needs_amount and not amount_ok(words[n]):
+        return "bad arguments"
+
+    let name = words[1]
+
+    if command == "open":
+        if name in balances:
+            return "account exists"
+
+        balances[name] = 0
+        return ""
+
+    if name not in balances or (command == "transfer" and words[2] not in balances):
+        return "no such account"
+
+    if command == "balance":
+        print(f"{name}: {balances[name]}")
+        return ""
+
+    let amount = int(words[n]) catch e: return "bad arguments"
+
+    if command == "deposit":
+        balances[name] += amount
+        return ""
+
+    if command == "transfer" and name == words[2]:
+        return "same account"
+
+    if balances[name] < amount:
+        return "insufficient funds"
+
+    balances[name] -= amount
+
+    if command == "transfer":
+        balances[words[2]] += amount
+
+    ""
+
+fn main() -> !string:
+    let mut balances: {string: i64} = {}
+    let mut status = 0
+    let mut number = 0
+
+    for line in io.read_all()?.split("\n"):
+        number += 1
+        let words = line.words()
+
+        if len(words) == 0:
+            continue
+
+        let reason = run(&mut balances, &words)
+
+        if reason != "":
+            print(f"line {number}: {reason}")
+            status = 1
+
+    print(f"accounts: {len(balances)}, total: {sum(balances.values())}")
+    env.exit(status)

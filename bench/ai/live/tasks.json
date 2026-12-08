@@ -217,5 +217,54 @@
       {"args": ["-x", "a"], "stdin": "a\n", "stdout": "", "exit": 2},
       {"args": [], "stdin": "a\n", "stdout": "", "exit": 2}
     ]
+  },
+  {
+    "id": "csvreport",
+    "spec": "Read CSV text from standard input and total an amount per category. Fields are separated by commas. A field may be enclosed in double quotes; inside quotes, commas and line breaks are part of the field and `\"\"` stands for one `\"`. Records end with `\\n` or `\\r\\n`, and the last record may or may not end with a line break. The first record is a header naming the columns: it contains `category` and `amount` in any position, possibly among other columns. Every later record has as many fields as the header, and its `amount` field (after removing any quotes) is an integer: an optional `-` followed by ASCII digits. Print one line per category as `<category>: <total>`, sorted by category in byte order, then `total: <sum of all amounts>`. On an error, print the message to standard error and nothing to standard output, and exit with status 1: `invalid csv` when a quoted field is never closed; `missing column: <name>` when the input is empty or the header lacks `category` or `amount` (check `category` first); `record N: invalid` when a record after the header (N counts them from 1) has the wrong number of fields or an invalid amount.",
+    "tests": [
+      {"stdin": "date,category,amount\n2024-01-01,food,12\n2024-01-02,rent,1000\n2024-01-03,food,-2\n", "stdout": "food: 10\nrent: 1000\ntotal: 1010\n"},
+      {"stdin": "category,note,amount\r\n\"Books, used\",\"say \"\"hi\"\"\",15\r\n\"Books, used\",x,5\r\nfood,\"multi\nline\",3\r\n", "stdout": "Books, used: 20\nfood: 3\ntotal: 23\n"},
+      {"stdin": "amount,category\n7,a", "stdout": "a: 7\ntotal: 7\n"},
+      {"stdin": "category,amount\nx,\"-4\"\n", "stdout": "x: -4\ntotal: -4\n"},
+      {"stdin": "category,amount\nÉcole,1\nzoo,2\nApple,3\n", "stdout": "Apple: 3\nzoo: 2\nÉcole: 1\ntotal: 6\n"},
+      {"stdin": "category,amount\n", "stdout": "total: 0\n"},
+      {"stdin": "", "stdout": "", "exit": 1},
+      {"stdin": "cat,amount\nx,1\n", "stdout": "", "exit": 1},
+      {"stdin": "category,amount\nx,1,2\n", "stdout": "", "exit": 1},
+      {"stdin": "category,amount\nx,1\ny,1.5\n", "stdout": "", "exit": 1},
+      {"stdin": "category,amount\n\"x,1\n", "stdout": "", "exit": 1}
+    ]
+  },
+  {
+    "id": "bank",
+    "spec": "Simulate bank accounts. Each non-blank line of standard input is a command whose words are separated by spaces or tabs: `open NAME`, `deposit NAME AMOUNT`, `withdraw NAME AMOUNT`, `transfer FROM TO AMOUNT` or `balance NAME`. `open` creates an account with balance 0, `deposit` adds AMOUNT, `withdraw` subtracts it, `transfer` moves it from one account to the other, and `balance` prints `<NAME>: <balance>`. Command words and names are case-sensitive. AMOUNT is written with ASCII digits only and is at least 1 (`007` means 7); amounts and balances stay below 10^12. When a command has a problem, print `line N: <reason>` (N is the 1-based line number) to standard output, leave every balance unchanged, and continue with the next line. Check in this order and report only the first problem: an unknown command word (`unknown command`); the wrong number of words or an invalid AMOUNT (`bad arguments`); `open` of an account that already exists (`account exists`); a named account that does not exist (`no such account`); a `transfer` from an account to itself (`same account`); a `withdraw` or `transfer` of more than the balance (`insufficient funds`). After the last line, print `accounts: <number of accounts>, total: <sum of all balances>`. Exit with status 1 if any command had a problem, otherwise 0.",
+    "tests": [
+      {"stdin": "open alice\nopen bob\ndeposit alice 100\ntransfer alice bob 30\nbalance alice\nbalance bob\n", "stdout": "alice: 70\nbob: 30\naccounts: 2, total: 100\n"},
+      {"stdin": "open a\nopen a\ndeposit a 10\nwithdraw a 11\nwithdraw a 10\nbalance a\nfly a\ndeposit b 5\n", "stdout": "line 2: account exists\nline 4: insufficient funds\na: 0\nline 7: unknown command\nline 8: no such account\naccounts: 1, total: 0\n", "exit": 1},
+      {"stdin": "open a\ndeposit a\ndeposit a 0\ndeposit a -5\ndeposit a +5\ndeposit a 1.5\nopen\nbalance a extra\ndeposit a 007\nbalance a\n", "stdout": "line 2: bad arguments\nline 3: bad arguments\nline 4: bad arguments\nline 5: bad arguments\nline 6: bad arguments\nline 7: bad arguments\nline 8: bad arguments\na: 7\naccounts: 1, total: 7\n", "exit": 1},
+      {"stdin": "open a\nopen b\ndeposit a 5\ntransfer a b 6\ntransfer a a 1\ntransfer a c 1\ntransfer c c 1\ntransfer a b 5\nbalance a\nbalance b\n", "stdout": "line 4: insufficient funds\nline 5: same account\nline 6: no such account\nline 7: no such account\na: 0\nb: 5\naccounts: 2, total: 5\n", "exit": 1},
+      {"stdin": "Open a\nopen A\nbalance a\nbalance A\n", "stdout": "line 1: unknown command\nline 3: no such account\nA: 0\naccounts: 1, total: 0\n", "exit": 1},
+      {"stdin": "\n  open   x  \n\ndeposit\tx 3\nbalance x\n", "stdout": "x: 3\naccounts: 1, total: 3\n"},
+      {"stdin": "", "stdout": "accounts: 0, total: 0\n"}
+    ]
+  },
+  {
+    "id": "bigsum",
+    "spec": "Read integers from standard input, one per line, and print their exact sum. A line holds an optional `-` followed by 1 to 100 ASCII digits (leading zeros are allowed); spaces and tabs around it are ignored, and blank lines are skipped. The sum can be far larger than 64 bits. Print it without leading zeros and with a `-` only when it is negative (zero prints as `0`, also when there are no numbers). If a non-blank line is not a valid integer (for example `+5`, `1 2`, `-`, `1.0` or 101 digits), print `line N: invalid` (N is the 1-based line number) to standard error and exit with status 1 without printing anything to standard output.",
+    "tests": [
+      {"stdin": "1\n2\n3\n", "stdout": "6\n"},
+      {"stdin": "9223372036854775807\n1\n", "stdout": "9223372036854775808\n"},
+      {"stdin": "-9223372036854775808\n-1\n", "stdout": "-9223372036854775809\n"},
+      {"stdin": "123456789012345678901234567890\n-123456789012345678901234567891\n", "stdout": "-1\n"},
+      {"stdin": "99999999999999999999999999999999999999999999999999\n1\n", "stdout": "100000000000000000000000000000000000000000000000000\n"},
+      {"stdin": "1111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111\n-1111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111\n", "stdout": "0\n"},
+      {"stdin": "-0\n000\n", "stdout": "0\n"},
+      {"stdin": "  -7  \n\n\t3\n", "stdout": "-4\n"},
+      {"stdin": "", "stdout": "0\n"},
+      {"stdin": "12\n+5\n", "stdout": "", "exit": 1},
+      {"stdin": "1 2\n", "stdout": "", "exit": 1},
+      {"stdin": "-\n", "stdout": "", "exit": 1},
+      {"stdin": "11111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111\n", "stdout": "", "exit": 1}
+    ]
   }
 ]

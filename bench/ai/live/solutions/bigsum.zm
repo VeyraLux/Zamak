@@ -1,0 +1,27 @@
+use std/bigint
+use std/env
+use std/io
+
+fn valid(text: &string) -> bool:
+    let digits = text.removeprefix("-")
+    len(digits) >= 1 and len(digits) <= 100 and digits.isdigit()
+
+fn main() -> !string:
+    # 和会超过 64 位，用 std/bigint 精确地加；用 i64 加到溢出时程序会停下报错，不会悄悄出错。
+    let mut total = bigint.from_int(0)
+    let mut number = 0
+
+    for line in io.read_all()?.split("\n"):
+        number += 1
+        let text = line.strip()
+
+        if text == "":
+            continue
+
+        if not valid(text):
+            io.eprintln(f"line {number}: invalid")
+            env.exit(1)
+
+        total = total + bigint.parse(text)?
+
+    print(total)
