@@ -29,7 +29,7 @@ Hello, world!
 
 - Every program starts at `fn main()`.
 - A line that ends with `:` opens a block. The lines of the block are indented 4 spaces deeper, and the block ends at the first line that's indented less, as in Python. Indent with spaces, not tabs.
-- `println` prints a value followed by a newline. Strings use double quotes. As with Python's `print`, you can pass several values, and they're separated by spaces: `println("total:", 3)` prints `total: 3`.
+- `println` prints a value followed by a newline. Strings use double quotes. As with Python's `print`, you can pass several values, and they're separated by spaces: `println("total:", 3)` prints `total: 3`. `print` is Python's `print`, so `print("loading", end="")` doesn't end the line.
 
 A block that holds one statement can stay on the same line:
 

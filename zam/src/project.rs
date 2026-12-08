@@ -1453,13 +1453,12 @@ impl Project {
         }
         for (instruction, position) in body {
             let position = *position;
-            // `print(x)` 与 Python 一样打印一行（同 println，多个值用空格连起来）；模块自己定义了
-            // print 时用自己的。
+            // `print(x)` 就是 Python 的 print：多个值用空格连起来，`end=`、`flush=` 同 Python；
+            // 模块自己定义了 print 时用自己的。
             if let Instruction::Call(Expr::Call(name, args)) = instruction {
                 if name == "print" && !self.modules[module].module.functions.contains_key("print") {
-                    let value = compiler::print_value("print", std::mem::take(args))
+                    *instruction = compiler::print_instruction("print", std::mem::take(args))
                         .map_err(|error| self.located(module, position, error))?;
-                    *instruction = Instruction::Print(value);
                 }
             }
             if let Instruction::Let(_, _, Some(ty), _) = instruction {
@@ -1975,6 +1974,11 @@ impl Project {
                         }
                     }
                 }
+            }
+            // `print(..., end="")` 改写成的内置调用：名字已经是链接名，只解析实参。用户的代码
+            // 写不出带 `/` 和 `:` 的名字，所以不会和用户的函数混淆。
+            Expr::Call(name, args) if name == crate::compiler::PRINT_WRITE => {
+                self.resolve_args(module, locals, args)?;
             }
             Expr::Call(name, args) => {
                 if matches!(

@@ -8,7 +8,8 @@ These need no import:
 
 | Function | What it does |
 | --- | --- |
-| `println(x)`, `print(x)` | Print a value and a newline. Several values are separated by spaces, or by `sep=", "`, as in Python. |
+| `print(x)` | Python's `print`: prints the values separated by spaces (or by `sep=", "`) and a newline. `end=""` replaces the newline, and `flush=True` writes the text out right away. |
+| `println(x)` | The same as `print`, except that it always ends the line, so it takes no `end=`. |
 | `input()`, `input(prompt)` | Show `prompt` without a newline, then read one line of input without its line ending. |
 | `len(x)` | Characters in a string, or items in a list or map. |
 | `str(x)` | Convert a value to its text, as `"{x}"` does. |
@@ -55,6 +56,7 @@ printf "alpha\nbeta\n" | zam run number.zm
 
 - `io.read_all()` reads all of standard input into one string.
 - `io.print(text)` prints without a newline, and `io.eprintln(text)` prints a line to standard error.
+- `io.flush()` writes out what standard output is holding. On a terminal, output is written a line at a time, so text printed without a newline can wait in the buffer; `print(text, end="", flush=True)` does the same in one call.
 
 ## Arguments and environment: std/env
 

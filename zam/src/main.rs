@@ -595,19 +595,19 @@ fn with_python_hint(message: String) -> String {
 }
 
 fn classify(message: &str) -> (&'static str, &'static str, Option<&'static str>) {
-    // println / print 的 end= 与 sep=（同 Python 的 print，但总是换行）。
+    // print 的 sep= 与 end=（同 Python）；println 名字就说了换行，没有 end=。
     if message.contains("always ends the line, so it takes no end=") {
         return (
             "ZM200",
             "type",
-            Some("to print without a newline, use io.print(text) from std/io"),
+            Some("to end the line with something else, use print(..., end=\"\"), as in Python"),
         );
     }
-    if message.contains("sep= takes a string literal or a variable") {
+    if message.contains("= takes a string literal or a variable") {
         return (
             "ZM200",
             "type",
-            Some("write the separator as a string, such as sep=\", \", or put it in a variable first"),
+            Some("write it as a string, such as sep=\", \" or end=\"\", or put it in a variable first"),
         );
     }
     // 关键字实参与默认值：调用写法与参数表对不上。
@@ -1362,8 +1362,13 @@ mod tests {
             ("reserved type name Thing", "ZM201"),
             ("println always ends the line, so it takes no end=", "ZM200"),
             ("print's sep= takes a string literal or a variable", "ZM200"),
+            ("print's end= takes a string literal or a variable", "ZM200"),
             (
                 "println got an unexpected keyword argument file; it takes only sep=",
+                "ZM200",
+            ),
+            (
+                "print got an unexpected keyword argument file; it takes only sep=, end= and flush=",
                 "ZM200",
             ),
             ("cannot assign immutable value count", "ZM302"),

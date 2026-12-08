@@ -112,6 +112,16 @@ fn examples_read_files_stdin_and_arguments() {
 }
 
 #[test]
+fn print_end_and_flush_like_python() {
+    let sandbox = Sandbox::new("print-end");
+    let progress = include_str!("../../examples/io/progress.zm");
+    assert_eq!(
+        stdout(&sandbox.run(progress, NONE, None)),
+        "steps: read check write done\n1\t2\t3\t\n2\t4\t6\t\n3\t6\t9\t\na, b, c.\n"
+    );
+}
+
+#[test]
 fn input_reads_a_line_like_python() {
     let sandbox = Sandbox::new("input");
     let greet = include_str!("../../examples/io/greet.zm");

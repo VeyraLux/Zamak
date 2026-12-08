@@ -520,10 +520,6 @@ fn main():
     );
     for (source, message) in [
         (
-            "fn main():\n    print(\"a\", end=\"\")\n",
-            "error[ZM200]: print always ends the line, so it takes no end=",
-        ),
-        (
             "fn main():\n    println(\"a\", file=1)\n",
             "println got an unexpected keyword argument file; it takes only sep=",
         ),
@@ -541,8 +537,70 @@ fn main():
         let stderr = String::from_utf8_lossy(&output.stderr);
         assert!(stderr.contains(message), "{source}: {stderr}");
     }
-    let output = case.run("fn main():\n    print(\"a\", end=\"\")\n");
-    assert!(String::from_utf8_lossy(&output.stderr).contains("use io.print(text) from std/io"));
+}
+
+#[test]
+fn print_takes_end_and_flush_as_python_does() {
+    // print is Python's print: end= replaces the newline and flush=True writes the text out
+    // right away. println keeps its newline, so it still rejects end=.
+    let case = Case::new("expressions", "print-end");
+    let source = r#"use std/io
+
+fn main():
+    let tail = ".\n"
+    for i in 0..3:
+        print(i, end=" ")
+    print()
+    print("a", "b", sep="-", end="!\n")
+    print("done", end=tail)
+    print("loading", end="", flush=True)
+    print("... ok")
+    print([1, 2], end="|\n")
+    print(end="")
+    print("x", flush=False)
+    io.print("raw")
+    io.flush()
+    println()
+    let show = fn(n: i64): print(n, end=";")
+    show(7)
+    show(8)
+    fn shout(word: string):
+        print(word.upper(), end="!\n")
+    shout("hi")
+"#;
+    assert_eq!(
+        stdout(&case.run(source)),
+        "0 1 2 \na-b!\ndone.\nloading... ok\n[1, 2]|\nx\nraw\n7;8;HI!\n"
+    );
+    for (source, message) in [
+        (
+            "fn main():\n    println(\"a\", end=\"\")\n",
+            "error[ZM200]: println always ends the line, so it takes no end=",
+        ),
+        (
+            "fn main():\n    print(\"a\", end=\"x\".upper())\n",
+            "print's end= takes a string literal or a variable",
+        ),
+        (
+            "fn main():\n    print(\"a\", file=1)\n",
+            "print got an unexpected keyword argument file; it takes only sep=, end= and flush=",
+        ),
+        (
+            "fn main():\n    print(\"a\", flush=1)\n",
+            "type mismatch: this value is i64, but bool is expected",
+        ),
+        (
+            "fn main():\n    print(\"a\", end=\"\", \"b\")\n",
+            "positional argument follows keyword argument in the call to print",
+        ),
+    ] {
+        let output = case.run(source);
+        assert!(!output.status.success(), "accepted {source}");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(stderr.contains(message), "{source}: {stderr}");
+    }
+    let output = case.run("fn main():\n    println(\"a\", end=\"\")\n");
+    assert!(String::from_utf8_lossy(&output.stderr).contains("use print(..., end=\"\")"));
     let chinese = std::process::Command::new(env!("CARGO_BIN_EXE_zam"))
         .arg("check")
         .arg(case.path("main.zm"))
@@ -551,8 +609,8 @@ fn main():
         .unwrap();
     let stderr = String::from_utf8_lossy(&chinese.stderr);
     assert!(
-        stderr.contains("print 总是换行，所以没有 end= 参数")
-            && stderr.contains("不换行打印请用 std/io 的 io.print(text)"),
+        stderr.contains("println 总是换行，所以没有 end= 参数")
+            && stderr.contains("要换成别的结尾，请用 print(..., end=\"\")"),
         "{stderr}"
     );
 }

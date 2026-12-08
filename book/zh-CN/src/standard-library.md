@@ -8,7 +8,8 @@
 
 | 函数 | 作用 |
 | --- | --- |
-| `println(x)`、`print(x)` | 打印一个值并换行。好几个值时中间用空格隔开，或者用 `sep=", "` 指定，同 Python。 |
+| `print(x)` | 就是 Python 的 `print`：把值用空格隔开（或者用 `sep=", "` 指定）打印出来再换行。`end=""` 换掉末尾的换行，`flush=True` 马上把文字写出去。 |
+| `println(x)` | 和 `print` 一样，只是总是换行，所以没有 `end=`。 |
 | `input()`、`input(prompt)` | 先显示 `prompt`（不换行），再读一行输入，去掉行尾的换行。 |
 | `len(x)` | 字符串的字符数，或列表、字典的元素数。 |
 | `str(x)` | 把值转成文字，与 `"{x}"` 相同。 |
@@ -55,6 +56,7 @@ printf "alpha\nbeta\n" | zam run number.zm
 
 - `io.read_all()` 把标准输入全部读成一个字符串。
 - `io.print(text)` 打印但不换行，`io.eprintln(text)` 向标准错误打印一行。
+- `io.flush()` 把标准输出缓冲着的文字写出去。在终端里输出是一行一行写的，不换行的文字可能停在缓冲区里；`print(text, end="", flush=True)` 一次做完这两件事。
 
 ## 参数与环境变量：std/env
 

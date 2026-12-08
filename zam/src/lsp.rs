@@ -439,8 +439,11 @@ const KEYWORDS: &[&str] = &[
     "not", "true", "false", "self", "assert",
 ];
 const GLOBALS: &[(&str, &str)] = &[
-    ("println", "fn println(value)"),
-    ("print", "fn print(value)"),
+    ("println", "fn println(*values, sep=\" \")"),
+    (
+        "print",
+        "fn print(*values, sep=\" \", end=\"\\n\", flush=false)",
+    ),
     ("len", "fn len(items) -> i64"),
     ("range", "fn range(n) / range(start, end)"),
     ("abs", "fn abs(x: i64) -> i64 / abs(x: f64) -> f64"),

@@ -1526,55 +1526,84 @@ pub fn keyword_arg(expr: &Expr) -> Option<(&str, &Expr)> {
     }
 }
 
-/// `println(a, b, sep=", ")` 与 `print(...)` 要打印的值：同 Python 的 print，多个值之间用 sep
-/// （默认一个空格）连成一行，改写成插值 `f"{a}, {b}"`；一个值时原样打印，没有值时打印空行。
-/// 总是换行，所以不收 `end=`。sep 写在每两个值之间，只收字符串字面量或变量（别的表达式会
-/// 被算好几次）。解析器（语句与匿名函数体）和 project.rs 的 `print` 改写共用。
-pub fn print_value(callee: &str, args: Vec<Expr>) -> Result<Expr, String> {
+/// `print(a, b, sep=", ", end="", flush=True)` 打印的内置函数：写出拼好的文字，不另加换行。
+pub const PRINT_WRITE: &str = "std/_io:write";
+
+/// `print(...)` 与 `println(...)` 的打印语句：同 Python 的 print，多个值之间用 sep（默认一个
+/// 空格）连成一行，改写成插值 `f"{a}, {b}"`；一个值时原样打印，没有值时打印空行。`print` 还收
+/// `end=`（默认换行）和 `flush=`，写了它们就改成调用 `PRINT_WRITE`；`println` 名字就说了换行，
+/// 只收 `sep=`。sep 写在每两个值之间，sep 和 end 都只收字符串字面量或变量（别的表达式会被
+/// 算好几次，也不一定是字符串）。解析器（语句与匿名函数体）和 project.rs 的 `print` 改写共用。
+pub fn print_instruction(callee: &str, args: Vec<Expr>) -> Result<Instruction, String> {
     let short = callee.rsplit('.').next().unwrap_or(callee);
+    let python = short == "print";
     let mut values = Vec::new();
-    let mut sep = None;
+    let (mut sep, mut end, mut flush) = (None, None, None);
+    let mut keywords = false;
     for arg in args {
-        if let Some((key, value)) = keyword_arg(&arg) {
-            match key {
-                "sep" if matches!(value, Expr::Text(_) | Expr::Variable(_)) => {
-                    sep = Some(value.clone());
-                }
-                "sep" => {
-                    return Err(format!(
-                        "{short}'s sep= takes a string literal or a variable"
-                    ))
-                }
-                "end" => return Err(format!("{short} always ends the line, so it takes no end=")),
-                _ => {
-                    return Err(format!(
-                        "{short} got an unexpected keyword argument {key}; it takes only sep="
-                    ))
-                }
+        let Some((key, value)) = keyword_arg(&arg) else {
+            if keywords {
+                return Err(format!(
+                    "positional argument follows keyword argument in the call to {short}; write positional arguments first"
+                ));
             }
-        } else if sep.is_some() {
-            return Err(format!(
-                "positional argument follows keyword argument in the call to {short}; write positional arguments first"
-            ));
-        } else {
             values.push(arg);
+            continue;
+        };
+        keywords = true;
+        let text = matches!(value, Expr::Text(_) | Expr::Variable(_));
+        match key {
+            "end" if !python => {
+                return Err(format!("{short} always ends the line, so it takes no end="))
+            }
+            "sep" | "end" if !text => {
+                return Err(format!(
+                    "{short}'s {key}= takes a string literal or a variable"
+                ))
+            }
+            "sep" => sep = Some(value.clone()),
+            "end" => end = Some(value.clone()),
+            "flush" if python => flush = Some(value.clone()),
+            _ if python => {
+                return Err(format!(
+                    "print got an unexpected keyword argument {key}; it takes only sep=, end= and flush="
+                ))
+            }
+            _ => {
+                return Err(format!(
+                    "{short} got an unexpected keyword argument {key}; it takes only sep="
+                ))
+            }
         }
+    }
+    let joined = |values: Vec<Expr>, sep: Option<Expr>| {
+        let sep = sep.unwrap_or_else(|| Expr::Text(" ".into()));
+        let mut parts = Vec::new();
+        for (i, value) in values.into_iter().enumerate() {
+            if i > 0 {
+                parts.push(sep.clone());
+            }
+            parts.push(value);
+        }
+        parts
+    };
+    if end.is_some() || flush.is_some() {
+        let mut parts = joined(values, sep);
+        parts.push(end.unwrap_or_else(|| Expr::Text("\n".into())));
+        let flush = flush.unwrap_or(Expr::Bool(false));
+        return Ok(Instruction::Call(Expr::Call(
+            PRINT_WRITE.into(),
+            vec![Expr::Format(parts), flush],
+        )));
     }
     if values.len() <= 1 && sep.is_none() {
-        return Ok(values.pop().unwrap_or_else(|| Expr::Text(String::new())));
+        let value = values.pop().unwrap_or_else(|| Expr::Text(String::new()));
+        return Ok(Instruction::Print(value));
     }
     if values.is_empty() {
-        return Ok(Expr::Text(String::new()));
+        return Ok(Instruction::Print(Expr::Text(String::new())));
     }
-    let sep = sep.unwrap_or_else(|| Expr::Text(" ".into()));
-    let mut parts = Vec::new();
-    for (i, value) in values.into_iter().enumerate() {
-        if i > 0 {
-            parts.push(sep.clone());
-        }
-        parts.push(value);
-    }
-    Ok(Expr::Format(parts))
+    Ok(Instruction::Print(Expr::Format(joined(values, sep))))
 }
 
 /// 按参数表把实参排好：位置实参在前，关键字实参按名字归位，没写的参数用默认值。
@@ -5664,7 +5693,7 @@ impl Parser {
                 Expr::Call(name, args)
                     if matches!(name.as_str(), "println" | "io.println" | "fmt.println") =>
                 {
-                    Instruction::Print(print_value(&name, args)?)
+                    print_instruction(&name, args)?
                 }
                 body => Instruction::Call(body),
             };
@@ -6916,7 +6945,7 @@ impl Parser {
                             return Err(format!("{callee} requires use std/{namespace}"));
                         }
                     }
-                    Instruction::Print(print_value(callee, args.clone())?)
+                    print_instruction(callee, args.clone())?
                 } else if result != Type::Unit && last.unwrap_or_else(|| self.at_end()) {
                     self.implicit.insert(position);
                     Instruction::Return(Some(expr))

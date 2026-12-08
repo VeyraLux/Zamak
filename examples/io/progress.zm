@@ -1,0 +1,17 @@
+# print 就是 Python 的 print：end= 换掉末尾的换行，flush=True 马上把文字写出去。
+fn main():
+    let steps = ["read", "check", "write"]
+    print("steps:", end="", flush=True)
+
+    for step in &steps:
+        print(f" {step}", end="", flush=True)
+
+    print(" done")
+    # 乘法表：每格后面跟一个制表符，一行打完再换行。
+    for row in 1..4:
+        for col in 1..4:
+            print(row * col, end="\t")
+
+        print()
+
+    print("a", "b", "c", sep=", ", end=".\n")

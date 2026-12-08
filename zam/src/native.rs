@@ -4223,6 +4223,23 @@ return F_double_ok(value);"#,
         fallible: false,
         body: "if (!zam_write(stdout, p0->data, p0->len)) exit(1);",
     },
+    // `print(..., end="", flush=True)`（compiler::PRINT_WRITE）：写出拼好的文字，不另加换行；
+    // 第二个参数为真时刷新标准输出，同 Python 的 flush=True。
+    Builtin {
+        name: "std/_io:write",
+        params: &[Type::Shared, Type::Bool],
+        result: Type::Unit,
+        fallible: false,
+        body: "if (!zam_write(stdout, p0->data, p0->len)) exit(1);\nif (p1 && fflush(stdout) == EOF) exit(1);",
+    },
+    // `io.flush()`：马上写出标准输出里缓冲着的文字（终端里按行缓冲，不换行的文字会留在缓冲区）。
+    Builtin {
+        name: "std/io:flush",
+        params: &[],
+        result: Type::Unit,
+        fallible: false,
+        body: "if (fflush(stdout) == EOF) exit(1);",
+    },
     // `assert` 失败：报错写 stderr，退出码 1。
     Builtin {
         name: "std/core:assert_failed",
