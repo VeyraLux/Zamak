@@ -98,23 +98,23 @@ fn show_float(text: &string):
     println(value)
 
 fn main() -> !string:
-    let ints: [string] = [" 12\n", "　-7\t", "1_000", "+1_2_3", "-9_223_372_036_854_775_808", "9_223_372_036_854_775_808", "_1", "1_", "1__0", " ", "1 2", "​1"]
+    let ints: [string] = [" 12\n", "\u3000-7\t", "1_000", "+1_2_3", "-9_223_372_036_854_775_808", "9_223_372_036_854_775_808", "_1", "1_", "1__0", " ", "1 2", "\u200b1"]
     for text in &ints:
         show_int(text)
-    let floats: [string] = [" 1.5\n", "1_0.2_5", "-1_0e-0_1", "1_.5", "1._5", "1e_1", "　"]
+    let floats: [string] = [" 1.5\n", "1_0.2_5", "-1_0e-0_1", "1_.5", "1._5", "1e_1", "\u3000"]
     for text in &floats:
         show_float(text)
-    let text = "a　b\x0b\x1cc\x85d "
+    let text = "a\u3000b\x0b\x1cc\x85d "
     println(text.split())
     for word in text.split():
         print(word)
     println("[" + " x\x0b".strip() + "]")
-    println("[" + "\xa0x ".lstrip() + "]")
-    println("[" + "é　 ".rstrip() + "]")
-    println("[" + "​x".strip() + "]")
-    println("\x0b\x1c 　".isspace())
+    println("[" + "\xa0x\u200a".lstrip() + "]")
+    println("[" + "é\u3000\u2029".rstrip() + "]")
+    println("[" + "\u200bx".strip() + "]")
+    println("\x0b\x1c\u2028\u3000".isspace())
     println("".isspace())
-    println("​".isspace())
+    println("\u200b".isspace())
     println("a ".isspace())
     println(re.sub(r"(a)", r"\g<1>\g<1>", "a")?)
     println(re.sub(r"(a)", r"\g<1_0>", "a") catch e: e)
