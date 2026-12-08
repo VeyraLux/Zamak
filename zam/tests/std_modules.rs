@@ -316,7 +316,51 @@ fn datetime_matches_python() {
     let output = case.run(include_str!("../../examples/values/dates.zm"));
     assert_eq!(
         stdout(&output),
-        "2026-11-01\n6\n305\n2026-12-31\n2025-09-27\n976\nThu Thursday Feb February 29/02/24 060\n1970-01-01\n1969-12-31\n-135080\n2026-11-01T08:05:09.250000+08:00\n1793491509.25\n2026-11-01T00:05:09.250000+00:00\n2026-11-01 08:05:09 08AM +0800 250000 %\n2023-11-14T22:13:20.500000+00:00\n2023-11-15T22:13:20.500000+00:00\n2026-11-01T23:59:00+00:00\nday is out of range for 2023-02: 29\nnot an ISO date (YYYY-MM-DD): 2026/11/01\n29\nfalse\n2 309 250000\n173109.25\n-3 86090 750000\n2026-10-30T09:30:00+08:00\n2026-10-30T08:00:00+08:00\ntrue true\ntrue\n54\n2026-10-30T08:00:00+08:00\n10800.0\n2026-02-28 2026-02-27\n"
+        "2026-11-01\n6\n305\n2026-12-31\n2025-09-27\n976\nThu Thursday Feb February 29/02/24 060\n1970-01-01\n1969-12-31\n-135080\n2026-11-01T08:05:09.250000+08:00\n1793491509.25\n2026-11-01T00:05:09.250000+00:00\n2026-11-01 08:05:09 08AM +0800 250000 %\n2023-11-14T22:13:20.500000+00:00\n2023-11-15T22:13:20.500000+00:00\n2026-11-01T23:59:00+00:00\nday is out of range for 2023-02: 29\nnot an ISO date (YYYY-MM-DD): 2026/11/01\n29\nfalse\n2 309 250000\n173109.25\n-3 86090 750000\n2026-10-30T09:30:00+08:00\n2026-10-30T08:00:00+08:00\ntrue true\ntrue\n54\n2026-10-30T08:00:00+08:00\n10800.0\n2026-02-28 2026-02-27\n2026-11-30\n2028-02-29\nday is out of range for 2026-02: 31\n2026-11-01T00:00:00+08:00\n2026-11-01T08:05:09.250000+00:00\n"
+    );
+}
+
+#[test]
+fn datetime_replace_rejects_what_does_not_exist() {
+    // Python's replace raises ValueError for a date or time that doesn't exist; it
+    // never moves to another day. Each case is one call.
+    let case = Case::new("std", "datetime-replace");
+    let output = case.run(
+        r#"use std/datetime
+
+fn main() -> !string:
+    let d = datetime.date(2024, 2, 29)?
+    let t = datetime.datetime_from_iso("2026-11-01T08:05:09+08:00")?
+    d.replace(year=2025) catch e: println(e)
+    d.replace(month=13) catch e: println(e)
+    d.replace(year=0) catch e: println(e)
+    t.replace(hour=24) catch e: println(e)
+    t.replace(second=-1) catch e: println(e)
+    t.replace(microsecond=1000000) catch e: println(e)
+    t.replace(offset=86400) catch e: println(e)
+    println(t.replace(offset=-86399)?.isoformat())
+    let lmt = t.replace(offset=29143)?
+    let compact = lmt.strftime("%z")
+    println(f"{lmt.isoformat()} {compact}")
+    println(d.replace()?.isoformat())
+"#,
+    );
+    assert_eq!(
+        stdout(&output),
+        concat!(
+            "day is out of range for 2025-02: 29\n",
+            "month must be in 1..12, not 13\n",
+            "year 0 is out of range (1..9999)\n",
+            "time out of range: 24:05:09\n",
+            "time out of range: 08:05:-1\n",
+            "microsecond must be in 0..999999, not 1000000\n",
+            "offset must be strictly between -86400 and 86400 seconds, not 86400\n",
+            "2026-11-01T08:05:09-23:59:59\n",
+            "2026-11-01T08:05:09+08:05:43 +080543\n",
+            "2024-02-29\n",
+        ),
+        "{}",
+        stderr(&output)
     );
 }
 

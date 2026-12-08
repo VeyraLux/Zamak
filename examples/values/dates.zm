@@ -50,3 +50,12 @@ fn main() -> !string:
     let spring = datetime.date(2026, 3, 1)?
     let half = datetime.timedelta(days=1, hours=12)
     println(f"{(spring - half).isoformat()} {(spring + -half).isoformat()}")
+
+    # 日期不可变，换掉其中几项用 replace，同 Python；结果不存在时报错，不会挪到别的日子。
+    println(d.replace(day=30)?.isoformat())
+    println(d.replace(year=2028, month=2, day=29)?.isoformat())
+    let jan = datetime.date(2026, 1, 31)?
+    jan.replace(month=2) catch e:
+        println(e)
+    println(t.replace(hour=0, minute=0, second=0, microsecond=0)?.isoformat())
+    println(t.replace(offset=0)?.isoformat())

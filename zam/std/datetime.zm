@@ -6,7 +6,7 @@
 #     let took = datetime.now() - start          # TimeDelta，同 Python 的 timedelta
 #
 # Date、DateTime 与 TimeDelta 都是普通的值（只有数字），赋值时复制；同 Python，它们不可变：别的模块能读
-# d.year 这些字段，但不能改，要别的日期就构造一个新的。DateTime 记着它相对 UTC 的偏移（秒），
+# d.year 这些字段，但不能改，要别的日期就构造一个新的（d.replace(day=1)?）。DateTime 记着它相对 UTC 的偏移（秒），
 # now() 与 from_timestamp(t) 用本地时区，utcnow() 用 UTC。日期按公历算，年份从 1 到 9999（同 Python）。
 use std/_datetime
 use std/math
@@ -47,6 +47,11 @@ pub struct Date:
     # 一年里的第几天，1 月 1 日是 1。
     pub fn day_of_year(&self) -> i64:
         self.to_days() - days_from_civil(self.year, 1, 1) + 1
+
+    # 换掉其中几项的日期，同 Python 的 d.replace(day=1)。结果不存在时报错，不会挪到别的日子：
+    # 1 月 31 日 replace(month=2) 报 day is out of range for 2026-02: 31。
+    pub fn replace(&self, year: Option[i64] = Option.None, month: Option[i64] = Option.None, day: Option[i64] = Option.None) -> Date!string:
+        date(year.unwrap_or(self.year), month.unwrap_or(self.month), day.unwrap_or(self.day))?
 
     # 往后（n 为负时往前）数 n 天的日期。
     pub fn add_days(&self, n: i64) -> Date:
@@ -135,6 +140,28 @@ pub struct DateTime:
 
     pub fn to_utc(&self) -> DateTime:
         self.with_offset(0)
+
+    # 换掉其中几项，同 Python 的 t.replace(hour=0)：钟面上的数字照改，不换算时区；offset 不给时
+    # 保留原来的偏移（秒）。结果不存在时报错，同 datetime.datetime(...)。
+    pub fn replace(&self, year: Option[i64] = Option.None, month: Option[i64] = Option.None, day: Option[i64] = Option.None, hour: Option[i64] = Option.None, minute: Option[i64] = Option.None, second: Option[i64] = Option.None, microsecond: Option[i64] = Option.None, offset: Option[i64] = Option.None) -> DateTime!string:
+        let on = date(year.unwrap_or(self.year), month.unwrap_or(self.month), day.unwrap_or(self.day))?
+        let h = hour.unwrap_or(self.hour)
+        let m = minute.unwrap_or(self.minute)
+        let s = second.unwrap_or(self.second)
+        let us = microsecond.unwrap_or(self.microsecond)
+        let zone_offset = offset.unwrap_or(self.offset)
+
+        if h < 0 or h > 23 or m < 0 or m > 59 or s < 0 or s > 59:
+            fail f"time out of range: {h:02}:{m:02}:{s:02}"
+
+        if us < 0 or us > 999999:
+            fail f"microsecond must be in 0..999999, not {us}"
+
+        # 同 Python 的 timezone：偏移不到 24 小时。
+        if zone_offset <= -86400 or zone_offset >= 86400:
+            fail f"offset must be strictly between -86400 and 86400 seconds, not {zone_offset}"
+
+        DateTime(year: on.year, month: on.month, day: on.day, hour: h, minute: m, second: s, microsecond: us, offset: zone_offset, _days: on._days)
 
     # end - start：两个时刻之间的时长，同 Python。按微秒的整数算，偏移不同也没关系。
     pub fn __sub__(&self, other: &DateTime) -> TimeDelta:
@@ -501,8 +528,8 @@ fn zone(offset: i64, colon: bool) -> string:
     let total = if offset < 0: -offset else: offset
     let hours = total // 3600
     let minutes = total % 3600 // 60
-
-    if colon:
-        return f"{sign}{hours:02}:{minutes:02}"
-
-    f"{sign}{hours:02}{minutes:02}"
+    let seconds = total % 60
+    let sep = if colon: ":" else: ""
+    # 偏移带秒时把秒也写上（1901 年以前的地方时，如上海 +08:05:43），同 Python，不悄悄舍掉。
+    let tail = if seconds > 0: f"{sep}{seconds:02}" else: ""
+    f"{sign}{hours:02}{sep}{minutes:02}{tail}"

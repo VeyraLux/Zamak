@@ -30,6 +30,7 @@ and this file is the source for the text of each GitHub release.
 - **`ord(ch)` and `chr(n)` built-ins**, as in Python: `ord("李")` is `26446` and `chr(26446)` is `"李"`. `ord('a')` is `97`, because a character in single quotes is already a code point. `ord` of a string that isn't exactly one character, or `chr` of a number outside 0 to 0x10FFFF or inside the surrogates 0xD800 to 0xDFFF, stops the program with a message. A function of your own named `chr` or `ord` still takes precedence (#49).
 - **Python's `xs.index(x)`, `xs.count(x)`, `xs.copy()`, and `s.index(sub)`.** `index` gives the position of the first match and stops the program when there's none, as in Python; `index_of` still returns -1. `copy()` works on lists, dicts, sets, and elements such as `rows[0].copy()`, and returns an independent copy. A struct's own `copy` method still runs. The hint for an unknown list method now lists `append`, `copy`, `index`, and `count` too (#53).
 - **A plain value works where `Option[T]` is expected**, as Python's `Optional[int]` takes `5`. `f(due="today")` for a parameter `due: Option[string] = Option.None`, `Task(title="a", due="today")`, `let x: Option[i64] = 5`, `return i` in a function that returns `Option[i64]`, assignment, and list and dict elements all wrap the value in `Option.Some`. A missing value is still `Option.None`. A borrow such as a `&string` parameter isn't wrapped, because it would have to be copied, and `x == 5` stays an error; write `x == Option.Some(5)`. See `examples/values/optional.zm` (#62).
+- **`std/datetime`: `d.replace(...)` and `t.replace(...)`**, as in Python, now that dates can't be assigned. `d.replace(day=1)?` takes any of `year`, `month`, and `day`; a `DateTime` also takes `hour`, `minute`, `second`, `microsecond`, and `offset`, and keeps the clock time without converting the time zone. A result that doesn't exist is an error, such as `day is out of range for 2026-02: 31` for `replace(month=2)` on January 31 (#60).
 
 ### Fixes
 
@@ -42,6 +43,7 @@ and this file is the source for the text of each GitHub release.
 - **`std/datetime` keeps years from 1 to 9999, as in Python.** `datetime.date(0, 1, 1)` used to give `0000-01-01`, and `date_from_iso("+123-01-01")` read the year as 123. Now `date` and `datetime` fail with `year 0 is out of range (1..9999)`, ISO text takes ASCII digits only, with two digits for each of the hour, minute, and second and a time zone below 24 hours, and arithmetic that goes past the range stops the program with `date value out of range`, like Python's `OverflowError` (#50).
 - **No `std/ui` callback runs after `ui.quit()`.** On Linux, a timer callback that took longer than its interval could run once more after it called `ui.quit()`, because GTK quits only when the event loop is idle and a due timer comes first. Windows didn't do this. Now `ui.quit()` and closing the window stop all callbacks right away on every platform (#58).
 - **Type errors write generic types as you do.** A mismatch with a generic type said `Option[Int]` or `Option[Owned]`, the compiler's internal names, and now says `Option[i64]` and `Option[string]`; editor hovers changed the same way. Returning or assigning a struct of the wrong type said only `struct type mismatch`, and now says `type mismatch: this value is Point, but Line is expected` (#61).
+- **`std/datetime` writes the seconds of a UTC offset.** An offset such as Shanghai's local mean time before 1901, `+08:05:43`, printed as `+08:05` in `isoformat()` and `+0805` in `strftime("%z")`, which dropped the seconds. They now print as `+08:05:43` and `+080543`, as in Python (#60).
 
 ## 0.2.3
 
@@ -459,6 +461,7 @@ this preview.
 - **内置函数 `ord(ch)` 和 `chr(n)`**，同 Python：`ord("李")` 是 `26446`，`chr(26446)` 是 `"李"`。`ord('a')` 是 `97`，因为单引号字符本身就是码点。`ord` 的参数不是正好一个字符，或 `chr` 的参数不在 0 到 0x10FFFF 之间、落在代理区 0xD800 到 0xDFFF 之内时，程序停下并说明原因。自己定义的 `chr`、`ord` 仍然优先 (#49)。
 - **Python 的 `xs.index(x)`、`xs.count(x)`、`xs.copy()` 和 `s.index(sub)`。** `index` 给出第一个匹配的位置，找不到时程序停下，同 Python；`index_of` 仍然返回 -1。`copy()` 可以用在列表、字典、集合和 `rows[0].copy()` 这样的元素上，得到独立的一份。结构体自己定义的 `copy` 方法照常调用。列表方法写错时的提示也列出了 `append`、`copy`、`index`、`count` (#53)。
 - **要 `Option[T]` 的地方可以直接给普通的值**，同 Python 的 `Optional[int]` 收 `5`。参数 `due: Option[string] = Option.None` 可以写 `f(due="today")`；`Task(title="a", due="today")`、`let x: Option[i64] = 5`、返回 `Option[i64]` 的函数里写 `return i`、赋值，以及列表和字典的元素，都会把值包成 `Option.Some`。没有值时照旧写 `Option.None`。借用（比如 `&string` 参数）不会自动包，因为要复制才能放进去；`x == 5` 仍然报错，要写 `x == Option.Some(5)`。示例见 `examples/values/optional.zm` (#62)。
+- **`std/datetime`：`d.replace(...)` 和 `t.replace(...)`**，同 Python。日期的字段不能赋值以后，用它换掉其中几项：`d.replace(day=1)?` 可以换 `year`、`month`、`day` 中的任意几项；`DateTime` 还能换 `hour`、`minute`、`second`、`microsecond` 和 `offset`，钟面上的时间照改，不换算时区。结果不存在时报错，例如 1 月 31 日 `replace(month=2)` 报 `day is out of range for 2026-02: 31` (#60)。
 
 ### 修复
 
@@ -471,6 +474,7 @@ this preview.
 - **`std/datetime` 的年份限定在 1 到 9999，同 Python。** 以前 `datetime.date(0, 1, 1)` 得到 `0000-01-01`，`date_from_iso("+123-01-01")` 把年份读成 123。现在 `date` 和 `datetime` 报错 `year 0 is out of range (1..9999)`；ISO 文字只接受 ASCII 数字，时、分、秒各两位，时区不到 24 小时；加减超出范围时程序停下，报 `date value out of range`，同 Python 的 `OverflowError` (#50)。
 - **`ui.quit()` 之后不再运行任何 `std/ui` 回调。** Linux 上，定时器回调比间隔还慢时，调用 `ui.quit()` 之后还会再跑一次：GTK 要等事件循环空闲才退出，而到点的定时器排在前面。Windows 上没有这个问题。现在三个平台上 `ui.quit()` 和关窗口都会立刻停掉所有回调 (#58)。
 - **类型报错里的泛型类型按源码写法显示。** 以前和泛型类型对不上时，报错写的是编译器内部的名字 `Option[Int]`、`Option[Owned]`，现在写 `Option[i64]`、`Option[string]`，编辑器悬停提示也一样。返回或赋值的结构体类型不对时，以前只说 `struct type mismatch`，现在说 `类型不匹配：这个值是 Point，这里需要 Line` (#61)。
+- **`std/datetime` 写出 UTC 偏移里的秒。** 像上海 1901 年以前的地方时 `+08:05:43` 这样的偏移，以前 `isoformat()` 写成 `+08:05`、`strftime("%z")` 写成 `+0805`，把秒丢掉了。现在写成 `+08:05:43` 和 `+080543`，同 Python (#60)。
 
 ## 0.2.3（中文）
 
