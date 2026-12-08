@@ -385,7 +385,7 @@ fn concurrent_cold_cache_builds_with_stdlib_never_corrupt() {
         let source = dir.join("main.zm");
         fs::write(
             &source,
-            "use std/json\n\nfn main() -> !string:\n    let v = json.loads(r\"\"\"{\"k\": [1, 2]}\"\"\") catch e: json.Json.Null\n    println(json.dumps(v))\n",
+            "use std/json\n\nfn main() -> !string:\n    let v = json.loads(r\"\"\"{\"k\": [1, 2]}\"\"\") catch e: json.Json.Null\n    println(json.dumps(v)?)\n",
         )
         .unwrap();
         children.push(

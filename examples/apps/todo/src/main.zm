@@ -52,7 +52,7 @@ fn load(file: &string) -> [Task]!string:
     store.tasks
 
 fn save(file: &string, tasks: &[Task]) -> !string:
-    fs.write(file, json.encode(Store(tasks: copy(tasks)), indent=2))?
+    fs.write(file, json.encode(Store(tasks: copy(tasks)), indent=2)?)?
 
 fn find(tasks: &[Task], id: i64) -> i64!string:
     for i, t in tasks:

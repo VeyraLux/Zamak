@@ -472,7 +472,7 @@ fn generic_functions() {
     assert!(String::from_utf8_lossy(&output.stderr).contains("private"));
     for (source, message) in [
         ("fn make[T]() -> [T]:\n    let out: [T] = []\n    out\nfn main():\n    let xs = make()\n", "cannot infer T for make"),
-        ("fn add[T](a: T, b: T) -> T: a + b\nfn main(): println(add(true, false))\n", "add[Bool]"),
+        ("fn add[T](a: T, b: T) -> T: a + b\nfn main(): println(add(true, false))\n", "add[bool]: type mismatch"),
         ("fn f[t](x: t) -> t: x\nfn main(): pass\n", "type parameter names start with an uppercase letter"),
     ] {
         let output = case.run(source);

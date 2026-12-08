@@ -41,8 +41,11 @@ fn structs_without_operator_methods_say_what_to_define() {
             "    println(P(x: 1) < P(x: 2))",
             "define fn __lt__(&self, other: ...) in the struct to use <",
         ),
-        // 左边是数字时不找方法（Python 的 __rsub__ 不支持）：照常报类型不对。
-        ("    let a = P(x: 1)\n    let b = 5 - a", "type mismatch"),
+        // 左边是数字、右边的结构体没有 __rsub__：说出要定义的反射方法。
+        (
+            "    let a = P(x: 1)\n    let b = 5 - a",
+            "define fn __rsub__(&self, other: ...) in the struct to use - with it on the right",
+        ),
     ] {
         let source = format!("{point}fn main():\n{body}\n");
         rejected(&case.run(&source), message, &source);
@@ -57,4 +60,57 @@ fn structs_without_operator_methods_say_what_to_define() {
     // 没定义 __eq__ 的结构体照旧逐项比较。
     let output = case.run("struct P:\n    x: i64\nfn main():\n    println(P(x: 1) == P(x: 1))\n    println(P(x: 1) != P(x: 1))\n");
     assert_eq!(stdout(&output), "true\nfalse\n");
+}
+
+#[test]
+fn reflected_and_overloaded_operator_methods() {
+    // Python tries the right operand's __rmul__ when the left one can't take it,
+    // and a struct can define one __mul__ per operand type (#17).
+    let case = Case::new("operators", "reflected");
+    let source = r#"struct V:
+    x: f64
+    y: f64
+
+    fn __mul__(&self, k: f64) -> V:
+        V(x: self.x * k, y: self.y * k)
+
+    fn __mul__(&self, other: &V) -> f64:
+        self.x * other.x + self.y * other.y
+
+    fn __rmul__(&self, k: f64) -> V:
+        V(x: self.x * k, y: self.y * k)
+
+    fn __radd__(&self, k: i64) -> V:
+        V(x: self.x + f64(k), y: self.y + f64(k))
+
+    fn __gt__(&self, k: f64) -> bool:
+        self.x > k
+
+fn main():
+    let v = V(x: 1.0, y: 2.0)
+    println(v * 2.0)
+    println(v * v)
+    println(3.0 * v)
+    println(2 * v)
+    println(1 + v)
+    println(0.5 < v)
+    println(1.5 < v)
+    println(2.0 * v * v)
+    let vs = [V(x: 1.0, y: 0.0)]
+    println(10.0 * vs[0])
+"#;
+    assert_eq!(
+        stdout(&case.run(source)),
+        "V(x: 2.0, y: 4.0)\n5.0\nV(x: 3.0, y: 6.0)\nV(x: 2.0, y: 4.0)\nV(x: 2.0, y: 3.0)\ntrue\nfalse\n10.0\nV(x: 10.0, y: 0.0)\n"
+    );
+    // Two overloads that take the same operand type are ambiguous.
+    let source = "struct V:\n    x: f64\n\n    fn __mul__(&self, k: f64) -> V:\n        V(x: self.x * k)\n\n    fn __mul__(&self, k: f64) -> f64:\n        self.x * k\nfn main():\n    println(V(x: 1.0) * 2.0)\n";
+    rejected(
+        &case.run(source),
+        "error[ZM204]: duplicate method V.__mul__: two versions take f64; each version of an operator method must take a different type",
+        source,
+    );
+    // Only operator methods can share a name.
+    let source = "struct V:\n    x: f64\n\n    fn scale(&self, k: f64) -> f64:\n        self.x * k\n\n    fn scale(&self, k: i64) -> f64:\n        self.x\nfn main():\n    println(V(x: 1.0).scale(2.0))\n";
+    rejected(&case.run(source), "duplicate method", source);
 }

@@ -173,7 +173,40 @@ true
 | `-x` | `__neg__` |
 | `println(x)`, `str(x)`, `f"{x}"` | `__str__`, which returns a `string` |
 
-The operator looks for the method on the left operand, so `a * 2.0` works but `2.0 * a` doesn't. A struct without `__eq__` compares field by field, and one without `__str__` prints its fields.
+A struct without `__eq__` compares field by field, and one without `__str__` prints its fields.
+
+When the left operand has no method that takes the right one, the operator asks the right operand, as Python does: `3.0 * v` calls `v.__rmul__(3.0)`. The other reflected methods are `__radd__`, `__rsub__`, `__rtruediv__`, `__rfloordiv__`, and `__rmod__`. A comparison asks the mirrored question, so `0.5 < v` calls `v.__gt__(0.5)`.
+
+A struct can also define an operator method more than once, if each version takes a different type. The operator calls the one that matches the other operand:
+
+```zamak
+struct Vec2:
+    x: f64
+    y: f64
+
+    fn __mul__(&self, k: f64) -> Vec2:
+        Vec2(x: self.x * k, y: self.y * k)
+
+    fn __mul__(&self, other: &Vec2) -> f64:
+        self.x * other.x + self.y * other.y
+
+    fn __rmul__(&self, k: f64) -> Vec2:
+        Vec2(x: self.x * k, y: self.y * k)
+
+fn main():
+    let v = Vec2(x: 1.0, y: 2.0)
+    println(v * 2.0)
+    println(v * v)
+    println(3.0 * v)
+```
+
+```text
+Vec2(x: 2.0, y: 4.0)
+5.0
+Vec2(x: 3.0, y: 6.0)
+```
+
+Two versions that take the same type are an error. Only operator methods can share a name.
 
 ## Generic structs
 

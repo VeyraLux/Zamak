@@ -160,8 +160,16 @@ fn strip_function_module(error: &str) -> String {
         return error.to_owned();
     };
     match head.split_once(':') {
-        // `main:main: ...`：模块与函数名都去掉。
-        Some((module, name)) if is_identifier(module, true) && is_identifier(name, false) => {
+        // `main:main: ...`：模块与函数名都去掉。方法 `main:P.area`、运算符方法的重载
+        // `main:P.__sub__#2` 同样去掉。泛型函数的副本已经写成 `f[P]`（见
+        // compiler::function_label），留着它：说明是哪种类型的副本出的错。
+        Some((module, name))
+            if is_identifier(module, true)
+                && name
+                    .split('#')
+                    .next()
+                    .is_some_and(|name| name.split('.').all(|part| is_identifier(part, false))) =>
+        {
             format!("{position}: {message}")
         }
         // `main: borrow conflict: ...`：错误本身已经没有函数名，只去掉模块名。
@@ -1801,10 +1809,12 @@ impl Project {
                 *expr = Expr::Float(match name.as_str() {
                     "pi" => std::f64::consts::PI,
                     "e" => std::f64::consts::E,
+                    "tau" => std::f64::consts::TAU,
                     "inf" => f64::INFINITY,
+                    "nan" => f64::NAN,
                     _ => {
                         return Err(format!(
-                            "unknown variable math.{name}; std/math has the constants pi, e and inf"
+                            "unknown variable math.{name}; std/math has the constants pi, e, tau, inf and nan"
                         ))
                     }
                 });

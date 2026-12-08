@@ -779,7 +779,7 @@ fn member_items(context: &Context, owner: &str) -> Vec<Value> {
                 items.push(item(&name, FUNCTION, &signature));
             }
             if module == "math" {
-                for constant in ["pi", "e", "inf"] {
+                for constant in ["pi", "e", "tau", "inf", "nan"] {
                     items.push(item(constant, CONSTANT, "f64"));
                 }
             }

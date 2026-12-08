@@ -343,8 +343,10 @@ pub fn respond(status: i64, body: &string, content_type: &string = "text/plain; 
     Response(status=status, reason=reason(status), headers=headers, body=body.encode(), url="")
 
 # JSON 响应：value 可以是 Json，也可以是结构体、列表等任何能写成 JSON 的值。
+# 值写不成 JSON（如含 NaN）时返回 500，正文是原因，与处理函数返回错误时一样。
 pub fn respond_json[T](status: i64, value: &T) -> Response:
-    respond(status, json.encode(value), content_type="application/json")
+    let text = json.encode(value) catch e: return respond(500, e)
+    respond(status, text, content_type="application/json")
 
 # 查询串变成参数字典（同 Python 的 urllib.parse.parse_qs，但每个名字只留最后一个值）。
 pub fn parse_query(query: &string) -> {string: string}!string:

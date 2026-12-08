@@ -21,11 +21,11 @@ fn main() -> !string:
     let mut scores: {string: i64} = {}
     scores["a"] = 1
     let tasks = [Task(id: 1, text: "write", done: false, tags: ["work"], due: Option.Some("2026-11-01"), shape: Shape.Circle(1.5), scores: scores), Task(id: 2, text: "milk", done: true, tags: [], due: Option.None, shape: Shape.Empty, scores: {})]
-    let text = json.encode(tasks)
+    let text = json.encode(tasks)?
     println(text)
 
     let back: [Task] = json.decode(text)?
-    println(json.encode(back) == text)
+    println(json.encode(back)? == text)
 
     let one: Task = json.decode(r"""{"id": 3, "text": "x", "done": false, "tags": ["a", "b"], "shape": {"type": "Rect", "w": 2, "h": 3}, "scores": {}}""")?
     println(one)
@@ -39,4 +39,4 @@ fn main() -> !string:
     let grid: [[i64]] = json.decode("[[1, 2], [3]]") catch e: []
     println(grid)
     let names: {i64: string} = json.decode(r"""{"1": "one", "2": "two"}""") catch e: {}
-    println(json.encode(names, indent=2))
+    println(json.encode(names, indent=2)?)

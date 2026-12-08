@@ -297,3 +297,48 @@ fn catch_with_a_single_value_is_the_fallback() {
         assert!(stderr.contains(message), "{body}: {stderr}");
     }
 }
+
+#[test]
+fn errors_in_generic_functions_name_the_function_not_the_instance() {
+    // A generic function is checked once per type it's used with. The instance's
+    // internal name (`main:f[Record(…)]`) used to leak into the message, and the
+    // `?` message had no Chinese, so it came out half translated.
+    let case = common::Case::new("errors", "generic-names");
+    let source = "struct P:\n    x: i64\n\nfn may() -> i64!string:\n    1\n\nfn f[T](v: &T) -> i64!string:\n    may()\n\nfn h[T](v: &T) -> i64:\n    1\n\nfn main() -> !string:\n    let p = P(x: 1)\n    println(f(&p)?)\n    println(h(&p)?)\n";
+    let output = case.run(source);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success());
+    assert!(
+        stderr.contains("error[ZM500]: f[P]: fallible call may must be handled with ?"),
+        "{stderr}"
+    );
+    assert!(
+        stderr.contains("error[ZM500]: ? requires a fallible call, but h cannot fail"),
+        "{stderr}"
+    );
+    assert!(!stderr.contains("Record("), "{stderr}");
+
+    let chinese = Command::new(env!("CARGO_BIN_EXE_zam"))
+        .arg("check")
+        .arg(case.path("main.zm"))
+        .env("ZAMAK_LANG", "zh")
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&chinese.stderr);
+    assert!(
+        stderr.contains("? 只用于可能失败的调用，但 h 不会失败"),
+        "{stderr}"
+    );
+    assert!(
+        !stderr.contains("Record(") && !stderr.contains("requires"),
+        "{stderr}"
+    );
+
+    // A method's errors drop the `main:P.area:` marker, as a function's do.
+    let output = case.run("struct P:\n    x: i64\n\n    fn area(&self) -> i64:\n        \"a\"\nfn main():\n    println(P(x: 1).area())\n");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("error[ZM200]: type mismatch: this value is string, but i64 is expected"),
+        "{stderr}"
+    );
+}

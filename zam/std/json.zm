@@ -4,7 +4,7 @@
 #
 # 结构体、列表、字典与 JSON 之间可以直接转换，不用手写 Json 值：
 #
-#     let text = json.encode(tasks)
+#     let text = json.encode(tasks)?
 #     let tasks: [Task] = json.decode(text)?
 #
 # 结构体是对象（字段名就是键），列表是数组，{string: V} 与 {i64: V} 是对象，Option 是 null 或值，
@@ -129,8 +129,8 @@ pub fn shape[T](sample: &Option[T]) -> Json:
     Json.Null
 
 # 任意值写成 JSON 文字，同 dumps(to_json(value), indent)。
-pub fn encode[T](value: &T, indent: i64 = 0) -> string:
-    dumps(to_json(value), indent)
+pub fn encode[T](value: &T, indent: i64 = 0) -> string!string:
+    dumps(to_json(value), indent)?
 
 # JSON 文字读成 T（类型写在标注里：let tasks: [Task] = json.decode(text)?）。
 pub fn decode[T](text: &string) -> T!string:
@@ -150,9 +150,10 @@ pub fn loads(text: &string) -> Json!string:
     value
 
 # 把 Json 写成文字。indent 大于 0 时分行缩进；否则写成一行，分隔符是 ", " 和 ": "（同 Python）。
-pub fn dumps(value: &Json, indent: i64 = 0) -> string:
+# 值里有 NaN 或无穷大时返回错误，错误里带着位置，如 tasks[2].due: the value is nan, ...。
+pub fn dumps(value: &Json, indent: i64 = 0) -> string!string:
     let mut out: [string] = []
-    write(value, indent, 0, &mut out)
+    write(value, indent, 0, &mut out) catch e: fail e.removeprefix(".")
     "".join(out)
 
 struct Reader:
@@ -402,9 +403,10 @@ struct Reader:
 
         Json.Object(fields)
 
-fn number_text(n: f64) -> string:
-    if math.is_nan(n) or n == math.inf or n == -math.inf:
-        return "null"
+# JSON 没有 NaN 和无穷大。不能悄悄写成 null（读回来值就变了），所以报错。
+fn number_text(n: f64) -> string!string:
+    if not math.isfinite(n):
+        fail f"the value is {n}, and JSON can't represent NaN or infinity; check it with math.isfinite first"
 
     str(n)
 
@@ -438,12 +440,19 @@ fn newline(indent: i64, depth: i64, out: &mut [string]):
     if indent > 0:
         out.push("\n" + " ".repeat(indent * depth))
 
-fn write(value: &Json, indent: i64, depth: i64, out: &mut [string]):
+# 出错位置往外冒泡时，在错误前面加上这一层的位置：[2]、.due，最后得到 [2].due: ...。
+fn located(step: &string, e: &string) -> string:
+    if e.startswith("[") or e.startswith("."):
+        return step + e
+
+    step + ": " + e
+
+fn write(value: &Json, indent: i64, depth: i64, out: &mut [string]) -> !string:
     match value:
         Null: out.push("null")
         Bool(b): out.push(if b: "true" else: "false")
         Int(n): out.push(str(n))
-        Float(n): out.push(number_text(n))
+        Float(n): out.push(number_text(n)?)
         Str(s): out.push(quote(s))
         Array(items):
             if len(items) == 0:
@@ -457,7 +466,7 @@ fn write(value: &Json, indent: i64, depth: i64, out: &mut [string]):
                     out.push(if indent > 0: "," else: ", ")
 
                 newline(indent, depth + 1, out)
-                write(item, indent, depth + 1, out)
+                write(item, indent, depth + 1, out) catch e: fail located(f"[{i}]", e)
 
             newline(indent, depth, out)
             out.push("]")
@@ -477,7 +486,7 @@ fn write(value: &Json, indent: i64, depth: i64, out: &mut [string]):
                 newline(indent, depth + 1, out)
                 out.push(quote(key))
                 out.push(": ")
-                write(item, indent, depth + 1, out)
+                write(item, indent, depth + 1, out) catch e: fail located("." + key, e)
 
             newline(indent, depth, out)
             out.push("}}")

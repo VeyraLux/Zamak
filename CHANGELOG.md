@@ -7,6 +7,19 @@ and this file is the source for the text of each GitHub release.
 
 ## Unreleased
 
+### Breaking changes
+
+- **`json.dumps` and `json.encode` fail on NaN and infinity instead of writing `null`.** JSON has no way to write these values, and `null` reads back as something else, so both functions now return `string!string`. Add `?` (or `catch`) where you call them. The error says where the value is, such as `[1].due: the value is nan, ...`. `http.respond_json` keeps its signature and answers 500 with that message (#12).
+- **NaN prints as `nan`, as in Python.** It used to print as `NaN`, while infinity already printed as `inf`.
+
+### New
+
+- **`math.nan`, `math.tau`, `math.isnan`, `math.isinf`, and `math.isfinite`**, with Python's names. The older `math.is_nan` still works.
+- **Reflected operator methods.** When the left operand has no method that takes the right one, the right operand's `__radd__`, `__rsub__`, `__rmul__`, `__rtruediv__`, `__rfloordiv__`, or `__rmod__` runs, as in Python, so `2.0 * v` works. Comparisons ask the mirrored question: `0.5 < v` calls `v.__gt__(0.5)` (#17).
+- **One operator method per operand type.** A struct can define `fn __mul__(&self, k: f64)` and `fn __mul__(&self, other: &Vec2)`, and `v * 2.0` and `v * w` each call the one that matches. Two versions that take the same type are an error (#17).
+- **`std/datetime`: `t - delta`, `d - delta`, and `3 * delta`.** A date minus a `TimeDelta` subtracts its whole days, as in Python (#17).
+- **Errors inside a generic function show the types it was used with**, such as `f[P]: ...` or `json.encode[Store]: ...`, instead of an internal name such as `f[Record(7767…)]`. Errors inside a method no longer start with `main:P.area:`, and the message for `?` on a call that can't fail now has its Chinese.
+
 ### Fixes
 
 - **`std/zlib` dynamic Huffman tables are complete and interoperable.** `huff_lengths` now rebalances clipped code lengths until the Kraft sum equals `2^max_bits` (not only `<=`), so `compress` / `deflate` / `gzip_compress` streams inflate with system zlib and Pillow. `build_huff` rejects incomplete prefix codes unless the maximum length is 1, matching zlib's `inflate_table`. Dynamic blocks with no matches emit a dummy distance code, and a single code-length symbol gets a second length-1 dummy so the code-length alphabet stays complete (#35).
@@ -404,6 +417,19 @@ this preview.
 ---
 
 ## 未发布（中文）
+
+### 不兼容
+
+- **`json.dumps` 和 `json.encode` 遇到 NaN 和无穷大时报错，不再写成 `null`。** JSON 没有这两种值的写法，写成 `null` 读回来就变了，所以两个函数现在返回 `string!string`，调用处要加 `?`（或 `catch`）。错误会指出值在哪里，如 `[1].due: the value is nan, ...`。`http.respond_json` 签名不变，编码失败时返回 500，正文是这条错误 (#12)。
+- **NaN 和 Python 一样打印成 `nan`。** 以前打印成 `NaN`，而无穷大一直是 `inf`。
+
+### 新增
+
+- **`math.nan`、`math.tau`、`math.isnan`、`math.isinf`、`math.isfinite`**，名字同 Python。早先的 `math.is_nan` 仍可用。
+- **反射运算符方法。** 左边的值没有能接受右边的方法时，调用右边的 `__radd__`、`__rsub__`、`__rmul__`、`__rtruediv__`、`__rfloordiv__` 或 `__rmod__`，同 Python，所以 `2.0 * v` 能用了。比较运算反过来问：`0.5 < v` 调用 `v.__gt__(0.5)` (#17)。
+- **运算符方法可以按操作数类型重载。** 结构体可以同时定义 `fn __mul__(&self, k: f64)` 和 `fn __mul__(&self, other: &Vec2)`，`v * 2.0` 和 `v * w` 各自调用对应的那个。两个版本接受同一种类型会报错 (#17)。
+- **`std/datetime`：`t - delta`、`d - delta`、`3 * delta`。** 日期减去 `TimeDelta` 只减它的整天部分，同 Python (#17)。
+- **泛型函数里的报错写出用到的类型**，如 `f[P]: ...`、`json.encode[Store]: ...`，不再露出 `f[Record(7767…)]` 这样的内部名。方法里的报错不再以 `main:P.area:` 开头；对不会失败的调用用 `?` 时的报错也有了中文。
 
 ### 修复
 

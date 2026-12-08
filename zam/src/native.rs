@@ -359,7 +359,7 @@ static size_t zam_f64_text(double x, char *out) {
     int precision, exponent, count = 0, length = 0, i;
     uint64_t bits;
     const char *p;
-    if (x != x) { memcpy(out, "NaN", 3); return 3; }
+    if (x != x) { memcpy(out, "nan", 3); return 3; }
     memcpy(&bits, &x, sizeof bits);
     if (bits >> 63) out[length++] = '-';
     if (x == 0) { memcpy(out + length, "0.0", 3); return (size_t)length + 3; }
@@ -4001,6 +4001,28 @@ return (int64_t)p0;"#,
         fallible: false,
         body: "return p0 != p0;",
     },
+    // Python 的名字：math.isnan、math.isinf、math.isfinite。is_nan 是早先的写法，保留。
+    Builtin {
+        name: "std/math:isnan",
+        params: &[Type::Float],
+        result: Type::Bool,
+        fallible: false,
+        body: "return p0 != p0;",
+    },
+    Builtin {
+        name: "std/math:isinf",
+        params: &[Type::Float],
+        result: Type::Bool,
+        fallible: false,
+        body: "return p0 == HUGE_VAL || p0 == -HUGE_VAL;",
+    },
+    Builtin {
+        name: "std/math:isfinite",
+        params: &[Type::Float],
+        result: Type::Bool,
+        fallible: false,
+        body: "return p0 == p0 && p0 != HUGE_VAL && p0 != -HUGE_VAL;",
+    },
     Builtin {
         name: "std/fmt:fixed",
         params: &[Type::Float, Type::Int],
@@ -5073,7 +5095,10 @@ fn by_value(ty: Type) -> bool {
 }
 /// C 里的 f64 字面量：Rust 的 Debug 输出是能精确读回的最短十进制，C 也认这种写法。
 fn float_literal(value: f64) -> String {
-    if value.is_infinite() {
+    if value.is_nan() {
+        // math.h 的 NAN 是 C99 标准宏，MSVC、GCC、Clang 都有。
+        "NAN".into()
+    } else if value.is_infinite() {
         if value > 0.0 {
             "HUGE_VAL"
         } else {
@@ -7770,20 +7795,19 @@ impl<'a> Generator<'a> {
             Some(_) => self.known_type(left),
             None => None,
         };
-        if let (Some(ty), Some(method)) = (left_ty, crate::compiler::operator_method(op)) {
-            // 结果类型直接取方法的返回类型，不再按方法调用重算左边（见检查器的 binary_ty）。
-            if let Ok(Some((_, function))) = record_method_with(
+        // 右边的类型最多算一次（见检查器的 binary_ty）。
+        let cell = std::cell::OnceCell::new();
+        let right_ty = || *cell.get_or_init(|| self.known_type(right));
+        if crate::compiler::operator_method(op).is_some() {
+            // 结果类型直接取方法的返回类型，不再按方法调用重算左边。
+            if let Some(result) = crate::compiler::operator_result(
                 &self.module.structs,
                 &self.module.functions,
-                ty,
-                method,
-                &[],
+                op,
+                left_ty,
+                &right_ty,
             ) {
-                return if op == "!=" {
-                    Type::Bool
-                } else {
-                    function.result
-                };
+                return result;
             }
         }
         if !matches!(op, "+" | "-" | "*" | "/" | "//" | "%") {
@@ -7794,7 +7818,9 @@ impl<'a> Generator<'a> {
             return Type::Owned;
         }
         let left_ty = numeric(left_ty);
-        if left_ty == Type::Int && (op == "/" || self.ty(right) == Type::Float) {
+        if left_ty == Type::Int
+            && (op == "/" || right_ty().unwrap_or_else(|| self.ty(right)) == Type::Float)
+        {
             return Type::Float;
         }
         left_ty
@@ -7807,17 +7833,17 @@ impl<'a> Generator<'a> {
         let ty = self.known_type(value)?;
         crate::compiler::negation_call(&self.module.structs, &self.module.functions, ty, value)
     }
-    /// 与检查器一致：`a - b` 的左边是定义了 `__sub__` 的结构体时，按 `a.__sub__(b)` 生成。
+    /// 与检查器一致：按 `operator_target` 选的方法生成 `a.__sub__(b)` 或反射的 `b.__rsub__(a)`。
     fn overloaded(&self, op: &str, left: &Expr, right: &Expr) -> Option<Expr> {
-        // and、or、in 这些没有方法：不用算左边的类型。
+        // and、or、in 这些没有方法：不用算类型。
         crate::compiler::operator_method(op)?;
-        // 自己看不出类型的构造（`Option.None == x`）不是运算符方法的接收者。
-        let ty = self.known_type(left)?;
+        // 自己看不出类型的构造（`Option.None == x`）记成 None，不是运算符方法的接收者。
         crate::compiler::operator_call(
             &self.module.structs,
             &self.module.functions,
             op,
-            ty,
+            self.known_type(left),
+            &|| self.known_type(right),
             left,
             right,
         )
@@ -8908,23 +8934,24 @@ pub fn generate_with(
                 }
                 // `a - b` 可能是结构体的 `__sub__`，`-x` 可能是 `__neg__`：同名的结构体方法都带上原型，
                 // 和方法调用一样。
+                // 反射方法（`2.0 * v` 的 `__rmul__`）和按右操作数类型的重载（`__sub__#2`）也带上。
                 Expr::Binary(..) | Expr::Unary('-', _) => {
-                    let method = match expr {
+                    let methods = match expr {
                         Expr::Binary(op, _, _) => match crate::compiler::operator_method(op) {
-                            Some(method) => method,
+                            Some(method) => [Some(method), crate::compiler::reflected_method(op)],
                             None => return,
                         },
-                        _ => "__neg__",
+                        _ => [Some("__neg__"), None],
                     };
-                    let suffix = format!(".{method}");
-                    let instance = format!(".{method}[");
                     needed.extend(
                         module
                             .functions
                             .iter()
                             .filter(|(name, function)| {
-                                (name.ends_with(&suffix) || name.contains(&instance))
-                                    && (!function.builtin || name.starts_with("std/core:Option."))
+                                name.rsplit_once('.').is_some_and(|(_, method)| {
+                                    let method = method.split(['#', '[']).next().unwrap_or(method);
+                                    methods.contains(&Some(method))
+                                }) && (!function.builtin || name.starts_with("std/core:Option."))
                                     && function.generics.is_empty()
                             })
                             .map(|(name, _)| name.clone()),

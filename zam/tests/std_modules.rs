@@ -52,7 +52,7 @@ fn json_reads_writes_and_reports_positions() {
 invalid JSON at position 6: expected a value\n"
     );
     let output = case.run(
-        "use std/json\n\nfn main() -> !string:\n    let doc = json.loads(r\"\"\"{\"k\": \"\\u00e9\\ud83d\\ude00\\n\\\"q\\\"\", \"n\": -1.5e2, \"e\": [], \"o\": {}}\"\"\")?\n    println(json.dumps(doc))\n    println(doc.get(\"n\")?.as_f64()?)\n    for bad in [\"[1, 2,]\", \"01\", \"tru\", r\"\"\"\"abc\"\"\", \"[1] 2\", \"\"]:\n        json.loads(bad) catch e:\n            println(e)\n",
+        "use std/json\n\nfn main() -> !string:\n    let doc = json.loads(r\"\"\"{\"k\": \"\\u00e9\\ud83d\\ude00\\n\\\"q\\\"\", \"n\": -1.5e2, \"e\": [], \"o\": {}}\"\"\")?\n    println(json.dumps(doc)?)\n    println(doc.get(\"n\")?.as_f64()?)\n    for bad in [\"[1, 2,]\", \"01\", \"tru\", r\"\"\"\"abc\"\"\", \"[1] 2\", \"\"]:\n        json.loads(bad) catch e:\n            println(e)\n",
     );
     assert_eq!(
         stdout(&output),
@@ -316,7 +316,7 @@ fn datetime_matches_python() {
     let output = case.run(include_str!("../../examples/values/dates.zm"));
     assert_eq!(
         stdout(&output),
-        "2026-11-01\n6\n305\n2026-12-31\n2025-09-27\n976\nThu Thursday Feb February 29/02/24 060\n1970-01-01\n1969-12-31\n-135080\n2026-11-01T08:05:09.250000+08:00\n1793491509.25\n2026-11-01T00:05:09.250000+00:00\n2026-11-01 08:05:09 08AM +0800 250000 %\n2023-11-14T22:13:20.500000+00:00\n2023-11-15T22:13:20.500000+00:00\n2026-11-01T23:59:00+00:00\nday is out of range for 2023-02: 29\nnot an ISO date (YYYY-MM-DD): 2026/11/01\n29\nfalse\n2 309 250000\n173109.25\n-3 86090 750000\n2026-10-30T09:30:00+08:00\n2026-10-30T08:00:00+08:00\ntrue true\ntrue\n54\n"
+        "2026-11-01\n6\n305\n2026-12-31\n2025-09-27\n976\nThu Thursday Feb February 29/02/24 060\n1970-01-01\n1969-12-31\n-135080\n2026-11-01T08:05:09.250000+08:00\n1793491509.25\n2026-11-01T00:05:09.250000+00:00\n2026-11-01 08:05:09 08AM +0800 250000 %\n2023-11-14T22:13:20.500000+00:00\n2023-11-15T22:13:20.500000+00:00\n2026-11-01T23:59:00+00:00\nday is out of range for 2023-02: 29\nnot an ISO date (YYYY-MM-DD): 2026/11/01\n29\nfalse\n2 309 250000\n173109.25\n-3 86090 750000\n2026-10-30T09:30:00+08:00\n2026-10-30T08:00:00+08:00\ntrue true\ntrue\n54\n2026-10-30T08:00:00+08:00\n10800.0\n2026-02-28 2026-02-27\n"
     );
 }
 
@@ -420,7 +420,7 @@ fn json_converts_structs_lists_maps_options_and_enums() {
         )
     );
     // 整数与浮点数分开：读回来类型不变，超出 i64 的整数报错。
-    let output = case.run("use std/json\n\nstruct R:\n    n: i64\n    x: f64\n\nfn main() -> !string:\n    let r: R = json.decode(r\"\"\"{\"n\": 9007199254740993, \"x\": 3}\"\"\")?\n    println(r.n)\n    println(json.encode(r))\n    println(json.dumps(json.loads(\"[1, 1.0, 2.5e3]\")?))\n    let big = json.loads(\"99999999999999999999\") catch e:\n        println(e)\n        return\n");
+    let output = case.run("use std/json\n\nstruct R:\n    n: i64\n    x: f64\n\nfn main() -> !string:\n    let r: R = json.decode(r\"\"\"{\"n\": 9007199254740993, \"x\": 3}\"\"\")?\n    println(r.n)\n    println(json.encode(r)?)\n    println(json.dumps(json.loads(\"[1, 1.0, 2.5e3]\")?)?)\n    let big = json.loads(\"99999999999999999999\") catch e:\n        println(e)\n        return\n");
     assert_eq!(
         stdout(&output),
         "9007199254740993\n{\"n\": 9007199254740993, \"x\": 3.0}\n[1, 1.0, 2500.0]\ninvalid JSON at position 20: the integer 99999999999999999999 doesn't fit in i64\n",
@@ -428,8 +428,54 @@ fn json_converts_structs_lists_maps_options_and_enums() {
         stderr(&output)
     );
     // 函数值没法写成 JSON：在编译时报错。
-    let output = case.run("use std/json\n\nstruct S:\n    f: fn(i64) -> i64\n\nfn twice(n: i64) -> i64: n * 2\n\nfn main():\n    println(json.encode(S(f: twice)))\n");
+    let output = case.run("use std/json\n\nstruct S:\n    f: fn(i64) -> i64\n\nfn twice(n: i64) -> i64: n * 2\n\nfn main() -> !string:\n    println(json.encode(S(f: twice))?)\n");
     assert!(stderr(&output).contains("cannot be converted to or from JSON"));
+}
+
+#[test]
+fn json_rejects_nan_and_infinity_with_a_location() {
+    // JSON has no NaN or infinity. Writing null would change the value on the
+    // way back in, so dumps and encode fail and say where the value is (#12).
+    let case = Case::new("std", "json-nan");
+    let source = r#"use std/json
+use std/math
+use std/http
+
+struct P:
+    name: string
+    due: f64
+
+fn main() -> !string:
+    println(json.dumps(json.Json.Float(1.5))?)
+    for v in [math.nan, math.inf, -math.inf]:
+        json.dumps(json.Json.Float(v)) catch e:
+            println(e)
+    let ps = [P(name: "a", due: 1.0), P(name: "b", due: math.nan)]
+    json.encode(ps) catch e:
+        println(e)
+    let mut m: {string: [f64]} = {}
+    m["xs"] = [1.0, -math.inf]
+    json.encode(m, indent=2) catch e:
+        println(e)
+    let r = http.respond_json(200, &ps)
+    println(r.status)
+    println(math.isnan(math.nan))
+    println(math.isinf(-math.inf))
+    println(math.isfinite(1.0))
+    println(math.isfinite(math.nan))
+"#;
+    let output = case.run(source);
+    let tail = ", and JSON can't represent NaN or infinity; check it with math.isfinite first";
+    assert_eq!(
+        stdout(&output),
+        format!(
+            "1.5\nthe value is nan{tail}\nthe value is inf{tail}\nthe value is -inf{tail}\n\
+             [1].due: the value is nan{tail}\nxs[1]: the value is -inf{tail}\n500\n\
+             true\ntrue\ntrue\nfalse\n"
+        ),
+        "{}",
+        stderr(&output)
+    );
 }
 
 #[test]

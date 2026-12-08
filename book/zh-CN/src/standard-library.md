@@ -121,7 +121,7 @@ false
 
 ## 数学与格式化：std/math 和 std/fmt
 
-`std/math` 提供 `sqrt`、`pow`、`exp`、`log`、`log10`、三角函数、`floor`、`ceil`、`round`、`trunc`，以及常量 `math.pi`、`math.e` 和 `math.inf`。`std/fmt` 提供 `fmt.fixed(x, digits)`：
+`std/math` 提供 `sqrt`、`pow`、`exp`、`log`、`log10`、三角函数、`floor`、`ceil`、`round`、`trunc`、`isnan`、`isinf`、`isfinite`，以及常量 `math.pi`、`math.e`、`math.tau`、`math.inf` 和 `math.nan`。和 Python 一样，NaN 打印成 `nan`，无穷大打印成 `inf`。`std/fmt` 提供 `fmt.fixed(x, digits)`：
 
 ```zamak
 use std/math
@@ -245,7 +245,7 @@ true
 
 - `Date` 有 `year`、`month`、`day`。`datetime.today()` 是今天的日期，`datetime.date(y, m, d)` 会检查数值是否合法。
 - `DateTime` 还有 `hour`、`minute`、`second`、`microsecond` 和 `offset`（比 UTC 快多少秒）。`datetime.now()` 用本地时区，`datetime.utcnow()` 用 UTC，`datetime.from_timestamp(t)` 把 `time.time()` 的值转成时间。
-- `end - start` 得到 `TimeDelta`，有 `days`、`seconds`、`microseconds` 三个字段（都是整数）和 `total_seconds()`。用 `datetime.timedelta(days=1, hours=2)` 创建。时间加上 `TimeDelta` 还是时间；往前算就加一个负的：`t + -delta`。`<`、`>`、`==` 比较的是实际时刻，时区不同也没关系。`TimeDelta` 显示成 Python 的样子，例如 `2 days, 1:30:15.500000`。日期也一样。
+- `end - start` 得到 `TimeDelta`，有 `days`、`seconds`、`microseconds` 三个字段（都是整数）和 `total_seconds()`。用 `datetime.timedelta(days=1, hours=2)` 创建。时间加上或减去 `TimeDelta` 还是时间，`3 * delta` 也可以写。日期减去 `TimeDelta` 只减它的整天部分，同 Python。`<`、`>`、`==` 比较的是实际时刻，时区不同也没关系。`TimeDelta` 显示成 Python 的样子，例如 `2 days, 1:30:15.500000`。日期也一样。
 - `add_days(n)`、`days_since(other)`、`add_seconds(s)`、`seconds_since(other)` 也能做加减。`weekday()` 星期一是 0。
 - `isoformat()`、`strftime(format)`、`date_from_iso(text)`、`datetime_from_iso(text)` 在时间和文字之间转换。
 - 日期和时间只含数字，赋值时像数字一样复制。
@@ -326,7 +326,7 @@ fn main() -> !string:
     let user = json.loads(r"""{"name": "Ada", "langs": ["Zamak", "C"]}""")?
     println(user.get("name")?.as_str()?)
     println(user.get("langs")?.item(0)?.as_str()?)
-    println(json.dumps(user))
+    println(json.dumps(user)?)
 ```
 
 ```text
@@ -339,6 +339,7 @@ Zamak
 - 取值：`get(key)`、`item(index)`、`as_str()`、`as_f64()`、`as_i64()`、`as_bool()`、`is_null()`、`len()`、`keys()`。
 - 数字和 Python 一样分两种：没有小数点和指数的是 `Int`（`i64`），其余是 `Float`（`f64`）。写出时原样保留，`1` 还是 `1`，`1.0` 还是 `1.0`。超出 `i64` 的整数报错，不会变成四舍五入的浮点数。`as_f64()` 也接受 `Int`；`as_i64()` 只接受 `Int`，`1.5` 和 `1.0` 都报错。
 - `json.dumps(value, indent=2)` 分行缩进。
+- JSON 里没有 NaN 和无穷大，所以 `json.dumps` 和 `json.encode` 遇到它们会返回错误，并指出值在哪里，如 `[1].due: the value is nan, ...`。它们不会写成 `null`，因为读回来值就变了。写之前可以用 `math.isfinite(x)` 检查。
 
 ### 结构体与 JSON 互相转换
 
@@ -355,7 +356,7 @@ struct Task:
 
 fn main() -> !string:
     let tasks = [Task(id: 1, text: "write", tags: ["work"], due: Option.None)]
-    let text = json.encode(tasks)
+    let text = json.encode(tasks)?
     println(text)
     let back: [Task] = json.decode(text)?
     println(back[0].text)

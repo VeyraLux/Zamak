@@ -15,8 +15,8 @@ fn main() -> !string:
     fields["count"] = json.Json.Int(3)
     fields["tags"] = json.Json.Array([json.Json.Str("a"), json.Json.Null])
     let reply = json.Json.Object(fields)
-    println(json.dumps(reply))
-    println(json.dumps(reply, indent=2))
+    println(json.dumps(reply)?)
+    println(json.dumps(reply, indent=2)?)
 
     json.loads(r"""{"a": }""") catch e:
         println(e)

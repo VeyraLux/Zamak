@@ -29,8 +29,15 @@ fn shown(token: Option<&Token>) -> String {
 }
 
 /// 报错里的函数名写成用户调用时的样子：`std/fs:read` 是 `fs.read`，`int(text)` 改写成的
-/// `std/string:parse_i64` 是 `int`，自己模块和依赖里的函数只留函数名。
+/// `std/string:parse_i64` 是 `int`，自己模块和依赖里的函数只留函数名。泛型函数的实例
+/// `main:f[Record(…)]` 是 `f`：方括号里是内部的类型编号，对用户没有意义。
 fn called(name: &str) -> String {
+    let name = match name.find('[') {
+        Some(at) if name.ends_with(']') => &name[..at],
+        _ => name,
+    };
+    // 运算符方法的第二个重载 `__sub__#2` 对用户来说还是 `__sub__`。
+    let name = name.split('#').next().unwrap_or(name);
     match name {
         "std/string:parse_i64" => "int".into(),
         "std/string:parse_f64" => "float".into(),
@@ -350,23 +357,167 @@ pub fn operator_method(op: &str) -> Option<&'static str> {
     })
 }
 
-/// 左边是结构体、而且它定义了 `op` 对应的方法时，`a op b` 写成的方法调用（接收者是变量或字段时
-/// 是 `Method`，其他是 `Chain`），检查器与生成器都按这个调用处理。不是这种情况时返回 None。
+/// 左边找不到合适的方法时，Python 去右边找的方法：`2.0 * v` 是 `v.__rmul__(2.0)`；比较反过来
+/// 问右边，`a < b` 是 `b.__gt__(a)`。
+pub fn reflected_method(op: &str) -> Option<&'static str> {
+    Some(match op {
+        "==" | "!=" => "__eq__",
+        "+" => "__radd__",
+        "-" => "__rsub__",
+        "*" => "__rmul__",
+        "/" => "__rtruediv__",
+        "//" => "__rfloordiv__",
+        "%" => "__rmod__",
+        "<" => "__gt__",
+        "<=" => "__ge__",
+        ">" => "__lt__",
+        ">=" => "__le__",
+        _ => return None,
+    })
+}
+
+/// 结构体可以按右操作数的类型写几个同名的运算符方法（`fn __sub__(&self, other: &DateTime)` 和
+/// `fn __sub__(&self, other: &TimeDelta)`）。第二个起在函数表里叫 `__sub__#2`、`__sub__#3`
+/// （`#` 写不进源码，不会和用户的名字冲突），见 `add_methods`。
+fn is_operator_dunder(method: &str) -> bool {
+    ["+", "-", "*", "/", "//", "%", "<", "<=", ">", ">=", "=="]
+        .iter()
+        .any(|op| operator_method(op) == Some(method) || reflected_method(op) == Some(method))
+}
+
+/// `ty` 上名为 `method` 的运算符方法及各个重载：（函数表里的方法名, `other` 参数的类型）。
+/// 泛型模板上的方法参数类型还没定，记成 None（按“都能接住”处理）。
+fn operator_overloads(
+    structs: &BTreeMap<String, Struct>,
+    functions: &BTreeMap<String, Function>,
+    ty: Type,
+    method: &str,
+) -> Vec<(String, Option<Type>)> {
+    let (Type::Record(id) | Type::RecordRef(id, _)) = ty else {
+        return Vec::new();
+    };
+    let Some(owner) = structs.keys().find(|name| record_id(name) == id) else {
+        return Vec::new();
+    };
+    let template = instance_of(id).map(|(template, _, _)| template);
+    let owner = template.as_ref().unwrap_or(owner);
+    let mut found = Vec::new();
+    for k in 1.. {
+        let name = if k == 1 {
+            method.to_owned()
+        } else {
+            format!("{method}#{k}")
+        };
+        let Some(function) = functions.get(&format!("{owner}.{name}")) else {
+            break;
+        };
+        let other = if function.generics.is_empty() {
+            function.params.get(1).map(|(_, ty)| *ty)
+        } else {
+            None
+        };
+        found.push((name, other));
+    }
+    found
+}
+
+/// 运算符方法的参数类型能不能接住实际的操作数：借用与 owned 算同一种，f64 参数也接整数，
+/// 字符串的各种借用都算字符串。
+fn operand_fits(param: Option<Type>, actual: Option<Type>) -> bool {
+    let (Some(param), Some(actual)) = (param, actual) else {
+        return true;
+    };
+    let base = |ty: Type| ty.borrowable().map_or(ty, |(owned, _)| owned);
+    match (base(param), base(actual)) {
+        (Type::Float, Type::Int) => true,
+        (param, actual) => param == actual,
+    }
+}
+
+/// `a op b` 调用哪个运算符方法（检查器与生成器共用，两边必须选同一个）：先在左边找参数类型接得住
+/// 右边的方法，再在右边找接得住左边的反射方法；都不合适时用左边（没有就用右边）的第一个，让
+/// 类型检查报出具体哪里不对。返回（接收者类型, 方法名, 是否反射）；不是运算符方法时返回 None。
+/// `right` 只在需要时才算，避免长表达式里重复推断类型。
+pub fn operator_target(
+    structs: &BTreeMap<String, Struct>,
+    functions: &BTreeMap<String, Function>,
+    op: &str,
+    left: Option<Type>,
+    right: &dyn Fn() -> Option<Type>,
+) -> Option<(Type, String, bool)> {
+    let forward_name = operator_method(op)?;
+    let forward = left.map_or_else(Vec::new, |ty| {
+        operator_overloads(structs, functions, ty, forward_name)
+    });
+    // 右边的类型最多算一次。
+    let cell = std::cell::OnceCell::new();
+    let right_ty = || *cell.get_or_init(right);
+    let fits = |param: Option<Type>, actual: &dyn Fn() -> Option<Type>| {
+        param.is_none() || operand_fits(param, actual())
+    };
+    if let Some(left_ty) = left {
+        if let Some((method, _)) = forward.iter().find(|(_, other)| fits(*other, &right_ty)) {
+            return Some((left_ty, method.clone(), false));
+        }
+    }
+    let backward = match (right_ty(), reflected_method(op)) {
+        (Some(ty), Some(method)) => operator_overloads(structs, functions, ty, method),
+        _ => Vec::new(),
+    };
+    let left_ty = || left;
+    if let Some((method, _)) = backward.iter().find(|(_, other)| fits(*other, &left_ty)) {
+        return Some((right_ty()?, method.clone(), true));
+    }
+    match (left, forward.first(), backward.first()) {
+        (Some(left), Some((method, _)), _) => Some((left, method.clone(), false)),
+        (_, _, Some((method, _))) => Some((right_ty()?, method.clone(), true)),
+        _ => None,
+    }
+}
+
+/// 运算符方法的返回类型（`!=` 总是 bool）。不是运算符方法时返回 None。
+pub fn operator_result(
+    structs: &BTreeMap<String, Struct>,
+    functions: &BTreeMap<String, Function>,
+    op: &str,
+    left: Option<Type>,
+    right: &dyn Fn() -> Option<Type>,
+) -> Option<Type> {
+    let (receiver, method, _) = operator_target(structs, functions, op, left, right)?;
+    let owned = receiver.borrowable().map_or(receiver, |(owned, _)| owned);
+    let (_, function) = record_method_with(structs, functions, owned, &method, &[]).ok()??;
+    Some(if op == "!=" {
+        Type::Bool
+    } else {
+        function.result
+    })
+}
+
+/// `a op b` 写成的方法调用（接收者是变量或字段时是 `Method`，其他是 `Chain`），检查器与生成器都按
+/// 这个调用处理；反射时接收者是右边，`2.0 * v` 是 `v.__rmul__(2.0)`。不是运算符方法时返回 None。
 pub fn operator_call(
     structs: &BTreeMap<String, Struct>,
     functions: &BTreeMap<String, Function>,
     op: &str,
-    left_ty: Type,
+    left_ty: Option<Type>,
+    right_ty: &dyn Fn() -> Option<Type>,
     left: &Expr,
     right: &Expr,
 ) -> Option<Expr> {
+    let (receiver_ty, method, reflected) =
+        operator_target(structs, functions, op, left_ty, right_ty)?;
+    let (receiver, arg) = if reflected {
+        (right, left)
+    } else {
+        (left, right)
+    };
     let call = method_call_on(
         structs,
         functions,
-        operator_method(op)?,
-        left_ty,
-        left,
-        vec![right.clone()],
+        &method,
+        receiver_ty,
+        receiver,
+        vec![arg.clone()],
     )?;
     Some(if op == "!=" {
         Expr::Unary('!', Box::new(call))
@@ -1445,6 +1596,23 @@ fn mentions_any(ty: Type, params: &BTreeSet<u64>) -> bool {
 static INSTANCES: std::sync::RwLock<BTreeMap<String, Function>> =
     std::sync::RwLock::new(BTreeMap::new());
 
+/// 泛型函数副本的类型实参：实例名 `main:f[Record(…)]` → `[P]`，报错时写成 `f[P]`。
+static INSTANCE_ARGS: std::sync::RwLock<BTreeMap<String, Vec<Type>>> =
+    std::sync::RwLock::new(BTreeMap::new());
+
+/// 报错开头标出的函数名：泛型函数的副本写成用户看得懂的 `f[P]`、`json.encode[Store]`
+/// （实例名里方括号中是内部的类型编号）。其他函数原样返回，由显示层按需去掉模块名。
+fn function_label(name: &str, structs: &BTreeMap<String, Struct>) -> String {
+    let args = INSTANCE_ARGS.read().expect("instance args");
+    match args.get(name) {
+        Some(types) => {
+            let types: Vec<String> = types.iter().map(|ty| type_text(*ty, structs)).collect();
+            format!("{}[{}]", called(name), types.join(", "))
+        }
+        None => name.to_owned(),
+    }
+}
+
 pub fn instances() -> Vec<(String, Function)> {
     INSTANCES
         .read()
@@ -1838,6 +2006,7 @@ fn instance_full(
         unify(template.result, expected, &params, &mut map);
     }
     let mut types = Vec::new();
+    let mut args = Vec::new();
     for generic in &template.generics {
         let ty = map.get(&type_param(generic)).ok_or_else(|| {
             let short = name.split_once(':').map_or(name, |(_, n)| n);
@@ -1854,6 +2023,7 @@ fn instance_full(
             ));
         }
         types.push(format!("{ty:?}"));
+        args.push(*ty);
     }
     for (generic, bound) in &template.bounds {
         let actual = map
@@ -1878,6 +2048,10 @@ fn instance_full(
     {
         return Ok(instance);
     }
+    INSTANCE_ARGS
+        .write()
+        .expect("instance args")
+        .insert(instance.clone(), args);
     let mut function = template.clone();
     function.generics.clear();
     for (_, ty) in &mut function.params {
@@ -6606,13 +6780,51 @@ impl Parser {
 }
 
 /// 把结构体或枚举里声明的方法放进函数表。
+/// 运算符方法可以按右操作数的类型重载：同名的第二个起改名成 `__sub__#2`、`__sub__#3`
+/// （见 `operator_target`）；两个重载收同一种类型时由 `check_operator_overloads` 报错。
 fn add_methods(module: &mut Module, methods: Vec<(String, Function)>) -> Result<(), String> {
     for (name, function) in methods {
+        let method = name.rsplit('.').next().unwrap_or(&name);
+        if module.functions.contains_key(&name) && is_operator_dunder(method) {
+            let free = (2..)
+                .map(|k| format!("{name}#{k}"))
+                .find(|candidate| !module.functions.contains_key(candidate))
+                .expect("free overload name");
+            module.functions.insert(free, function);
+            continue;
+        }
         if module.functions.insert(name.clone(), function).is_some() {
             return Err(format!("duplicate method {name}"));
         }
     }
     Ok(())
+}
+
+/// 同一个运算符方法的两个重载收同一种右操作数时，`a op b` 不知道该调哪个：报错。
+fn check_operator_overloads(module: &Module, errors: &mut Vec<String>) {
+    for (name, function) in &module.functions {
+        let Some((base, _)) = name.rsplit_once('#') else {
+            continue;
+        };
+        let other = function.params.get(1).map(|(_, ty)| *ty);
+        let earlier = std::iter::once(base.to_owned()).chain((2..).map(|k| format!("{base}#{k}")));
+        for sibling in earlier.take_while(|sibling| sibling != name) {
+            let Some(previous) = module.functions.get(&sibling) else {
+                break;
+            };
+            let previous = previous.params.get(1).map(|(_, ty)| *ty);
+            let base_of = |ty: Option<Type>| ty.map(|ty| ty.borrowable().map_or(ty, |(o, _)| o));
+            if base_of(other) == base_of(previous) {
+                let (line, column) = function.position;
+                let method = called(base);
+                let ty = other.map_or("nothing".to_owned(), |ty| type_text(ty, &module.structs));
+                errors.push(format!(
+                    "line {line}, column {column}: duplicate method {method}: two versions take {ty}; each version of an operator method must take a different type"
+                ));
+                break;
+            }
+        }
+    }
 }
 
 /// 分支是不是字面量模式（要展开成 if 链）。不能和枚举变体混用；`_` 只能在最后；字面量不能重复。
@@ -9034,6 +9246,18 @@ impl<'a> Checker<'a> {
                 if matches!(left_ty, Some(Type::Record(_))) && !define.is_empty() {
                     return Err(format!("type mismatch: {op} needs numbers{define}"));
                 }
+                // `5 - p`：左边不是结构体，右边的结构体没有合适的反射方法（Python 的 __rsub__）。
+                if !matches!(op.as_str(), "==" | "!=")
+                    && !matches!(left_ty, Some(Type::Record(_) | Type::RecordRef(..)))
+                {
+                    if let (Ok(Type::Record(_) | Type::RecordRef(..)), Some(method)) =
+                        (self.value_type(right), reflected_method(op))
+                    {
+                        return Err(format!(
+                            "type mismatch: {op} needs numbers; define fn {method}(&self, other: ...) in the struct to use {op} with it on the right"
+                        ));
+                    }
+                }
                 // 结构体、枚举、列表、字典的 == / !=：逐项比较，两边都只读，不移动。一边自己看不出
                 // 类型时（`x == Option.None`）按另一边的类型构造。
                 let shared = match (self.value_type(left), self.value_type(right)) {
@@ -9445,9 +9669,12 @@ impl<'a> Checker<'a> {
                     .get(name)
                     .ok_or_else(|| format!("unknown function {name}"))?
                     .clone();
-                let error = callee
-                    .error
-                    .ok_or_else(|| format!("? requires a fallible call, but {name} cannot fail"))?;
+                let error = callee.error.ok_or_else(|| {
+                    format!(
+                        "? requires a fallible call, but {} cannot fail",
+                        called(name)
+                    )
+                })?;
                 if Some(error) != self.error {
                     return Err(self.cannot_propagate(name));
                 }
@@ -9476,7 +9703,10 @@ impl<'a> Checker<'a> {
                             .ok_or_else(|| format!("unknown function {name}"))?
                             .clone();
                         let error = callee.error.ok_or_else(|| {
-                            format!("catch requires a fallible call, but {name} cannot fail")
+                            format!(
+                                "catch requires a fallible call, but {} cannot fail",
+                                called(&name)
+                            )
                         })?;
                         self.call(&name, &callee, &args, expected, loans)?;
                         (name, error, callee.result)
@@ -9583,18 +9813,19 @@ impl<'a> Checker<'a> {
     /// 整数与小数混用、或者 `/`，结果是小数）。
     fn binary_ty(&self, op: &str, left: &Expr, right: &Expr) -> Result<Type, String> {
         let left_ty = self.ty(left);
-        if let (Some(method), Ok(ty)) = (operator_method(op), &left_ty) {
-            let owned = ty.borrowable().map_or(*ty, |(owned, _)| owned);
-            // 结果类型直接取方法声明的返回类型：再按方法调用算一遍会把左边的类型重算好几次，
-            // `t1 + t2 + t3 + ...` 又变成指数级。
-            if let Ok(Some((_, function))) =
-                record_method_with(self.structs, self.functions, owned, method, &[])
-            {
-                return Ok(if op == "!=" {
-                    Type::Bool
-                } else {
-                    function.result
-                });
+        // 两边的类型各算一次：重算会让 `t1 + t2 + t3 + ...` 变成指数级。
+        let cell = std::cell::OnceCell::new();
+        let right_ty = || cell.get_or_init(|| self.ty(right)).clone();
+        if operator_method(op).is_some() {
+            // 结果类型直接取方法声明的返回类型，不再按方法调用重算一遍。
+            if let Some(result) = operator_result(
+                self.structs,
+                self.functions,
+                op,
+                left_ty.clone().ok(),
+                &|| right_ty().ok(),
+            ) {
+                return Ok(result);
             }
         }
         if bitwise(op) {
@@ -9608,17 +9839,26 @@ impl<'a> Checker<'a> {
             return Ok(Type::Owned);
         }
         let left_ty = numeric(left_ty);
-        if left_ty == Type::Int && (op == "/" || self.ty(right) == Ok(Type::Float)) {
+        if left_ty == Type::Int && (op == "/" || right_ty() == Ok(Type::Float)) {
             return Ok(Type::Float);
         }
         Ok(left_ty)
     }
-    /// `a - b` 的左边是定义了 `__sub__` 的结构体时，按方法调用 `a.__sub__(b)` 检查。
+    /// `a - b` 的左边定义了合适的 `__sub__` 时按 `a.__sub__(b)` 检查；左边没有、右边定义了
+    /// `__rsub__` 时按 `b.__rsub__(a)` 检查（见 `operator_target`）。
     fn overloaded(&self, op: &str, left: &Expr, right: &Expr) -> Option<Expr> {
-        // and、or、in 这些没有方法：不用算左边的类型。
+        // and、or、in 这些没有方法：不用算类型。
         operator_method(op)?;
-        let ty = self.value_type(left).ok()?;
-        operator_call(self.structs, self.functions, op, ty, left, right)
+        let left_ty = self.value_type(left).ok();
+        operator_call(
+            self.structs,
+            self.functions,
+            op,
+            left_ty,
+            &|| self.value_type(right).ok(),
+            left,
+            right,
+        )
     }
     /// `-x` 的 x 是定义了 `__neg__` 的结构体时，按 `x.__neg__()` 检查。
     fn negated(&self, op: char, value: &Expr) -> Option<Expr> {
@@ -10400,6 +10640,7 @@ pub fn check(module: &Module, entry: &str) -> Result<(), String> {
     }
     remember_records(&module.structs);
     let mut errors = Vec::new();
+    check_operator_overloads(module, &mut errors);
     for (name, function) in &module.functions {
         // 默认值在声明处就核对类型：没有调用用到它时也能发现写错。
         for ((param, ty), default) in function.params.iter().zip(&function.defaults) {
@@ -10416,6 +10657,7 @@ pub fn check(module: &Module, entry: &str) -> Result<(), String> {
         if function.external {
             if let Err(error) = check_extern_handles(name, function, &module.structs) {
                 let (line, column) = function.position;
+                let name = function_label(name, &module.structs);
                 errors.push(format!("line {line}, column {column}: {name}: {error}"));
             }
         }
@@ -10477,6 +10719,7 @@ pub fn check(module: &Module, entry: &str) -> Result<(), String> {
         })();
         if let Err(error) = result {
             let (line, column) = checker.position;
+            let name = function_label(name, &module.structs);
             errors.push(format!("line {line}, column {column}: {name}: {error}"));
         }
     }

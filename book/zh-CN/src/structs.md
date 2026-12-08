@@ -173,7 +173,40 @@ true
 | `-x` | `__neg__` |
 | `println(x)`、`str(x)`、`f"{x}"` | `__str__`，返回一个 `string` |
 
-运算符在左边的值上找方法，所以 `a * 2.0` 可以，`2.0 * a` 不行。没有定义 `__eq__` 的结构体逐项比较，没有定义 `__str__` 的结构体显示各个字段。
+没有定义 `__eq__` 的结构体逐项比较，没有定义 `__str__` 的结构体显示各个字段。
+
+左边的值没有能接受右边的方法时，运算符会去问右边的值，和 Python 一样：`3.0 * v` 调用 `v.__rmul__(3.0)`。其他反射方法是 `__radd__`、`__rsub__`、`__rtruediv__`、`__rfloordiv__` 和 `__rmod__`。比较运算反过来问，`0.5 < v` 调用 `v.__gt__(0.5)`。
+
+同一个运算符方法可以定义好几个，只要每个接受的类型不同。运算符按另一边的类型选用对应的那个：
+
+```zamak
+struct Vec2:
+    x: f64
+    y: f64
+
+    fn __mul__(&self, k: f64) -> Vec2:
+        Vec2(x: self.x * k, y: self.y * k)
+
+    fn __mul__(&self, other: &Vec2) -> f64:
+        self.x * other.x + self.y * other.y
+
+    fn __rmul__(&self, k: f64) -> Vec2:
+        Vec2(x: self.x * k, y: self.y * k)
+
+fn main():
+    let v = Vec2(x: 1.0, y: 2.0)
+    println(v * 2.0)
+    println(v * v)
+    println(3.0 * v)
+```
+
+```text
+Vec2(x: 2.0, y: 4.0)
+5.0
+Vec2(x: 3.0, y: 6.0)
+```
+
+两个版本接受同一种类型会报错。只有运算符方法可以重名。
 
 ## 泛型结构体
 

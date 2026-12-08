@@ -56,7 +56,11 @@ pub struct Date:
     pub fn __sub__(&self, other: &Date) -> TimeDelta:
         timedelta(days=self.to_days() - other.to_days())
 
-    # d + delta：加上 delta 的整天部分，不足一天的部分不算，同 Python。往前数就加负的：d + -delta。
+    # d - delta：减去 delta 的整天部分（delta.days），不足一天的部分不算，同 Python。
+    pub fn __sub__(&self, delta: &TimeDelta) -> Date:
+        date_from_days(self.to_days() - delta.days)
+
+    # d + delta：加上 delta 的整天部分，不足一天的部分不算，同 Python。
     pub fn __add__(&self, delta: &TimeDelta) -> Date:
         date_from_days(self.to_days() + delta.days)
 
@@ -118,7 +122,11 @@ pub struct DateTime:
     pub fn __sub__(&self, other: &DateTime) -> TimeDelta:
         microseconds_delta(self.epoch_microseconds() - other.epoch_microseconds())
 
-    # t + delta：往后 delta 的时刻，偏移不变。往前就加负的：t + -delta。
+    # t - delta：往前 delta 的时刻，偏移不变。
+    pub fn __sub__(&self, delta: &TimeDelta) -> DateTime:
+        from_microseconds(self.epoch_microseconds() - delta.total_microseconds(), self.offset)
+
+    # t + delta：往后 delta 的时刻，偏移不变。
     pub fn __add__(&self, delta: &TimeDelta) -> DateTime:
         from_microseconds(self.epoch_microseconds() + delta.total_microseconds(), self.offset)
 
@@ -226,6 +234,10 @@ pub struct TimeDelta:
 
     # delta * 3：n 倍的时长。
     pub fn __mul__(&self, n: i64) -> TimeDelta:
+        microseconds_delta(self.total_microseconds() * n)
+
+    # 3 * delta：同 delta * 3。
+    pub fn __rmul__(&self, n: i64) -> TimeDelta:
         microseconds_delta(self.total_microseconds() * n)
 
     # -delta：反方向的时长。

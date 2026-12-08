@@ -41,7 +41,7 @@ fn printing_uses_shortest_round_trip_text() {
         ("-0.0", "-0.0"),
         ("1_000.000_5", "1000.0005"),
         ("2.5E3", "2500.0"),
-        ("math.inf - math.inf", "NaN"),
+        ("math.inf - math.inf", "nan"),
         ("-math.inf", "-inf"),
         ("1.0 / 3.0", "0.3333333333333333"),
         ("2.0 / 3.0 * 3.0", "2.0"),
@@ -63,11 +63,11 @@ fn printing_uses_shortest_round_trip_text() {
 fn float_operators_follow_ieee() {
     let case = Case::new("floats", "operators");
     let output = case.run(
-        "use std/math\nfn half(x: f64) -> f64:\n    x / 2.0\nfn main():\n    let nan = math.inf - math.inf\n    println(nan == nan)\n    println(nan != nan)\n    println(math.is_nan(nan))\n    println(-0.0 == 0.0)\n    println(2.5 >= 2.5)\n    println(-half(5.0))\n    println(7.5 % 2.0)\n    let mut x = 1.0\n    for i in 0..4:\n        x *= 1.5\n    x -= 0.0625\n    println(x)\n    let sign = if x > 0.0: 1.0 else: -1.0\n    println(sign)\n    println(math.max(math.abs(-3.0), 2.0))\n    println(math.trunc(-2.7))\n    println(math.ceil(2.1))\n    println(math.atan2(1.0, 1.0) * 4.0)\n    println(math.log(math.e))\n    println(math.log10(1000.0))\n    println(math.exp(0.0))\n",
+        "use std/math\nfn half(x: f64) -> f64:\n    x / 2.0\nfn main():\n    let nan = math.inf - math.inf\n    println(nan == nan)\n    println(nan != nan)\n    println(math.is_nan(nan))\n    println(math.isnan(math.nan))\n    println(math.tau / 2.0 == math.pi)\n    println(-0.0 == 0.0)\n    println(2.5 >= 2.5)\n    println(-half(5.0))\n    println(7.5 % 2.0)\n    let mut x = 1.0\n    for i in 0..4:\n        x *= 1.5\n    x -= 0.0625\n    println(x)\n    let sign = if x > 0.0: 1.0 else: -1.0\n    println(sign)\n    println(math.max(math.abs(-3.0), 2.0))\n    println(math.trunc(-2.7))\n    println(math.ceil(2.1))\n    println(math.atan2(1.0, 1.0) * 4.0)\n    println(math.log(math.e))\n    println(math.log10(1000.0))\n    println(math.exp(0.0))\n",
     );
     assert_eq!(
         stdout(&output),
-        "false\ntrue\ntrue\ntrue\ntrue\n-2.5\n1.5\n5.0\n1.0\n3.0\n-2.0\n3.0\n3.141592653589793\n1.0\n3.0\n1.0\n"
+        "false\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\n-2.5\n1.5\n5.0\n1.0\n3.0\n-2.0\n3.0\n3.141592653589793\n1.0\n3.0\n1.0\n"
     );
 }
 
@@ -81,7 +81,7 @@ fn fixed_formats_with_digits() {
     assert!(!output.status.success());
     assert_eq!(
         String::from_utf8_lossy(&output.stdout).replace("\r\n", "\n"),
-        "3.14\n2\n-1.000\n100000000000000000000.0\nNaN\ninf\n"
+        "3.14\n2\n-1.000\n100000000000000000000.0\nnan\ninf\n"
     );
     assert!(String::from_utf8_lossy(&output.stderr)
         .contains("zam: fmt.fixed digits must be between 0 and 30"));
@@ -130,8 +130,8 @@ fn checker_rejects_float_misuse() {
         ),
         ("let x = 1.5_", "digit separators must occur between digits"),
         (
-            "println(math.tau)",
-            "std/math has the constants pi, e and inf",
+            "println(math.golden)",
+            "std/math has the constants pi, e, tau, inf and nan",
         ),
         (
             "let xs: [f64] = [1.0]\n    take(&xs[0])",

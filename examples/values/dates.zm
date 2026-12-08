@@ -42,3 +42,11 @@ fn main() -> !string:
     println(f"{t.to_utc() == t} {start < t}")
     println(datetime.timedelta(weeks=1) * 2 == datetime.timedelta(days=14))
     println((datetime.date(2026, 12, 25)? - d).days)
+
+    # 减去一段时长、整数乘时长，同 Python。日期只减 delta 的整天部分（delta.days），
+    # 所以 d - delta 和 d + -delta 在 delta 不是整天时不一样，Python 也是这样。
+    println((t - gap).isoformat())
+    println((3 * datetime.timedelta(hours=1)).total_seconds())
+    let spring = datetime.date(2026, 3, 1)?
+    let half = datetime.timedelta(days=1, hours=12)
+    println(f"{(spring - half).isoformat()} {(spring + -half).isoformat()}")

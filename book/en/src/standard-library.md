@@ -121,7 +121,7 @@ Every function that touches the file system can fail, so it returns an error you
 
 ## Math and formatting: std/math and std/fmt
 
-`std/math` has `sqrt`, `pow`, `exp`, `log`, `log10`, the trigonometric functions, `floor`, `ceil`, `round`, `trunc`, and the constants `math.pi`, `math.e`, and `math.inf`. `std/fmt` has `fmt.fixed(x, digits)`:
+`std/math` has `sqrt`, `pow`, `exp`, `log`, `log10`, the trigonometric functions, `floor`, `ceil`, `round`, `trunc`, `isnan`, `isinf`, `isfinite`, and the constants `math.pi`, `math.e`, `math.tau`, `math.inf`, and `math.nan`. As in Python, NaN prints as `nan` and infinity as `inf`. `std/fmt` has `fmt.fixed(x, digits)`:
 
 ```zamak
 use std/math
@@ -245,7 +245,7 @@ true
 
 - A `Date` has `year`, `month`, and `day`. `datetime.today()` is today's date, and `datetime.date(y, m, d)` checks the values.
 - A `DateTime` also has `hour`, `minute`, `second`, `microsecond`, and `offset` (seconds east of UTC). `datetime.now()` uses the local time zone, and `datetime.utcnow()` uses UTC. `datetime.from_timestamp(t)` converts a `time.time()` value.
-- `end - start` gives a `TimeDelta` with `days`, `seconds`, and `microseconds`, all whole numbers, and `total_seconds()`. Make one with `datetime.timedelta(days=1, hours=2)`. A time plus a `TimeDelta` is a time; to go back, add a negative one: `t + -delta`. `<`, `>`, and `==` compare the actual moments, even across time zones. A `TimeDelta` prints as Python's does, such as `2 days, 1:30:15.500000`. Dates work the same way.
+- `end - start` gives a `TimeDelta` with `days`, `seconds`, and `microseconds`, all whole numbers, and `total_seconds()`. Make one with `datetime.timedelta(days=1, hours=2)`. A time plus or minus a `TimeDelta` is a time, and `3 * delta` works too. A date minus a `TimeDelta` subtracts only its whole days, as in Python. `<`, `>`, and `==` compare the actual moments, even across time zones. A `TimeDelta` prints as Python's does, such as `2 days, 1:30:15.500000`. Dates work the same way.
 - `add_days(n)`, `days_since(other)`, `add_seconds(s)`, and `seconds_since(other)` also do arithmetic. `weekday()` is 0 for Monday.
 - `isoformat()`, `strftime(format)`, `date_from_iso(text)`, and `datetime_from_iso(text)` convert to and from text.
 - Dates and times hold only numbers, so they're copied like numbers.
@@ -326,7 +326,7 @@ fn main() -> !string:
     let user = json.loads(r"""{"name": "Ada", "langs": ["Zamak", "C"]}""")?
     println(user.get("name")?.as_str()?)
     println(user.get("langs")?.item(0)?.as_str()?)
-    println(json.dumps(user))
+    println(json.dumps(user)?)
 ```
 
 ```text
@@ -339,6 +339,7 @@ Zamak
 - Accessors: `get(key)`, `item(index)`, `as_str()`, `as_f64()`, `as_i64()`, `as_bool()`, `is_null()`, `len()`, and `keys()`. `as_f64()` also accepts an `Int`. `as_i64()` accepts only an `Int`, so `1.5` and `1.0` are errors.
 - Numbers work as in Python. A number without a decimal point or an exponent is an `Int` (`i64`), and any other number is a `Float` (`f64`). Each is written back the way it was read, so `1` stays `1` and `1.0` stays `1.0`. An integer that doesn't fit in `i64` is an error, not a rounded float.
 - `json.dumps(value, indent=2)` writes one item per line.
+- JSON has no NaN or infinity, so `json.dumps` and `json.encode` return an error that says where the value is, such as `[1].due: the value is nan, ...`. They don't write `null`, because reading it back would give a different value. Check a float with `math.isfinite(x)` before you write it.
 
 ### Structs to and from JSON
 
@@ -355,7 +356,7 @@ struct Task:
 
 fn main() -> !string:
     let tasks = [Task(id: 1, text: "write", tags: ["work"], due: Option.None)]
-    let text = json.encode(tasks)
+    let text = json.encode(tasks)?
     println(text)
     let back: [Task] = json.decode(text)?
     println(back[0].text)
