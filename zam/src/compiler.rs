@@ -794,12 +794,14 @@ pub fn string_alias(method: &str) -> &str {
     }
 }
 /// 字符串方法 `s.m(..)` 对应的 std/string 函数名。按实参个数选版本：`s.find(sub, start)` 是
-/// find_from，`s.ljust(width, fill)`、`rjust`、`center` 是带填充字符的 `_with` 版本。
+/// find_from，`s.ljust(width, fill)`、`rjust`、`center` 是带填充字符的 `_with` 版本，
+/// `s.split()` 不带分隔符时同 Python 按连续空白切分，就是 words。
 /// 检查器与生成器（收集要带上的 C 实现）共用。
 pub fn string_function(method: &str, argc: usize) -> String {
     let base = string_alias(method);
     match (base, argc) {
         ("find", 2) => "std/string:find_from".to_owned(),
+        ("split", 0) => "std/string:words".to_owned(),
         ("pad_left" | "pad_right" | "center", 2) => format!("std/string:{base}_with"),
         _ => format!("std/string:{base}"),
     }

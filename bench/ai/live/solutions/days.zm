@@ -22,7 +22,7 @@ fn main() -> !string:
 
     for line in io.read_all()?.split("\n"):
         number += 1
-        let fields = line.words()
+        let fields = line.split()
 
         if len(fields) == 0:
             continue

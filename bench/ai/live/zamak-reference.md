@@ -49,7 +49,7 @@ fn main() -> !string:
 - Build strings with `+`, interpolation or `string.join`.
 - Method form needs no import: any `std/string` function whose first parameter is `&string` can be called on a string variable, as in `s.upper()`, `line.trim().len()`, `csv.split(",")`, `s.contains("x")`. `s.len()` and `len(s)` count characters, as in Python (`len("你好")` is 2); `s.byte_len()` counts UTF-8 bytes.
 - Indexes and slices count characters, as in Python: `s[0]` is the first character (a string), `s[-1]` the last, and `s[a:b]`, `s[:b]`, `s[a:]` copy a part (negative counts from the end; out-of-range bounds are clamped).
-- Methods also work on literals and Python names work: `"a,b".split(",")`, `", ".join(words)`, `s.strip()`, `s.lstrip()`, `s.rstrip()`, `s.startswith(p)`, `s.endswith(p)`, `s.isdigit()`, `s.isalpha()`, `s.isalnum()`, `s.isspace()`, `s.ljust(n)`, `s.rjust(n)`.
+- Methods also work on literals and Python names work: `"a,b".split(",")`, `line.split()` (no separator: splits on runs of whitespace, as in Python), `", ".join(words)`, `s.strip()`, `s.lstrip()`, `s.rstrip()`, `s.startswith(p)`, `s.endswith(p)`, `s.isdigit()`, `s.isalpha()`, `s.isalnum()`, `s.isspace()`, `s.ljust(n)`, `s.rjust(n)`.
 - A borrowed string is copied automatically where an owned string is needed: `return ch`, `out.push(w)` inside `for w in words`. Reading a string element or field also gives a copy: `let arg = args[i]`, `let name = p.name` (the list or struct is unchanged).
 - `for ch in s:` loops over the characters (each `ch` is a one-character string); `for i, ch in s:` also gives the position.
 
@@ -323,7 +323,7 @@ Import a module with `use std/<name>` and call `name.function(...)`. `println(x)
   - `find(&s, &needle) -> i64` and `find_from(&s, &needle, start) -> i64` (-1 when absent); `byte_find`, `byte_find_from` return byte offsets
   - `slice(&s, start, end) -> string` (same as `s[start:end]`), `byte_slice(&s, start, end) -> string` (byte offsets; stops the program inside a multi-byte character), `trim(&s) -> string`, `lower(&s) -> string`, `upper(&s) -> string`, `replace(&s, &from, &to) -> string`, `copy(&s) -> string`
   - `parse_i64(&s) -> i64!string` (decimal, optional sign, no surrounding spaces), `parse_f64(&s) -> f64!string` (decimal with optional fraction and exponent)
-  - `split(&s, &sep) -> [string]` (keeps empty fields), `words(&s) -> [string]` (splits on whitespace), `lines(&s) -> [string]` (drops `\r`; no empty item after a final newline), `join(&list, &sep) -> string`
+  - `split(&s, &sep) -> [string]` (keeps empty fields), `words(&s) -> [string]` (splits on whitespace; `s.split()` is the same), `lines(&s) -> [string]` (drops `\r`; no empty item after a final newline), `join(&list, &sep) -> string`
   - `chars(&s) -> [string]` (one string per character), `codepoints(&s) -> [i64]`, `from_code(n) -> string`, `bytes(&s) -> [i64]`, `from_bytes(&list) -> string!string`
   - `repeat(&s, n) -> string`, `count(&s, &sub) -> i64`, `pad_left(&s, width) -> string` and `pad_right(&s, width) -> string` (pad with spaces to `width` characters)
 
@@ -336,7 +336,7 @@ fn main() -> !string:
     let text = io.read_all()?
     let mut counts: {string: i64} = {}
 
-    for word in text.words():
+    for word in text.split():
         counts[word] = counts.get(word, 0) + 1
 
     for word, n in counts:

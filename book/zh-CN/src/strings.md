@@ -234,7 +234,7 @@ fn main():
     let parts = csv.split(",")
     println(parts)
     println(len(parts))
-    println("one  two\tthree".words())
+    println("one  two\tthree".split())
     println(" | ".join(parts))
     println("line 1\nline 2\n".lines())
 ```
@@ -248,7 +248,7 @@ red | green |  | blue
 ```
 
 - `split(sep)` 保留空字段，与 Python 相同。
-- `words()` 按连续的空白切分，丢掉空的片段。
+- 不带分隔符的 `split()` 按连续的空白切分，丢掉空的片段，与 Python 相同。`words()` 效果一样。
 - `lines()` 按换行切分，去掉行尾的 `\r`，末尾的换行之后不会多出一个空行。
 - `sep.join(list)` 连接一个字符串列表。
 

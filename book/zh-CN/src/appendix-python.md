@@ -72,7 +72,7 @@ for word, n in word_lengths("zamak reads like python").items():
 ```zamak
 fn word_lengths(text: &string) -> {string: i64}:
     let mut lengths: {string: i64} = {}
-    for word in text.words():
+    for word in text.split():
         lengths[word] = len(word)
     lengths
 

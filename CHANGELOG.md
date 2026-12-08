@@ -23,6 +23,7 @@ and this file is the source for the text of each GitHub release.
 - **One operator method per operand type.** A struct can define `fn __mul__(&self, k: f64)` and `fn __mul__(&self, other: &Vec2)`, and `v * 2.0` and `v * w` each call the one that matches. Two versions that take the same type are an error (#17).
 - **`std/datetime`: `t - delta`, `d - delta`, and `3 * delta`.** A date minus a `TimeDelta` subtracts its whole days, as in Python (#17).
 - **Errors inside a generic function show the types it was used with**, such as `f[P]: ...` or `json.encode[Store]: ...`, instead of an internal name such as `f[Record(7767…)]`. Errors inside a method no longer start with `main:P.area:`, and the message for `?` on a call that can't fail now has its Chinese.
+- **`s.split()` with no separator splits on whitespace**, as in Python: `"  a\tb  c\n".split()` is `["a", "b", "c"]` and `"".split()` is `[]`. It's the same as `s.words()`. `s.split(",")` still keeps empty fields (#48).
 
 ### Fixes
 
@@ -439,6 +440,7 @@ this preview.
 - **运算符方法可以按操作数类型重载。** 结构体可以同时定义 `fn __mul__(&self, k: f64)` 和 `fn __mul__(&self, other: &Vec2)`，`v * 2.0` 和 `v * w` 各自调用对应的那个。两个版本接受同一种类型会报错 (#17)。
 - **`std/datetime`：`t - delta`、`d - delta`、`3 * delta`。** 日期减去 `TimeDelta` 只减它的整天部分，同 Python (#17)。
 - **泛型函数里的报错写出用到的类型**，如 `f[P]: ...`、`json.encode[Store]: ...`，不再露出 `f[Record(7767…)]` 这样的内部名。方法里的报错不再以 `main:P.area:` 开头；对不会失败的调用用 `?` 时的报错也有了中文。
+- **不带分隔符的 `s.split()` 按空白切分**，同 Python：`"  a\tb  c\n".split()` 是 `["a", "b", "c"]`，`"".split()` 是 `[]`，与 `s.words()` 相同。`s.split(",")` 仍然保留空字段 (#48)。
 
 ### 修复
 

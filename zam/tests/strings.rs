@@ -161,6 +161,33 @@ fn python_string_methods_match_python() {
 }
 
 #[test]
+fn split_without_a_separator_splits_on_whitespace() {
+    // 期望值是 Python 3 的输出：不带参数的 split() 按连续空白切分、丢掉空项，带分隔符时保留空项。
+    let out = run_source(
+        "split-whitespace",
+        r#"fn main():
+    println("  a\tb  c\n".split())
+    println("".split())
+    println("   ".split())
+    println("a,,b".split(","))
+    let rows = ["x  y", " z "]
+    println(rows[0].split())
+    let mut n = 0
+    for w in rows[1].split():
+        n += len(w)
+    let line = "one two  three"
+    for w in line.split():
+        n += len(w)
+    println(n)
+"#,
+    );
+    assert_eq!(
+        out,
+        "[\"a\", \"b\", \"c\"]\n[]\n[]\n[\"a\", \"\", \"b\"]\n[\"x\", \"y\"]\n12\n"
+    );
+}
+
+#[test]
 fn interpolation_takes_strings_slices_and_formats() {
     let out = run_source(
         "interpolation",

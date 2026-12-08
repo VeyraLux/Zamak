@@ -234,7 +234,7 @@ fn main():
     let parts = csv.split(",")
     println(parts)
     println(len(parts))
-    println("one  two\tthree".words())
+    println("one  two\tthree".split())
     println(" | ".join(parts))
     println("line 1\nline 2\n".lines())
 ```
@@ -248,7 +248,7 @@ red | green |  | blue
 ```
 
 - `split(sep)` keeps empty fields, as in Python.
-- `words()` splits on any run of whitespace and drops empty pieces.
+- `split()` with no separator splits on any run of whitespace and drops empty pieces, as in Python. `words()` does the same.
 - `lines()` splits on newlines, drops a trailing `\r`, and doesn't add an empty line after a final newline.
 - `sep.join(list)` joins a list of strings.
 
