@@ -91,6 +91,7 @@ static const char *zam_zh(const char *en) {
         {"input() reached the end of standard input; use io.read_line()? to handle it", "input() 读到了标准输入的末尾；要自己处理这种情况，请用 io.read_line()?"},
         {"list.remove(x): x is not in the list", "list.remove(x)：列表里没有 x"},
         {"list.index(x): x is not in the list", "list.index(x)：列表里没有 x"},
+        {"date value out of range: years go from 1 to 9999", "日期超出范围：年份只能是 1 到 9999"},
         {"s.index(sub): sub is not in the string", "s.index(sub)：字符串里没有 sub"},
         {"called unwrap on Option.None", "对 Option.None 调用了 unwrap"},
         {"byte must be in range(0, 256)", "字节必须在 range(0, 256) 之内"},
@@ -4675,6 +4676,14 @@ return own(text, n);"#,
         result: Type::List(Elem::Str),
         fallible: true,
         body: "return zam_process_run(p0, p1, p2, p3);",
+    },
+    // std/datetime 的加减越过 1 到 9999 年时停下程序，同 Python 的 OverflowError。
+    Builtin {
+        name: "std/_datetime:out_of_range",
+        params: &[],
+        result: Type::Unit,
+        fallible: false,
+        body: r#"zam_panic_one("date value out of range: years go from 1 to 9999"); exit(1);"#,
     },
     Builtin {
         name: "std/base64:b64encode",

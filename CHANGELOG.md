@@ -35,6 +35,7 @@ and this file is the source for the text of each GitHub release.
 - **Five runtime errors now have their Chinese text**: `list.remove(x): x is not in the list`, `called unwrap on Option.None`, `byte must be in range(0, 256)`, `negative count`, and the fill-character error of `ljust`, `rjust`, and `center`. With `ZAMAK_LANG=zh` they used to print in English. A test now checks that every runtime error has a translation (#55).
 - **`std/ui` windows on Windows have sharp text at display scaling above 100%.** Programs didn't declare DPI awareness, so at 125% or 150% Windows drew the window at 96 DPI and stretched it, which blurred text and controls. The embedded manifest now declares system DPI awareness, which is what libui-ng's drawing and layout expect (#56).
 - **A character of a string, `s[i]`, works as an argument and as a method receiver.** Passing `s[i]` to a `&string` parameter, as in `show(s[i])` or `int(s[i])`, stopped the compiler with an internal error, and `s[i].upper()` reported `s is not a list or map` (#52).
+- **`std/datetime` keeps years from 1 to 9999, as in Python.** `datetime.date(0, 1, 1)` used to give `0000-01-01`, and `date_from_iso("+123-01-01")` read the year as 123. Now `date` and `datetime` fail with `year 0 is out of range (1..9999)`, ISO text takes ASCII digits only, with two digits for each of the hour, minute, and second and a time zone below 24 hours, and arithmetic that goes past the range stops the program with `date value out of range`, like Python's `OverflowError` (#50).
 
 ## 0.2.3
 
@@ -457,6 +458,7 @@ this preview.
 - **5 条运行时报错有了中文**：`list.remove(x): x is not in the list`、`called unwrap on Option.None`、`byte must be in range(0, 256)`、`negative count`，以及 `ljust`、`rjust`、`center` 的填充字符报错。以前设了 `ZAMAK_LANG=zh` 也显示英文。现在有测试检查每一条运行时报错都有译文 (#55)。
 - **Windows 上 `std/ui` 的窗口在缩放比例大于 100% 时文字清晰了。** 以前程序没有声明 DPI 感知，在 125% 或 150% 缩放下，Windows 先按 96 DPI 画好窗口再拉伸，文字和控件都发糊。现在嵌入的清单声明了系统 DPI 感知，这正是 libui-ng 的绘制和排版所假定的方式 (#56)。
 - **字符串里的单个字符 `s[i]` 能当参数、能调方法了。** 把 `s[i]` 传给 `&string` 参数，比如 `show(s[i])` 或 `int(s[i])`，以前会让编译器内部出错退出；`s[i].upper()` 会报 `s 不是列表或字典` (#52)。
+- **`std/datetime` 的年份限定在 1 到 9999，同 Python。** 以前 `datetime.date(0, 1, 1)` 得到 `0000-01-01`，`date_from_iso("+123-01-01")` 把年份读成 123。现在 `date` 和 `datetime` 报错 `year 0 is out of range (1..9999)`；ISO 文字只接受 ASCII 数字，时、分、秒各两位，时区不到 24 小时；加减超出范围时程序停下，报 `date value out of range`，同 Python 的 `OverflowError` (#50)。
 
 ## 0.2.3（中文）
 

@@ -7,6 +7,7 @@
 #
 # Date、DateTime 与 TimeDelta 都是普通的值（只有数字），赋值时复制。DateTime 记着它相对 UTC 的偏移（秒），
 # now() 与 from_timestamp(t) 用本地时区，utcnow() 用 UTC。日期按公历算，年份可以是任何整数。
+use std/_datetime
 use std/math
 use std/time
 
@@ -267,8 +268,11 @@ pub struct TimeDelta:
         let unit = if self.days == 1 or self.days == -1: "day" else: "days"
         f"{self.days} {unit}, {clock}{fraction}"
 
-# 检查过的日期：月份 1 到 12，日子不超过这个月的天数。
+# 检查过的日期：年份 1 到 9999（同 Python），月份 1 到 12，日子不超过这个月的天数。
 pub fn date(year: i64, month: i64, day: i64) -> Date!string:
+    if year < 1 or year > 9999:
+        fail f"year {year} is out of range (1..9999)"
+
     if month < 1 or month > 12:
         fail f"month must be in 1..12, not {month}"
 
@@ -322,14 +326,25 @@ pub fn date_from_days(days: i64) -> Date:
     let day = doy - (153 * mp + 2) // 5 + 1
     let month = if mp < 10: mp + 3 else: mp - 9
     let year = yoe + era * 400 + (if month <= 2: 1 else: 0)
+
+    # 加减越过 1 到 9999 年时停下程序，同 Python 的 OverflowError：不能悄悄得到 0 年或 10000 年。
+    # 日期和时间的加减、换时区最后都经过这里。
+    if year < 1 or year > 9999:
+        _datetime.out_of_range()
+
     Date(year: year, month: month, day: day)
 
-# 读 ISO 8601 的日期：2026-11-01。
+# 读 ISO 8601 的日期：2026-11-01。前后的空白不算（Python 的 fromisoformat 不接受）。
 pub fn date_from_iso(text: &string) -> Date!string:
     let parts = text.strip().split("-")
 
     if len(parts) != 3 or parts[0].len() != 4 or parts[1].len() != 2 or parts[2].len() != 2:
         fail f"not an ISO date (YYYY-MM-DD): {text}"
+
+    # 每一段只能是 ASCII 数字：`+123-01-01` 不是 ISO 日期。
+    for part in &parts:
+        if not part.isdigit():
+            fail f"not an ISO date (YYYY-MM-DD): {text}"
 
     let year = parts[0].parse_i64() catch e: fail f"not an ISO date (YYYY-MM-DD): {text}"
     let month = parts[1].parse_i64() catch e: fail f"not an ISO date (YYYY-MM-DD): {text}"
@@ -356,8 +371,19 @@ pub fn datetime_from_iso(text: &string) -> DateTime!string:
         has_offset = true
     elif rest.len() > 6 and (rest[rest.len() - 6] == "+" or rest[rest.len() - 6] == "-"):
         let sign = if rest[rest.len() - 6] == "-": -1 else: 1
-        let hours = rest[rest.len() - 5:rest.len() - 3].parse_i64() catch e: fail bad
-        let minutes = rest[rest.len() - 2:].parse_i64() catch e: fail bad
+        let hour_text = rest[rest.len() - 5:rest.len() - 3]
+        let minute_text = rest[rest.len() - 2:]
+
+        # +HH:MM，只有 ASCII 数字，不到 24 小时，同 Python。
+        if rest[rest.len() - 3] != ":" or not hour_text.isdigit() or not minute_text.isdigit():
+            fail bad
+
+        let hours = hour_text.parse_i64() catch e: fail bad
+        let minutes = minute_text.parse_i64() catch e: fail bad
+
+        if hours > 23 or minutes > 59:
+            fail bad
+
         offset = sign * (hours * 3600 + minutes * 60)
         has_offset = true
         rest = rest[:rest.len() - 6]
@@ -367,6 +393,11 @@ pub fn datetime_from_iso(text: &string) -> DateTime!string:
 
     if dot >= 0:
         let digits = rest[dot + 1:]
+
+        if not digits.isdigit():
+            fail bad
+
+        # 超过 6 位的部分舍去，同 Python 的 fromisoformat。
         let padded = (digits + "000000")[:6]
         microsecond = padded.parse_i64() catch e: fail bad
         rest = rest[:dot]
@@ -375,6 +406,11 @@ pub fn datetime_from_iso(text: &string) -> DateTime!string:
 
     if len(clock) < 2 or len(clock) > 3:
         fail bad
+
+    # 时、分、秒都是两位 ASCII 数字：`8:30`、`+8:30` 不算。
+    for part in &clock:
+        if part.len() != 2 or not part.isdigit():
+            fail bad
 
     let hour = clock[0].parse_i64() catch e: fail bad
     let minute = clock[1].parse_i64() catch e: fail bad

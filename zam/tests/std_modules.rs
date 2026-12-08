@@ -321,6 +321,69 @@ fn datetime_matches_python() {
 }
 
 #[test]
+fn datetime_keeps_years_from_1_to_9999() {
+    // 同 Python：年份只能是 1 到 9999，ISO 文本的每一段只能是 ASCII 数字，越界的加减停下程序。
+    let case = Case::new("std", "datetime-range");
+    let output = case.run(
+        r#"use std/datetime
+
+fn main():
+    for y in [0, -5, 10000, 1, 9999]:
+        let d = datetime.date(y, 1, 1) catch e:
+            println(e)
+            continue
+        println(d.isoformat())
+    for text in ["+123-01-01", "0000-01-01", " 2024-01-01 ", "2024-01-0x"]:
+        let d = datetime.date_from_iso(text) catch e:
+            println(e)
+            continue
+        println(d.isoformat())
+    for text in ["2026-11-01T8:05", "2026-11-01T08:05+24:00", "2026-11-01T08:05+08x00", "2026-11-01T08:05:09.1234567+08:00", "2026-11-01T08:05+23:59"]:
+        let t = datetime.datetime_from_iso(text) catch e:
+            println("bad")
+            continue
+        println(t.isoformat())
+    let t = datetime.datetime(9999, 12, 31, 23) catch e: return
+    println(t.date().add_days(-1).isoformat())
+"#,
+    );
+    assert_eq!(
+        stdout(&output),
+        concat!(
+            "year 0 is out of range (1..9999)\n",
+            "year -5 is out of range (1..9999)\n",
+            "year 10000 is out of range (1..9999)\n",
+            "0001-01-01\n",
+            "9999-01-01\n",
+            "not an ISO date (YYYY-MM-DD): +123-01-01\n",
+            "year 0 is out of range (1..9999)\n",
+            "2024-01-01\n",
+            "not an ISO date (YYYY-MM-DD): 2024-01-0x\n",
+            "bad\nbad\nbad\n",
+            "2026-11-01T08:05:09.123456+08:00\n",
+            "2026-11-01T08:05:00+23:59\n",
+            "9999-12-30\n",
+        ),
+        "{}",
+        stderr(&output)
+    );
+    for body in [
+        "let d = datetime.date(9999, 12, 31)?\n    println(d.add_days(1).isoformat())",
+        "let d = datetime.date(1, 1, 1)?\n    println((d - datetime.timedelta(days=1)).isoformat())",
+        "let t = datetime.datetime_from_iso(\"0001-01-01T00:00+08:00\")?\n    println(t.to_utc().isoformat())",
+    ] {
+        let source = format!("use std/datetime\n\nfn main() -> !string:\n    {body}\n");
+        let output = case.run(&source);
+        assert!(!output.status.success(), "accepted {source}");
+        assert!(
+            stderr(&output).contains("zam: date value out of range: years go from 1 to 9999"),
+            "{source}: {}",
+            stderr(&output)
+        );
+    }
+}
+
+#[test]
 fn sqlite_stores_and_reads_structs_exactly() {
     let case = Case::new("std", "sqlite");
     let output = case.run(include_str!("../../examples/values/sqlite.zm"));
