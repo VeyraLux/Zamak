@@ -352,8 +352,8 @@ static S from_int(int64_t value) {
 static S from_bool(int value) {
     return own((const unsigned char*)(value ? "true" : "false"), value ? 4 : 5);
 }
-// f64 的文本：能原样读回的最短十进制；十进制指数在 [-5, 16) 内写成定点（整数也带 .0），
-// 否则写成 1e16、1.5e-7。out 至少 48 字节，返回长度。
+// f64 的文本，同 Python 的 str(float)：能原样读回的最短十进制；十进制指数在 [-4, 16) 内写成
+// 定点（整数也带 .0），否则写成 1e+16、1.5e-07（指数带符号、至少两位）。out 至少 48 字节，返回长度。
 static size_t zam_f64_text(double x, char *out) {
     char text[40], digits[24];
     int precision, exponent, count = 0, length = 0, i;
@@ -371,7 +371,7 @@ static size_t zam_f64_text(double x, char *out) {
     snprintf(text, sizeof text, "%.*e", precision - 1, x);
     for (p = text + (text[0] == '-'); *p != 'e'; p++) if (*p != '.') digits[count++] = *p;
     exponent = atoi(p + 1);
-    if (exponent >= -5 && exponent < 16) {
+    if (exponent >= -4 && exponent < 16) {
         if (exponent < 0) {
             out[length++] = '0'; out[length++] = '.';
             for (i = -1; i > exponent; i--) out[length++] = '0';
@@ -385,7 +385,7 @@ static size_t zam_f64_text(double x, char *out) {
     } else {
         out[length++] = digits[0];
         if (count > 1) { out[length++] = '.'; for (i = 1; i < count; i++) out[length++] = digits[i]; }
-        length += snprintf(out + length, 8, "e%d", exponent);
+        length += snprintf(out + length, 8, "e%+03d", exponent);
     }
     return (size_t)length;
 }

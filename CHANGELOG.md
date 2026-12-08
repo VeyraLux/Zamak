@@ -11,6 +11,7 @@ and this file is the source for the text of each GitHub release.
 
 - **`json.dumps` and `json.encode` fail on NaN and infinity instead of writing `null`.** JSON has no way to write these values, and `null` reads back as something else, so both functions now return `string!string`. Add `?` (or `catch`) where you call them. The error says where the value is, such as `[1].due: the value is nan, ...`. `http.respond_json` keeps its signature and answers 500 with that message (#12).
 - **NaN prints as `nan`, as in Python.** It used to print as `NaN`, while infinity already printed as `inf`.
+- **Floats print exactly as Python's `str` prints them.** The exponent has a sign and at least two digits (`1e+16`, `2.5e-07`, `1.5e+300`), and numbers below `0.0001` switch to scientific notation (`1e-05`, not `0.00001`). This affects `println`, `str`, interpolation, the text of lists and maps, and JSON output, which stays valid JSON (#41).
 - **`{x:.2}` on an `f64` is an error; write `{x:.2f}`.** Zamak read `.2` as two decimals, but in Python it means two significant digits (`f"{1234.5:.2}"` is `1.2e+03`). Rather than give a different answer for the same spelling, the compiler now asks you to write `.2f` for decimals or `.2g` for significant digits (#37).
 - **Strings and other non-numbers are left-aligned when a format has no alignment**, as in Python: `f"[{name:6}]"` is `[Ada   ]`. They used to be right-aligned. Numbers stay right-aligned. An explicit `0` fill such as `{n:0>6}` now puts the zeros before the sign, as Python does (`000-42`); `{n:06}` still gives `-00042` (#37).
 
@@ -425,6 +426,7 @@ this preview.
 
 - **`json.dumps` 和 `json.encode` 遇到 NaN 和无穷大时报错，不再写成 `null`。** JSON 没有这两种值的写法，写成 `null` 读回来就变了，所以两个函数现在返回 `string!string`，调用处要加 `?`（或 `catch`）。错误会指出值在哪里，如 `[1].due: the value is nan, ...`。`http.respond_json` 签名不变，编码失败时返回 500，正文是这条错误 (#12)。
 - **NaN 和 Python 一样打印成 `nan`。** 以前打印成 `NaN`，而无穷大一直是 `inf`。
+- **浮点数的打印与 Python 的 `str` 完全一致。** 指数带符号、至少两位（`1e+16`、`2.5e-07`、`1.5e+300`）；小于 `0.0001` 的数改写成科学计数（`1e-05`，不再是 `0.00001`）。影响 `println`、`str`、插值、列表和字典的显示，以及 JSON 输出（仍是合法的 JSON）(#41)。
 - **`f64` 上的 `{x:.2}` 改为报错，请写 `{x:.2f}`。** Zamak 以前把 `.2` 当成两位小数，但 Python 里它是两位有效数字（`f"{1234.5:.2}"` 是 `1.2e+03`）。同样的写法不该给出不同的结果，所以编译器现在请你写清：小数位写 `.2f`，有效数字写 `.2g` (#37)。
 - **格式没写对齐时，字符串等非数字靠左**，同 Python：`f"[{name:6}]"` 是 `[Ada   ]`，以前是靠右。数字仍然靠右。显式写 `0` 填充（如 `{n:0>6}`）时，零放在符号前面，同 Python（`000-42`）；`{n:06}` 仍是 `-00042` (#37)。
 
