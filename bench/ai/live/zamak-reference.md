@@ -222,7 +222,7 @@ let p = Point(x: 1, y: 2)
 
 Fields are declared one per line. A struct literal names every field, separated by commas: `Point(x: 1, y: 2)`. Read and assign fields with `p.x`.
 
-Methods go inside the struct or enum block, after the fields or variants. The first parameter is `&self` (read), `&mut self` (modify) or `self` (consume); the receiver is borrowed automatically, so call `p.norm()` or `p.scale(2.0)`. A function without `self` is called on the type, such as `Point.new(1, 2)`. Mark methods `pub fn` to call them from other modules.
+Methods go inside the struct or enum block, after the fields or variants. The first parameter is `&self` (read), `&mut self` (modify) or `self` (consume); the receiver is borrowed automatically, so call `p.norm()` or `p.scale(2.0)`. A function without `self` is called on the type, such as `Point.new(1, 2)`. Mark methods `pub fn` to call them from other modules; double-underscore methods such as `__lt__` and `__str__` need no `pub`.
 
 ```
 struct Point:

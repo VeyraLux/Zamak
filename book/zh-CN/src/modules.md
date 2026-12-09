@@ -158,7 +158,7 @@ zam add util ../util
 
 ## 小结
 
-- 每个文件是一个模块。`use name` 导入它，只有 `pub` 的内容在外部可见。
+- 每个文件是一个模块。`use name` 导入它，只有 `pub` 的内容在外部可见。名字两头带双下划线的方法（如 `__lt__`、`__str__`）不用写 `pub`：和 Python 一样，它们属于调用它们的运算符和内置函数。
 - 以 `_` 开头的字段是模块私有的。有这种字段的结构体只能在它的模块里构造和修改。
 - 标准模块在 `std/` 下，例如 `use std/math`。
 - `zam add`、`zam remove`、`zam update` 管理 `zam.toml` 里的依赖，`zam.lock` 固定它们的版本。

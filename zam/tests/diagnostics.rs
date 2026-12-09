@@ -127,6 +127,13 @@ fn semantic_diagnostics_include_line_and_column() {
             5,
             "unknown field nme",
         ),
+        // 两个实参把 T 推成了不同类型：报这个冲突，而不是匿名函数按错的 T 检查出来的错。
+        (
+            "struct P:\n    name: string\nfn apply[T, R](x: &T, y: &T, f: fn(&T) -> R) -> R:\n    return f(y)\nfn main():\n    let p = P(name=\"a\")\n    let s = \"x\"\n    let r = apply(&s, &p, fn(q): q.name)\n",
+            8,
+            5,
+            "type mismatch: x and y of apply have the same type T, but x is string and y is P",
+        ),
     ] {
         fs::write(&path, source).unwrap();
         let output = Command::new(env!("CARGO_BIN_EXE_zam"))

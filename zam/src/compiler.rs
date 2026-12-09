@@ -8479,8 +8479,53 @@ impl<'a> Checker<'a> {
                 }
             }
         };
-        instance_explicit(self.functions, name, &actuals, &late, explicit)
-            .map_err(|error| failed.take().unwrap_or(error))
+        // 只在“推断不出”时改报：别的报错才是根源，匿名函数的错是它的后果。两个实参把同一个类型
+        // 参数推成了不同类型（`apply(&s, &p, fn(q): q.name)`）时，T 按第一个定下来，匿名函数按错的
+        // 类型检查；这时报冲突本身。
+        instance_explicit(self.functions, name, &actuals, &late, explicit).map_err(|error| {
+            let inference =
+                error.starts_with("cannot infer") || error.starts_with("key= takes a fn");
+            match failed.take() {
+                Some(inner) if inference => self.param_conflict(name, &actuals).unwrap_or(inner),
+                _ => error,
+            }
+        })
+    }
+    /// 泛型函数的两个参数都写成 `T`（或 `&T`），实参却是两种类型时的报错。
+    fn param_conflict(&self, name: &str, actuals: &[Option<Type>]) -> Option<String> {
+        let template = self.functions.get(name)?;
+        let params: BTreeSet<u64> = template.generics.iter().map(|g| type_param(g)).collect();
+        let owned = |ty: Type| ty.borrowable().map_or(ty, |(owned, _)| owned);
+        let mut first: BTreeMap<u64, (&str, Type)> = BTreeMap::new();
+        for ((param, pattern), actual) in template.params.iter().zip(actuals) {
+            let (Type::Record(id), Some(actual)) = (owned(*pattern), actual) else {
+                continue;
+            };
+            if !params.contains(&id) {
+                continue;
+            }
+            let actual = owned(*actual);
+            match first.get(&id) {
+                None => {
+                    first.insert(id, (param.as_str(), actual));
+                }
+                Some((other, seen)) if *seen != actual => {
+                    let short = called(name);
+                    let generic = template
+                        .generics
+                        .iter()
+                        .find(|g| type_param(g) == id)
+                        .map_or("T", String::as_str);
+                    return Some(format!(
+                        "type mismatch: {other} and {param} of {short} have the same type {generic}, but {other} is {} and {param} is {}",
+                        type_text(*seen, self.structs),
+                        type_text(actual, self.structs)
+                    ));
+                }
+                Some(_) => {}
+            }
+        }
+        None
     }
     /// 调用的目标函数与实参：普通调用原样返回；结构体的方法改写成 `Owner.m(接收者, ...)`。
     /// 列表、字典的方法与不是调用的表达式返回 None。

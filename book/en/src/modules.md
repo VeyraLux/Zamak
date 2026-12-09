@@ -158,7 +158,7 @@ To share your own library:
 
 ## Summary
 
-- Each file is a module. `use name` imports it, and only `pub` items are visible outside.
+- Each file is a module. `use name` imports it, and only `pub` items are visible outside. Methods with Python's double-underscore names, such as `__lt__` and `__str__`, need no `pub`: as in Python, they belong to the operators and built-ins that call them.
 - A field that starts with `_` is private to its module. A struct with one is built and changed only inside that module.
 - Standard modules live under `std/`, such as `use std/math`.
 - `zam add`, `zam remove`, and `zam update` manage dependencies in `zam.toml`, and `zam.lock` pins them.
