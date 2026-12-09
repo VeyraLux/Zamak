@@ -610,8 +610,38 @@ fn classify(message: &str) -> (&'static str, &'static str, Option<&'static str>)
             Some("write it as a string, such as sep=\", \" or end=\"\", or put it in a variable first"),
         );
     }
+    // `sorted(xs, key=f)` 一类调用写错。
+    if message.contains("key= must return a value with an order") {
+        return (
+            "ZM200",
+            "type",
+            Some("return a field that has an order, such as key=fn(p): p.age"),
+        );
+    }
+    if message.contains("with key= or reverse= takes a list") {
+        return (
+            "ZM200",
+            "type",
+            Some("a set becomes a sorted list with s.sorted(), and a map gives its keys with m.keys()"),
+        );
+    }
+    if message.contains("key= takes a fn") {
+        return (
+            "ZM200",
+            "type",
+            Some("write the key as fn(x): ..., or pass the name of a function that takes one item"),
+        );
+    }
+    if message.contains("sort changes the list in place") {
+        return (
+            "ZM200",
+            "type",
+            Some("put the list in a variable first, or use sorted(...) to get a new list"),
+        );
+    }
     // 关键字实参与默认值：调用写法与参数表对不上。
     if message.contains("keyword argument")
+        || message.contains("by name, such as")
         || message.contains("missing argument")
         || message.contains("multiple values for argument")
         || message.contains("positional argument follows")
@@ -1369,6 +1399,22 @@ mod tests {
             ),
             (
                 "print got an unexpected keyword argument file; it takes only sep=, end= and flush=",
+                "ZM200",
+            ),
+            (
+                "max takes one list, then key= by name, such as max(xs, key=fn(x): x.age)",
+                "ZM200",
+            ),
+            (
+                "sort changes the list in place, so call it on a variable, such as xs.sort(key=fn(x): x.age); to sort the result of a call, use sorted(...)",
+                "ZM200",
+            ),
+            (
+                "sorted: key= must return a value with an order: i64, f64, bool, string, or a struct that defines __lt__; this key returns Pos",
+                "ZM200",
+            ),
+            (
+                "sorted with key= or reverse= takes a list; for a set or a map, pass a list of its items, such as sorted(s.sorted(), key=f) or sorted(m.keys(), key=f)",
                 "ZM200",
             ),
             ("cannot assign immutable value count", "ZM302"),

@@ -17,6 +17,7 @@
 | `abs(x)`、`min(a, b)`、`max(a, b)` | 绝对值、较小值、较大值。 |
 | `ord(ch)`、`chr(n)` | 单个字符的码点；码点对应的字符。 |
 | `min(xs)`、`max(xs)`、`sum(xs)`、`sorted(xs)` | 统计或排序一个列表。 |
+| `sorted(xs, key=f, reverse=True)`、`min(xs, key=f)`、`max(xs, key=f)` | 按 `f` 返回的键排序或挑选，与 Python 相同。`xs.sort(key=f, reverse=True)` 就地排序。 |
 | `copy(&x)` | 深复制。 |
 
 ## 读取输入

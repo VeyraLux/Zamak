@@ -107,7 +107,7 @@ min 1, max 4, sum 9
 - `sorted(xs)` returns a sorted copy, and `xs.sort()` sorts in place. Both are stable.
 - A slice `xs[a:b]` copies part of the list, as in Python.
 
-To sort any list, including a list of structs, give `sort_by` a function that returns `true` when `a` goes first:
+To sort by something other than the value itself, pass `key=`, as in Python. `reverse=True` puts the largest key first, and `min` and `max` take `key=` too:
 
 ```zamak
 struct City:
@@ -120,14 +120,50 @@ fn main():
         City(name: "Paris", people: 2100000),
         City(name: "Nice", people: 340000),
     ]
-    cities.sort_by(fn(a, b): a.people > b.people)
+    cities.sort(key=fn(c): c.people, reverse=True)
     for c in cities:
         println(c.name)
+    let smallest = min(cities, key=fn(c): c.people)
+    println(f"smallest: {smallest.name}")
+    let words = ["pear", "fig", "banana"]
+    println(sorted(words, key=fn(w): len(w)))
 ```
 
 ```text
 Paris
 Lyon
+Nice
+smallest: Nice
+["fig", "pear", "banana"]
+```
+
+- The key function runs once for each element. It returns an `i64`, `f64`, `bool`, `string`, or a struct that defines `__lt__`.
+- Sorting stays stable with `reverse=True`: elements with equal keys keep their order.
+- `min` and `max` return a copy of the first element with the smallest or largest key.
+- A struct has no order of its own, so `cities.sort()` without a key is an error.
+
+For an order that one key can't express, give `sort_by` a function that returns `true` when `a` goes first:
+
+```zamak
+struct City:
+    name: string
+    people: i64
+
+fn main():
+    let mut towns: [City] = [
+        City(name: "Nice", people: 340000),
+        City(name: "Lyon", people: 520000),
+        City(name: "Brest", people: 340000),
+    ]
+    # Most people first; towns of the same size by name.
+    towns.sort_by(fn(a, b): a.people > b.people or (a.people == b.people and a.name < b.name))
+    for t in towns:
+        println(t.name)
+```
+
+```text
+Lyon
+Brest
 Nice
 ```
 

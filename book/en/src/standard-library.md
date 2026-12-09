@@ -17,6 +17,7 @@ These need no import:
 | `abs(x)`, `min(a, b)`, `max(a, b)` | Absolute value, smaller, larger. |
 | `ord(ch)`, `chr(n)` | The code point of a one-character string, and the character for a code point. |
 | `min(xs)`, `max(xs)`, `sum(xs)`, `sorted(xs)` | Summarize or sort a list. |
+| `sorted(xs, key=f, reverse=True)`, `min(xs, key=f)`, `max(xs, key=f)` | Sort a list, or pick from it, by the key `f` returns, as in Python. `xs.sort(key=f, reverse=True)` sorts in place. |
 | `copy(&x)` | Deep copy. |
 
 ## Read input

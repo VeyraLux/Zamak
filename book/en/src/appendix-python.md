@@ -8,7 +8,7 @@ Zamak keeps Python's names and rules wherever it can. This appendix lists what s
 - `if`, `elif`, `else`, `while`, `for x in xs`, `for i in range(n)`, `break`, `continue`, and `pass`.
 - `and`, `or`, `not`, `in`, `not in`, and `a if cond else b`.
 - `/` always gives a float, `//` is floor division, `%` takes the sign of the divisor, and `**` is a power.
-- `len`, `str`, `int`, `float`, `abs`, `min`, `max`, `sum`, and `sorted`.
+- `len`, `str`, `int`, `float`, `abs`, `min`, `max`, `sum`, and `sorted`, including `key=` and `reverse=`: `sorted(people, key=fn(p): p.age, reverse=True)`.
 - Negative indexes and slices: `xs[-1]`, `xs[1:3]`, `s[:5]`.
 - `f"..."` strings, and string methods such as `strip`, `split`, `join`, `startswith`, `replace`, and `lower`.
 - `True` and `False` are accepted as well as `true` and `false`.

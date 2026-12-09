@@ -8,7 +8,7 @@ Zamak 尽可能沿用 Python 的名字和规则。这篇附录列出哪些与 Py
 - `if`、`elif`、`else`、`while`、`for x in xs`、`for i in range(n)`、`break`、`continue` 和 `pass`。
 - `and`、`or`、`not`、`in`、`not in` 和 `a if cond else b`。
 - `/` 总是得到浮点数，`//` 是整除，`%` 的符号与除数相同，`**` 是乘方。
-- `len`、`str`、`int`、`float`、`abs`、`min`、`max`、`sum` 和 `sorted`。
+- `len`、`str`、`int`、`float`、`abs`、`min`、`max`、`sum` 和 `sorted`，包括 `key=` 和 `reverse=`：`sorted(people, key=fn(p): p.age, reverse=True)`。
 - 负数下标和切片：`xs[-1]`、`xs[1:3]`、`s[:5]`。
 - `f"..."` 字符串，以及 `strip`、`split`、`join`、`startswith`、`replace`、`lower` 等字符串方法。
 - 除了 `true` 和 `false`，也接受 `True` 和 `False`。

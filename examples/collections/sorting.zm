@@ -1,0 +1,42 @@
+# Sorting and picking with key= and reverse=, as in Python.
+
+struct Task:
+    name: string
+    hours: f64
+    done: bool
+
+fn hours(t: &Task) -> f64:
+    return t.hours
+
+fn names(tasks: &[Task]) -> string:
+    let mut out: [string] = []
+
+    for t in &tasks:
+        out.append(t.name)
+
+    return ", ".join(out)
+
+fn main():
+    let mut tasks = [
+        Task(name="write", hours=3.0, done=false),
+        Task(name="test", hours=1.5, done=true),
+        Task(name="ship", hours=0.5, done=false),
+        Task(name="plan", hours=1.5, done=true),
+    ]
+    # A new list; equal keys keep their order (test before plan).
+    print("shortest first:", names(&sorted(tasks, key=hours)))
+    print("longest first:", names(&sorted(tasks, key=hours, reverse=True)))
+    print("biggest:", max(tasks, key=hours).name)
+    # False sorts before true, so open tasks come first.
+    tasks.sort(key=fn(t): t.done)
+    print("open first:", names(&tasks))
+    tasks.sort(key=fn(t): t.name, reverse=True)
+    print("by name, z to a:", names(&tasks))
+
+    let words = ["pear", "fig", "banana", "kiwi"]
+    print(sorted(words, key=fn(w): w.len()))
+    print(sorted(words, reverse=True))
+    print(min(words, key=fn(w): w.len()), max(words, key=fn(w): w.len()))
+    let mut nums = [3, -1, 2, -5]
+    nums.sort(key=fn(n): abs(n))
+    print(nums)

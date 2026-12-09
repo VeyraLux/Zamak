@@ -2,11 +2,11 @@ use crate::compiler::{
     auto_borrow, auto_some, bitwise, block_roots, borrow_of, bytes_method, captured_view, char_at,
     compound, constructed, copied, copy_of, each_bindings, elem_from, field_function, field_path,
     func_error, func_sig, func_type, func_type_full, generic_value, instance_explicit, instance_of,
-    is_bytes, is_string, lambda_body, lambda_prints, linked_tuple, loop_list, membership,
-    method_args, method_signature, nest, nested, numeric, option_inner, overload, promote,
-    record_id, record_method_explicit, record_method_with, record_order, sort_by_type,
-    string_method, terminates, tuple_fields, Block, Elem, Expr, Instruction, Module, Pattern,
-    Receiver, Type, COPY, SET,
+    is_bytes, is_string, keyed_call, keyed_method_call, keyed_receiver, lambda_body, lambda_prints,
+    linked_tuple, loop_list, membership, method_args, method_signature, nest, nested, numeric,
+    option_inner, overload, promote, record_id, record_method_explicit, record_method_with,
+    record_order, sort_by_type, string_method, terminates, tuple_fields, Block, Elem, Expr,
+    Instruction, Module, Pattern, Receiver, Type, COPY, SET,
 };
 use crate::project::Result;
 use std::collections::BTreeMap;
@@ -6297,6 +6297,42 @@ impl<'a> Generator<'a> {
         };
         bytes_method(&self.module.functions, receiver, method, args)
     }
+    /// 与检查器的 `keyed_method` 一致：列表方法带 key= / reverse= 时改写成 std/_sort 的泛型函数。
+    /// 报错已由检查器给出，这里只取改写结果。
+    fn keyed_method(&self, expr: &Expr) -> Option<Expr> {
+        if !keyed_method_call(expr) {
+            return None;
+        }
+        let list = |ty: Type| matches!(ty.container(), Some(Type::List(_)));
+        let local = |path: &str| {
+            self.locals
+                .contains_key(path.split('.').next().unwrap_or(path))
+        };
+        let call = match expr {
+            Expr::Method(path, method, args) => {
+                if !local(path) || !list(self.place_ty(path)) {
+                    return None;
+                }
+                let receiver = keyed_receiver(path, self.place_ty(path), method == "sort");
+                keyed_call(method, receiver, args)
+            }
+            Expr::ElementMethod(path, index, field, method, args)
+                if local(path)
+                    && self.place_ty(path).container().is_some()
+                    && list(self.element_ty(path, field)) =>
+            {
+                let element =
+                    Expr::BorrowIndex(path.clone(), index.clone(), field.clone(), method == "sort");
+                keyed_call(method, element, args)
+            }
+            Expr::Chain(inner, method, args) if list(self.ty(inner)) => {
+                keyed_call(method, (**inner).clone(), args)
+            }
+            _ => None,
+        };
+        call.and_then(Result::ok)
+    }
+
     fn string_call(&self, expr: &Expr) -> Option<Expr> {
         if let Expr::Index(path, index) = expr {
             let root = path.split('.').next().unwrap_or(path);
@@ -6329,6 +6365,9 @@ impl<'a> Generator<'a> {
             {
                 return string_method(&self.module.functions, char_at(path, index), method, args);
             }
+        }
+        if let Some(call) = self.keyed_method(expr) {
+            return Some(call);
         }
         // 与检查器一致：列表、字典、集合上的 `.copy()` 就是 `copy(&xs)`。
         match expr {

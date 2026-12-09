@@ -120,6 +120,13 @@ fn semantic_diagnostics_include_line_and_column() {
             1,
             "missing string return value",
         ),
+        // 泛型函数的匿名函数实参写错了：报函数体里的错，而不是“推断不出 R”。
+        (
+            "struct P:\n    name: string\nfn apply[T, R](x: &T, f: fn(&T) -> R) -> R:\n    return f(x)\nfn main():\n    let p = P(name=\"a\")\n    let n = apply(&p, fn(q): q.nme)\n",
+            7,
+            5,
+            "unknown field nme",
+        ),
     ] {
         fs::write(&path, source).unwrap();
         let output = Command::new(env!("CARGO_BIN_EXE_zam"))

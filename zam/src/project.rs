@@ -223,6 +223,8 @@ const STD_SOURCES: &[(&str, &str)] = &[
     ("std/zlib", include_str!("../std/zlib.zm")),
     ("std/image", include_str!("../std/image.zm")),
     ("std/csv", include_str!("../std/csv.zm")),
+    // 不能 `use`：程序写了 `key=` / `reverse=` 时自动加载，见 add_std_sources。
+    (compiler::SORT_MODULE, include_str!("../std/_sort.zm")),
 ];
 
 /// Mbed TLS 的源码（vendor/mbedtls，build.rs 压缩后嵌进来）：程序用到 std/net 时解压到缓存编译。
@@ -629,6 +631,19 @@ pub fn std_source(id: &str) -> Option<&'static str> {
 /// 把被导入的 Zamak 标准库模块加进来，直到不再出现新的（标准库模块之间也可以互相导入）。
 fn add_std_sources(modules: &mut BTreeMap<String, Input>, parse: Parse) -> Result<()> {
     loop {
+        // `sorted(xs, key=f)`、`xs.sort(reverse=True)`：改写成 std/_sort 的泛型函数，所以用到的
+        // 模块要导入它（缓存键也因此跟着它变）。每轮都看，新加进来的标准库模块也算。
+        for input in modules.values_mut() {
+            if !input
+                .module
+                .imports
+                .iter()
+                .any(|import| import == compiler::SORT_MODULE)
+                && compiler::uses_sort_keywords(&mut input.module)
+            {
+                input.module.imports.push(compiler::SORT_MODULE.into());
+            }
+        }
         let wanted: BTreeSet<String> = modules
             .values()
             .flat_map(|input| input.module.imports.iter().cloned())
@@ -1898,6 +1913,45 @@ impl Project {
                 for arg in args {
                     self.resolve_expr(module, locals, arg)?;
                 }
+            }
+            // `sorted(xs, key=f, reverse=True)`、`min(xs, key=f)`：Python 的关键字实参，改写成
+            // std/_sort 的泛型函数（compiler::keyed_call；add_std_sources 已加载它）。本模块自己
+            // 定义了同名函数时用自己的。列表是局部变量或它的字段、元素时借用，不移动。
+            Expr::Call(name, args)
+                if matches!(name.as_str(), "sorted" | "min" | "max")
+                    && args.iter().any(|arg| compiler::keyword_arg(arg).is_some())
+                    && self.resolve(module, name).is_err() =>
+            {
+                if args
+                    .first()
+                    .is_none_or(|arg| compiler::keyword_arg(arg).is_some())
+                {
+                    return Err(compiler::keyed_usage(name));
+                }
+                let list = args.remove(0);
+                let mut call =
+                    compiler::keyed_call(name, list, args).expect("keyword arguments")?;
+                let Expr::Call(_, parts) = &mut call else {
+                    unreachable!("keyed call")
+                };
+                for part in parts.iter_mut() {
+                    self.resolve_expr(module, locals, part)?;
+                }
+                let local = |path: &str| locals.contains(path.split('.').next().unwrap_or(path));
+                parts[0] = match std::mem::replace(&mut parts[0], Expr::Bool(false)) {
+                    Expr::Variable(path) if local(&path) => Expr::Borrow(path, false),
+                    Expr::Field(root, field) if local(&root) => {
+                        Expr::Borrow(format!("{root}.{field}"), false)
+                    }
+                    Expr::Index(path, index) if local(&path) => {
+                        Expr::BorrowIndex(path, index, String::new(), false)
+                    }
+                    Expr::IndexField(path, index, field) if local(&path) => {
+                        Expr::BorrowIndex(path, index, field, false)
+                    }
+                    other => other,
+                };
+                *expr = call;
             }
             // Python 的内置函数：`len(x)` 是 `x.len()`，`str(x)` 是 `"{x}"`，`sum(xs)`、`sorted(xs)`、
             // 只给一个列表的 `min(xs)`/`max(xs)` 是列表方法。本模块自己定义了同名函数时用自己的。

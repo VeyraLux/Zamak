@@ -578,3 +578,145 @@ fn main():
     let source = "fn main():\n    let xs = [1, 2]\n    let ys = xs\n    println(xs)";
     rejected(&case.run(source), "use after move: xs", source);
 }
+
+/// 同 Python：sorted、min、max 与 xs.sort 收 key= 和 reverse=。key 对每个元素只算一次；排序稳定，
+/// reverse 时相等的键也保持原顺序；NaN 排最后；min/max 遇到相等取第一个。
+#[test]
+fn sort_min_max_take_key_and_reverse() {
+    let case = Case::new("lists", "keyed");
+    assert_eq!(
+        stdout(&case.run(include_str!("../../examples/collections/sorting.zm"))),
+        "shortest first: ship, test, plan, write\nlongest first: write, test, plan, ship\nbiggest: write\nopen first: write, ship, test, plan\nby name, z to a: write, test, ship, plan\n[\"fig\", \"pear\", \"kiwi\", \"banana\"]\n[\"pear\", \"kiwi\", \"fig\", \"banana\"]\nfig banana\n[-1, 2, 3, -5]\n"
+    );
+    // 结构体的键可以自己定义 __lt__（不用 pub）；接收者是 &mut 参数、字段或元素；局部 fn 当 key 时
+    // 只调用 5 次。
+    let output = case.run(
+        r#"use std/math
+
+struct Version:
+    major: i64
+    minor: i64
+
+    fn __lt__(&self, other: &Version) -> bool:
+        return self.major < other.major or (self.major == other.major and self.minor < other.minor)
+
+struct App:
+    name: string
+    version: Version
+
+struct Shelf:
+    apps: [App]
+
+fn by_name(apps: &mut [App]):
+    apps.sort(key=fn(a): a.name, reverse=True)
+
+fn show(apps: &[App]) -> string:
+    let mut out: [string] = []
+    for a in &apps:
+        out.append(a.name)
+    return " ".join(out)
+
+fn main():
+    let mut apps = [App(name="b", version=Version(major=2, minor=0)), App(name="a", version=Version(major=1, minor=5)), App(name="c", version=Version(major=1, minor=5))]
+    print(show(&sorted(apps, key=fn(a): a.version)))
+    print(show(&sorted(apps, key=fn(a): a.version, reverse=True)))
+    print(max(apps, key=fn(a): a.version).name, min(apps, key=fn(a): a.version).name)
+    by_name(&mut apps)
+    print(show(&apps))
+    let mut shelf = Shelf(apps=apps)
+    shelf.apps.sort(key=fn(a): a.name)
+    print(show(&shelf.apps))
+    let floats = [1.0, math.nan, -0.0, 0.0, -1.0]
+    print(sorted(floats, key=fn(x): x))
+    print(sorted(floats, reverse=True))
+    print(max(floats, key=fn(x): x), min(floats, key=fn(x): x))
+    let limit = 2
+    let nums = [5, 1, 4, 2, 3]
+    print(sorted(nums, key=fn(n): abs(n - limit)))
+    let grid = [[3, 1, 2], [9]]
+    print(sorted(grid[0], reverse=True))
+    print(true < false, false <= true, true > false)
+    let mut calls = 0
+    fn keyed(n: i64) -> i64:
+        calls += 1
+        return -n
+    print(sorted(nums, key=keyed), calls)
+"#,
+    );
+    assert_eq!(
+        stdout(&output),
+        "a c b\nb a c\nb a\nc b a\na b c\n[-1.0, -0.0, 0.0, 1.0, nan]\n[nan, 1.0, -0.0, 0.0, -1.0]\nnan -1.0\n[2, 1, 3, 4, 5]\n[3, 2, 1]\nfalse true true\n[5, 4, 3, 2, 1] 5\n"
+    );
+    let head = "struct Pos:\n    x: i64\nstruct P:\n    name: string\n    pos: Pos\nfn make() -> [i64]:\n    return [2, 1]\nfn main():\n    let xs = [3, 1, 2]\n    let mut ps = [P(name=\"a\", pos=Pos(x=1))]\n";
+    for (body, message) in [
+        (
+            "println(sorted(xs, kye=fn(x): x))",
+            "sorted got an unexpected keyword argument kye; it takes only key= and reverse=",
+        ),
+        (
+            "println(max(xs, key=fn(x): x, reverse=True))",
+            "max got an unexpected keyword argument reverse; it takes only key=",
+        ),
+        (
+            "println(max(1, 2, key=fn(x): x))",
+            "max takes one list, then key= by name",
+        ),
+        (
+            "println(sorted(key=fn(x): x))",
+            "sorted takes one list, then key= and reverse= by name",
+        ),
+        (
+            "let mut ys = [1]\n    ys.sort(fn(x): x, reverse=True)",
+            "sort takes key= and reverse= by name",
+        ),
+        (
+            "println(sorted(xs, key=fn(x): x, key=fn(x): -x))",
+            "sorted got multiple values for argument key",
+        ),
+        // 报在用户写的那一行，说 key= 要返回什么，而不是 std/_sort 里的 `<`。
+        (
+            "let qs = sorted(ps, key=fn(p): p.pos)",
+            "main.zm:11:5",
+        ),
+        (
+            "let qs = sorted(ps, key=fn(p): p.pos)",
+            "sorted: key= must return a value with an order: i64, f64, bool, string, or a struct that defines __lt__; this key returns Pos",
+        ),
+        // key 里写错了：报 key 里的错，而不是“推断不出类型参数”。
+        ("let qs = sorted(ps, key=fn(p): p.nme)", "unknown field nme"),
+        (
+            "let s = {1, 2}\n    println(sorted(s, key=fn(x): x))",
+            "sorted with key= or reverse= takes a list",
+        ),
+        (
+            "ps.sort()",
+            "struct elements have no natural order; sort or compare them by a key",
+        ),
+        (
+            "make().sort(key=fn(x): x)",
+            "sort changes the list in place, so call it on a variable",
+        ),
+        ("println(true + 1)", "type mismatch"),
+        ("println(true < 1)", "type mismatch"),
+        (
+            "let e: [i64] = []\n    println(min(e, key=fn(x): x))",
+            "zam: min() of an empty list",
+        ),
+    ] {
+        let source = format!("{head}    {body}\n");
+        rejected(&case.run(&source), message, &source);
+    }
+    let source = format!("{head}    let qs = sorted(ps, key=fn(p): p.pos)\n");
+    case.run(&source);
+    let chinese = Command::new(env!("CARGO_BIN_EXE_zam"))
+        .arg("check")
+        .arg(case.path("main.zm"))
+        .env("ZAMAK_LANG", "zh")
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&chinese.stderr);
+    assert!(
+        stderr.contains("key= 要返回能比较大小的值：i64、f64、bool、string，或定义了 __lt__ 的结构体；这个 key 返回的是 Pos"),
+        "{stderr}"
+    );
+}

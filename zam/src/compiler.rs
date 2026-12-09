@@ -41,6 +41,14 @@ fn called(name: &str) -> String {
     match name {
         "std/string:parse_i64" => "int".into(),
         "std/string:parse_f64" => "float".into(),
+        // `sorted(xs, key=f)` 改写成的 `std/_sort:sorted_key`：用户写的是 sorted。
+        _ if name.starts_with("std/_sort:") => {
+            let helper = name.rsplit(':').next().unwrap_or(name);
+            match helper.split('_').next() {
+                Some(user) if !user.is_empty() => user.into(),
+                _ => helper.into(),
+            }
+        }
         _ => match name.split_once(':') {
             Some((module, function)) => match module.strip_prefix("std/") {
                 Some("core") | None => function.into(),
@@ -1178,13 +1186,13 @@ pub fn sort_by_type(elem: Elem) -> u64 {
 /// 方法名写错或元素类型不支持时，报错里列出能用的方法。
 fn supported_methods(container: Type, method: &str) -> &'static str {
     match container {
+        Type::List(Elem::Record(_)) if keyed_name(method) => {
+            "struct elements have no natural order; sort or compare them by a key, such as xs.sort(key=fn(p): p.age) or max(xs, key=fn(p): p.age)"
+        }
         Type::List(Elem::Record(_))
-            if matches!(
-                method,
-                "sort" | "sorted" | "contains" | "index" | "index_of" | "count" | "min" | "max"
-            ) =>
+            if matches!(method, "contains" | "index" | "index_of" | "count") =>
         {
-            "struct elements have no natural order; use sort_by, or a loop with == to find one"
+            "struct elements have no natural order; find one with a loop and =="
         }
         Type::List(Elem::Byte) => {
             "bytes support len, push, pop, insert, remove, swap, reverse, clear, extend, append, copy, sort, sorted, contains, index, index_of, count, slice, sum, min, max, decode and hex"
@@ -1524,6 +1532,114 @@ pub fn keyword_arg(expr: &Expr) -> Option<(&str, &Expr)> {
         }
         _ => None,
     }
+}
+
+/// Python 的 `key=` 与 `reverse=`：用 Zamak 写的泛型函数（`std/_sort.zm`），程序用到这些关键字
+/// 实参时才加载（`uses_sort_keywords`）。
+pub const SORT_MODULE: &str = "std/_sort";
+
+/// 能带 `key=` / `reverse=` 的名字：全局的 sorted、min、max，列表方法 sort、sorted、min、max。
+fn keyed_name(name: &str) -> bool {
+    matches!(name, "sort" | "sorted" | "min" | "max")
+}
+
+/// 这个方法调用要不要交给 `keyed_call`：只看名字和有没有关键字实参，不算类型。
+pub fn keyed_method_call(expr: &Expr) -> bool {
+    match expr {
+        Expr::Method(_, method, args)
+        | Expr::ElementMethod(_, _, _, method, args)
+        | Expr::Chain(_, method, args) => {
+            keyed_name(method) && args.iter().any(|arg| keyword_arg(arg).is_some())
+        }
+        _ => false,
+    }
+}
+
+/// `sorted(xs, key=f, reverse=True)`、`xs.sort(key=f)`、`max(xs, key=f)`：改写成 std/_sort 里的
+/// 泛型函数。`list` 是要排的列表（sort 传可写借用，其余只读），`rest` 是列表之后的实参。
+/// `rest` 里没有关键字实参时返回 None，照原来的办法处理。全局函数在 project.rs 改写，方法在
+/// 检查器与生成器的 string_call 里按接收者类型改写，三处共用这里的规则与报错。
+pub fn keyed_call(name: &str, list: Expr, rest: &[Expr]) -> Option<Result<Expr, String>> {
+    if !keyed_name(name) || !rest.iter().any(|arg| keyword_arg(arg).is_some()) {
+        return None;
+    }
+    let extreme = matches!(name, "min" | "max");
+    let allowed = if extreme { "key=" } else { "key= and reverse=" };
+    let mut key = None;
+    let mut reverse = None;
+    for arg in rest {
+        let Some((word, value)) = keyword_arg(arg) else {
+            return Some(Err(keyed_usage(name)));
+        };
+        let slot = match word {
+            "key" => &mut key,
+            "reverse" if !extreme => &mut reverse,
+            _ => {
+                return Some(Err(format!(
+                    "{name} got an unexpected keyword argument {word}; it takes only {allowed}"
+                )))
+            }
+        };
+        if slot.is_some() {
+            return Some(Err(format!(
+                "{name} got multiple values for argument {word}"
+            )));
+        }
+        *slot = Some(value.clone());
+    }
+    let reverse = reverse.unwrap_or(Expr::Bool(false));
+    let (helper, args) = match (name, key) {
+        ("min" | "max", Some(key)) => (format!("{name}_key"), vec![list, key]),
+        (_, Some(key)) => (format!("{name}_key"), vec![list, key, reverse]),
+        // 只写了 reverse=：按元素本身的顺序排。
+        (_, None) => (format!("{name}_reverse"), vec![list, reverse]),
+    };
+    Some(Ok(Expr::Call(format!("{SORT_MODULE}:{helper}"), args)))
+}
+
+/// 方法接收者 `xs`（局部变量或字段路径）借给 std/_sort：sort 要可写借用。本身已经是借用的
+/// 参数直接传（同 `method_args`）。
+pub fn keyed_receiver(path: &str, ty: Type, mutable: bool) -> Expr {
+    if ty.is_reference() && !path.contains('.') {
+        Expr::Variable(path.into())
+    } else {
+        Expr::Borrow(path.into(), mutable)
+    }
+}
+
+/// `f().sort(key=g)`：排的是一个马上就丢掉的临时列表。
+pub const SORT_TEMPORARY: &str = "sort changes the list in place, so call it on a variable, such as xs.sort(key=fn(x): x.age); to sort the result of a call, use sorted(...)";
+
+/// 带关键字实参时的写法：列表在前、只有一个，后面按名字传 key= 与 reverse=。
+pub fn keyed_usage(name: &str) -> String {
+    if matches!(name, "min" | "max") {
+        format!("{name} takes one list, then key= by name, such as {name}(xs, key=fn(x): x.age)")
+    } else if name == "sort" {
+        "sort takes key= and reverse= by name, such as xs.sort(key=fn(x): x.age, reverse=True)"
+            .into()
+    } else {
+        format!("{name} takes one list, then key= and reverse= by name, such as sorted(xs, key=fn(x): x.age, reverse=True)")
+    }
+}
+
+/// 模块里有没有带 `key=` / `reverse=` 的排序或取最值调用：有的话 project.rs 加载 std/_sort。
+/// 在解析之后、名字解析之前看语法，所以方法调用可能还是带点的 `Call("self.items.sort")`。
+pub fn uses_sort_keywords(module: &mut Module) -> bool {
+    let mut found = false;
+    for function in module.functions.values_mut() {
+        let _ = visit_exprs_mut(&mut function.body, &mut |expr| {
+            let (name, args) = match expr {
+                Expr::Call(name, args) => (name.rsplit('.').next().unwrap_or(name), args),
+                Expr::Method(_, method, args)
+                | Expr::ElementMethod(_, _, _, method, args)
+                | Expr::Chain(_, method, args) => (method.as_str(), args),
+                _ => return Ok(()),
+            };
+            found |= keyed_name(name) && args.iter().any(|arg| keyword_arg(arg).is_some());
+            Ok(())
+        });
+    }
+    found
 }
 
 /// `print(a, b, sep=", ", end="", flush=True)` 打印的内置函数：写出拼好的文字，不另加换行。
@@ -1889,6 +2005,7 @@ fn function_error(
             };
             if !library_module(&module(requester)) {
                 let head = report_head(requester, structs);
+                let error = keyed_error(&current, error, structs).unwrap_or_else(|| error.into());
                 return format!("line {line}, column {column}: {head}: {label}: {error}");
             }
             // 库里普通函数要的副本：是库自己的问题，报在库里。
@@ -1903,11 +2020,29 @@ fn function_error(
     format!("line {line}, column {column}: {head}: {error}")
 }
 
+/// `sorted(xs, key=f)` 的 f 返回了没有顺序的值：std/_sort 里比较 key 的 `<` 报错，可用户没写过
+/// `<`，改成说 key= 要返回什么、这个 key 返回的是什么。
+fn keyed_error(instance: &str, error: &str, structs: &BTreeMap<String, Struct>) -> Option<String> {
+    if !instance.starts_with(&format!("{SORT_MODULE}:"))
+        || !error.contains(" compares i64, f64, bool and string values")
+    {
+        return None;
+    }
+    let args = INSTANCE_ARGS.read().expect("instance args");
+    let key = *args.get(instance)?.get(1)?;
+    Some(format!(
+        "key= must return a value with an order: i64, f64, bool, string, or a struct that defines __lt__; this key returns {}",
+        type_text(key, structs)
+    ))
+}
+
 /// 报错开头标出的函数名：泛型函数的副本写成用户看得懂的 `f[P]`、`json.encode[Store]`
 /// （实例名里方括号中是内部的类型编号）。其他函数原样返回，由显示层按需去掉模块名。
 fn function_label(name: &str, structs: &BTreeMap<String, Struct>) -> String {
     let args = INSTANCE_ARGS.read().expect("instance args");
     match args.get(name) {
+        // 用户写的是 `sorted(xs, key=f)`，没有写类型实参：只写 sorted。
+        Some(_) if name.starts_with(&format!("{SORT_MODULE}:")) => called(name),
         Some(types) => {
             let types: Vec<String> = types.iter().map(|ty| type_text(*ty, structs)).collect();
             format!("{}[{}]", called(name), types.join(", "))
@@ -2312,6 +2447,15 @@ fn instance_full(
     let mut args = Vec::new();
     for generic in &template.generics {
         let ty = map.get(&type_param(generic)).ok_or_else(|| {
+            // std/_sort 的类型参数是用户看不见的：说他写的 sorted(..., key=...) 哪里不对。
+            if name.starts_with(&format!("{SORT_MODULE}:")) {
+                let user = called(name);
+                return if generic == "T" {
+                    format!("{user} with key= or reverse= takes a list; for a set or a map, pass a list of its items, such as sorted(s.sorted(), key=f) or sorted(m.keys(), key=f)")
+                } else {
+                    "key= takes a fn that gets one item and returns its key, such as key=fn(x): x.age".to_owned()
+                };
+            }
             let short = name.split_once(':').map_or(name, |(_, n)| n);
             format!("cannot infer {generic} for {short}: {generic} must appear in a parameter type, or in the type annotation of the variable that takes the result, such as let x: Box[i64] = {short}()")
         })?;
@@ -8318,17 +8462,25 @@ impl<'a> Checker<'a> {
     ) -> Result<String, String> {
         let actuals: Vec<Option<Type>> = args.iter().map(|arg| self.value_type(arg).ok()).collect();
         // 没写参数类型的匿名函数：参数类型由其他实参推断出的类型参数决定，返回类型由函数体决定。
+        // 函数体本身有错（`key=fn(p): p.nme`）时类型参数推不出来；报函数体的错，那才是要改的地方。
+        let failed = std::cell::RefCell::new(None);
         let late = |index: usize, params: Vec<Type>| {
             let Expr::Lambda(names, result, body) = &args[index] else {
                 return None;
             };
-            let (id, _) = self
+            match self
                 .fork()
                 .lambda(names, *result, body, Some((params, None, None)))
-                .ok()?;
-            Some(Type::FuncRef(id))
+            {
+                Ok((id, _)) => Some(Type::FuncRef(id)),
+                Err(error) => {
+                    failed.borrow_mut().get_or_insert(error);
+                    None
+                }
+            }
         };
         instance_explicit(self.functions, name, &actuals, &late, explicit)
+            .map_err(|error| failed.take().unwrap_or(error))
     }
     /// 调用的目标函数与实参：普通调用原样返回；结构体的方法改写成 `Owner.m(接收者, ...)`。
     /// 列表、字典的方法与不是调用的表达式返回 None。
@@ -8390,7 +8542,10 @@ impl<'a> Checker<'a> {
             }
             return Ok(None);
         };
-        if !callee.public && name.split(':').next() != Some(self.module) {
+        // `__lt__`、`__add__` 这类运算符方法给运算符用，同 Python 没有私有之分：别的模块
+        // 拿到这个值也能用 `<` 比较它（`sorted(apps, key=fn(a): a.version)` 在 std/_sort 里比较）。
+        let operator = method.starts_with("__") && method.ends_with("__");
+        if !callee.public && !operator && name.split(':').next() != Some(self.module) {
             let short = name.split_once(':').map_or(name.as_str(), |(_, n)| n);
             return Err(format!("private method {short}; declare it with pub fn"));
         }
@@ -8837,6 +8992,37 @@ impl<'a> Checker<'a> {
         };
         bytes_method(self.functions, receiver, method, args)
     }
+    /// `xs.sort(key=f, reverse=True)`、`rows[0].max(key=f)`：列表方法带 key= / reverse= 时改写成
+    /// std/_sort 的泛型函数（`keyed_call`）。生成器的 `keyed_method` 做同样的判断。
+    fn keyed_method(&self, expr: &Expr) -> Option<Result<Expr, String>> {
+        if !keyed_method_call(expr) {
+            return None;
+        }
+        let list = |ty: Type| matches!(ty.container(), Some(Type::List(_)));
+        match expr {
+            Expr::Method(path, method, args) => {
+                let (_, ty) = self.place(path).ok().filter(|(_, ty)| list(*ty))?;
+                keyed_call(method, keyed_receiver(path, ty, method == "sort"), args)
+            }
+            Expr::ElementMethod(path, index, field, method, args) => {
+                self.element(path, field).ok().filter(|(_, ty)| list(*ty))?;
+                let element =
+                    Expr::BorrowIndex(path.clone(), index.clone(), field.clone(), method == "sort");
+                keyed_call(method, element, args)
+            }
+            Expr::Chain(inner, method, args) => {
+                self.ty(inner).ok().filter(|ty| list(*ty))?;
+                let call = keyed_call(method, (**inner).clone(), args)?;
+                Some(if method == "sort" {
+                    Err(SORT_TEMPORARY.into())
+                } else {
+                    call
+                })
+            }
+            _ => None,
+        }
+    }
+
     fn string_call(&self, expr: &Expr) -> Result<Option<Expr>, String> {
         // `s[i]`：第 i 个字符（与 Python 相同，负数从末尾数）。
         if let Expr::Index(path, index) = expr {
@@ -8858,6 +9044,9 @@ impl<'a> Checker<'a> {
         // Zamak 的值之间不共享，所以和 Python 的浅拷贝看不出区别。接收者是结构体时不改写，
         // 它自己定义的 copy 方法照常调用。生成器的 string_call 做同样的判断。
         let container = |ty: Type| ty.container().is_some();
+        if let Some(call) = self.keyed_method(expr) {
+            return call.map(Some);
+        }
         match expr {
             Expr::Method(path, method, args)
                 if method == "copy"
@@ -9857,10 +10046,12 @@ impl<'a> Checker<'a> {
                     self.text_operand(left, loans)?;
                     return self.text_operand(right, loans);
                 }
-                let operand = if matches!(op.as_str(), "==" | "!=") {
-                    self.ty(left)?
-                } else {
-                    numeric(self.ty(left)?)
+                // 同 Python：布尔也能比大小，false 排在 true 前面（`key=fn(t): t.done` 要用）。
+                // 只限比较：`true + 1` 照样报错。
+                let operand = match self.ty(left)? {
+                    ty if matches!(op.as_str(), "==" | "!=") => ty,
+                    Type::Bool if comparison => Type::Bool,
+                    ty => numeric(ty),
                 };
                 if !matches!(operand, Type::Int | Type::Float | Type::Bool) {
                     return Err("comparison requires i64, f64, bool or string; structs, enums, lists and maps only support == and !=".into());

@@ -1,0 +1,103 @@
+# Python's key= and reverse= for sorted, min, max and list.sort. The compiler rewrites
+# those calls to the functions here (compiler::keyed_call) and loads this module only
+# when a program passes one of these keywords.
+#
+# Each public function is self-contained on purpose: a generic function that calls
+# another generic function costs the checker one more pass over the whole program.
+
+# Sorts by key. Each key is computed once, in list order, as in Python. Sorting a list of
+# indexes stably keeps equal keys in their original order, and NaN keys go last, as with
+# xs.sort(). reverse=True works as in CPython: reverse, sort, reverse again, so equal keys
+# still keep their original order.
+pub fn sort_key[T, K](xs: &mut [T], key: fn(&T) -> K, reverse: bool):
+    let mut keys: [K] = []
+    for x in &xs:
+        keys.append(key(x))
+    let mut order: [i64] = []
+    for i in range(keys.len()):
+        order.append(i)
+    if reverse:
+        order.reverse()
+    order.sort_by(fn(a, b): keys[a] < keys[b] or (keys[b] != keys[b] and keys[a] == keys[a]))
+    if reverse:
+        order.reverse()
+    # Move each element to its place by following the cycles of the permutation: swaps
+    # work for every element type, structs included, and each element moves once.
+    for i in range(order.len()):
+        let mut j = i
+        while order[j] != i:
+            let next = order[j]
+            xs.swap(j, next)
+            order[j] = j
+            j = next
+        order[j] = j
+
+# Same order as sort_key, into a new list.
+pub fn sorted_key[T, K](xs: &[T], key: fn(&T) -> K, reverse: bool) -> [T]:
+    let mut keys: [K] = []
+    for x in &xs:
+        keys.append(key(x))
+    let mut order: [i64] = []
+    for i in range(keys.len()):
+        order.append(i)
+    if reverse:
+        order.reverse()
+    order.sort_by(fn(a, b): keys[a] < keys[b] or (keys[b] != keys[b] and keys[a] == keys[a]))
+    if reverse:
+        order.reverse()
+    let mut out: [T] = []
+    for i in &order:
+        out.append(copy(&xs[i]))
+    return out
+
+pub fn sort_reverse[T](xs: &mut [T], reverse: bool):
+    if reverse:
+        xs.reverse()
+        xs.sort()
+        xs.reverse()
+    else:
+        xs.sort()
+
+pub fn sorted_reverse[T](xs: &[T], reverse: bool) -> [T]:
+    let mut out = xs.copy()
+    if reverse:
+        out.reverse()
+        out.sort()
+        out.reverse()
+    else:
+        out.sort()
+    return out
+
+# The first of equal keys wins, as in Python. A NaN key counts as larger than any number,
+# as in min(xs) and max(xs).
+pub fn min_key[T, K](xs: &[T], key: fn(&T) -> K) -> T:
+    let mut keys: [K] = []
+    for x in &xs:
+        keys.append(key(x))
+    if keys.len() == 0:
+        _empty("min")
+    let mut best = 0
+    for i in range(1, keys.len()):
+        if keys[i] < keys[best] or (keys[best] != keys[best] and keys[i] == keys[i]):
+            best = i
+    return copy(&xs[best])
+
+pub fn max_key[T, K](xs: &[T], key: fn(&T) -> K) -> T:
+    let mut keys: [K] = []
+    for x in &xs:
+        keys.append(key(x))
+    if keys.len() == 0:
+        _empty("max")
+    let mut best = 0
+    for i in range(1, keys.len()):
+        if keys[best] < keys[i] or (keys[i] != keys[i] and keys[best] == keys[best]):
+            best = i
+    return copy(&xs[best])
+
+# Stops the program with the same message as min(xs) or max(xs) on an empty list.
+fn _empty(name: &string):
+    let none: [i64] = []
+    if name == "min":
+        none.min()
+    else:
+        none.max()

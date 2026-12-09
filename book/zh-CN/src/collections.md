@@ -107,7 +107,7 @@ min 1, max 4, sum 9
 - `sorted(xs)` 返回排好序的副本，`xs.sort()` 就地排序，两者都是稳定排序。
 - 切片 `xs[a:b]` 复制列表的一部分，与 Python 相同。
 
-要给任意列表排序（包括结构体列表），就给 `sort_by` 一个函数，`a` 应该排在前面时返回 `true`：
+要按值本身以外的东西排序，就像 Python 一样传 `key=`。`reverse=True` 让键最大的排在前面，`min` 和 `max` 也接受 `key=`：
 
 ```zamak
 struct City:
@@ -120,14 +120,50 @@ fn main():
         City(name: "Paris", people: 2100000),
         City(name: "Nice", people: 340000),
     ]
-    cities.sort_by(fn(a, b): a.people > b.people)
+    cities.sort(key=fn(c): c.people, reverse=True)
     for c in cities:
         println(c.name)
+    let smallest = min(cities, key=fn(c): c.people)
+    println(f"smallest: {smallest.name}")
+    let words = ["pear", "fig", "banana"]
+    println(sorted(words, key=fn(w): len(w)))
 ```
 
 ```text
 Paris
 Lyon
+Nice
+smallest: Nice
+["fig", "pear", "banana"]
+```
+
+- key 函数对每个元素只调用一次，返回 `i64`、`f64`、`bool`、`string`，或定义了 `__lt__` 的结构体。
+- `reverse=True` 时排序仍然稳定：键相等的元素保持原来的先后。
+- `min` 和 `max` 返回键最小或最大的第一个元素的副本。
+- 结构体本身没有顺序，所以不带 key 的 `cities.sort()` 会报错。
+
+一个键表达不了的顺序，就给 `sort_by` 一个函数，`a` 应该排在前面时返回 `true`：
+
+```zamak
+struct City:
+    name: string
+    people: i64
+
+fn main():
+    let mut towns: [City] = [
+        City(name: "Nice", people: 340000),
+        City(name: "Lyon", people: 520000),
+        City(name: "Brest", people: 340000),
+    ]
+    # 人口多的在前；人口一样时按名字排。
+    towns.sort_by(fn(a, b): a.people > b.people or (a.people == b.people and a.name < b.name))
+    for t in towns:
+        println(t.name)
+```
+
+```text
+Lyon
+Brest
 Nice
 ```
 
