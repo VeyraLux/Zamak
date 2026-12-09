@@ -9309,6 +9309,20 @@ pub fn generate_with(
                     if module.functions.contains_key(&bytes) {
                         needed.insert(bytes);
                     }
+                    // `xs.sort(key=f)`、`xs.max(key=f)` 在生成时才改写成 std/_sort 的泛型副本，上面的
+                    // Call 分支看不到：副本的原型都带上。漏了 MSVC 只警告，GCC 14 与 Clang 报错。
+                    if keyed_method_call(expr) {
+                        let prefix = format!("{}:", crate::compiler::SORT_MODULE);
+                        needed.extend(
+                            module
+                                .functions
+                                .iter()
+                                .filter(|(name, function)| {
+                                    name.starts_with(&prefix) && function.generics.is_empty()
+                                })
+                                .map(|(name, _)| name.clone()),
+                        );
+                    }
                     // 泛型类型的方法调用的是副本（`Stack.push[Int]`），模板本身不生成。
                     let suffix = format!(".{method}");
                     let instance = format!(".{method}[");
@@ -10752,10 +10766,12 @@ pub fn compile_source(
         if language == Language::ObjectiveC {
             return Err("Objective-C sources compile with clang on macOS, not with MSVC".into());
         }
-        let cpp: &[&str] = if language == Language::Cpp {
+        // C 里调用没声明过的函数（C4013）当错误，同 GCC 14 与 Clang：否则 MSVC 只警告、照样链接，
+        // 生成器漏了原型只有到 Linux、macOS 上才发现（#39 的 `xs.sort(key=f)` 就是这样）。
+        let per_language: &[&str] = if language == Language::Cpp {
             &["/EHsc", "/std:c++17"]
         } else {
-            &[]
+            &["/we4013"]
         };
         // ponytail: 源码按 UTF-8 写出，cl 默认按本地代码页(如 936)读取会吞掉中文注释后的下一行；/utf-8 固定两端编码。
         low(Command::new(msvc_tool(&environment, "cl.exe")?))
@@ -10776,7 +10792,7 @@ pub fn compile_source(
                 file,
                 "/Fo:program.obj",
             ])
-            .args(cpp)
+            .args(per_language)
             .args(includes.iter().map(|dir| format!("/I{dir}")))
             .args(includes.iter().map(|dir| format!("/d1trimfile:{dir}\\")))
             .args(flags)

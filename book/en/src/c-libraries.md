@@ -85,7 +85,7 @@ hello, Ada
 
 The `[native]` section accepts:
 
-- `sources`: files to compile with the project. C files end in `.c`, C++ files in `.cpp`, `.cc`, or `.cxx`, and Objective-C files (macOS only) in `.m`. Export C++ functions with `extern "C"` so that Zamak can call them.
+- `sources`: files to compile with the project. C files end in `.c`, C++ files in `.cpp`, `.cc`, or `.cxx`, and Objective-C files (macOS only) in `.m`. Export C++ functions with `extern "C"` so that Zamak can call them. On every platform, a C file that calls a function without declaring it first is an error, so include the header that declares it.
 - `include`: folders to search for header files.
 - `headers`: the library's header files, such as `["sqlite3.h"]`. See below.
 - `libraries`: libraries to link, such as `["sqlite3"]` for `-lsqlite3`.

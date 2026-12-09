@@ -85,7 +85,7 @@ hello, Ada
 
 `[native]` 部分可以写：
 
-- `sources`：和项目一起编译的文件。C 文件以 `.c` 结尾，C++ 文件以 `.cpp`、`.cc` 或 `.cxx` 结尾，Objective-C 文件（只限 macOS）以 `.m` 结尾。C++ 函数要用 `extern "C"` 导出，Zamak 才能调用。
+- `sources`：和项目一起编译的文件。C 文件以 `.c` 结尾，C++ 文件以 `.cpp`、`.cc` 或 `.cxx` 结尾，Objective-C 文件（只限 macOS）以 `.m` 结尾。C++ 函数要用 `extern "C"` 导出，Zamak 才能调用。在所有平台上，C 文件调用没先声明过的函数都会报错，所以要包含声明它的头文件。
 - `include`：查找头文件的目录。
 - `headers`：库的头文件，例如 `["sqlite3.h"]`。见下文。
 - `libraries`：要链接的库，例如 `["sqlite3"]` 对应 `-lsqlite3`。
