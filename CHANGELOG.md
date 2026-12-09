@@ -38,6 +38,7 @@ and this file is the source for the text of each GitHub release.
 
 ### Fixes
 
+- **Errors inside a generic copy with two or more type arguments are translated into Chinese.** `total[i64, string]: type mismatch` stayed in English, because the space after the comma made the name look like part of the sentence. It now reads `total[i64, string]：类型不匹配` (#65).
 - **`true < false` and the other comparisons work on `bool` values**, with `false < true` as in Python. They used to report a type mismatch, while `xs.sort()` already sorted booleans that way. `true + 1` is still an error (#39).
 - **Methods with double-underscore names, such as `__lt__` and `__str__`, work from other modules without `pub`**, as in Python, where they belong to the operators and built-ins that call them. `sorted(apps, key=fn(a): a.version)` compares the keys inside the standard library, which used to report `private method Version.__lt__` (#39).
 - **A mistake inside a lambda passed to a generic function is reported as itself.** `apply(&p, fn(q): q.nme)` used to report `cannot infer R for apply`; it now reports `unknown field nme`. When two arguments give the same type parameter different types, as in `apply(&s, &p, fn(q): q.name)`, the error says so: `x and y of apply have the same type T, but x is string and y is P` (#39).
@@ -477,6 +478,7 @@ this preview.
 
 ### 修复
 
+- **有两个以上类型实参的泛型副本里的报错也翻成中文。** `total[i64, string]: type mismatch` 以前保持英文，因为逗号后面的空格让副本名看起来像句子的一部分；现在是 `total[i64, string]：类型不匹配` (#65)。
 - **`bool` 值可以用 `true < false` 等比较运算**，`false < true`，同 Python。以前报类型不匹配，而 `xs.sort()` 早就这样给布尔值排序。`true + 1` 仍然报错 (#39)。
 - **名字两头带双下划线的方法（如 `__lt__`、`__str__`）不写 `pub` 也能在别的模块里用**，同 Python：它们属于调用它们的运算符和内置函数。`sorted(apps, key=fn(a): a.version)` 在标准库里比较键，以前会报 `private method Version.__lt__` (#39)。
 - **传给泛型函数的匿名函数里写错了，报的就是那个错。** `apply(&p, fn(q): q.nme)` 以前报 `cannot infer R for apply`，现在报 `unknown field nme`。两个实参把同一个类型参数推成不同类型时（`apply(&s, &p, fn(q): q.name)`），报的就是这个冲突：`x and y of apply have the same type T, but x is string and y is P` (#39)。

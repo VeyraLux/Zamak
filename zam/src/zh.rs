@@ -194,15 +194,30 @@ fn translate(en: &str) -> String {
         }
         return en.split("; ").map(translate).collect::<Vec<_>>().join("；");
     }
-    // 位置或模块前缀（“src/main.zm: …”“geo: …”）：保留前缀，翻译后半句。
+    // 位置或模块前缀（“src/main.zm: …”“geo: …”“total[i64, string]: …”）：保留前缀，翻译后半句。
     if let Some((head, tail)) = en.split_once(": ") {
-        if !head.contains(' ') {
+        if is_prefix(head) {
             if let Some(zh) = whole(tail) {
                 return format!("{head}：{zh}");
             }
         }
     }
     en.to_string()
+}
+
+/// 报错开头的名字前缀（文件、模块、函数、泛型副本）：里面没有空格，只有类型实参的
+/// 方括号里可以有（`total[i64, string]`、`Box[Pair[i64, string]]`）。
+fn is_prefix(head: &str) -> bool {
+    let mut depth = 0usize;
+    for ch in head.chars() {
+        match ch {
+            '[' => depth += 1,
+            ']' => depth = depth.saturating_sub(1),
+            ' ' if depth == 0 => return false,
+            _ => {}
+        }
+    }
+    true
 }
 
 /// 整句匹配句式表；有多条能匹配时取原文字面部分最长的那条（最具体）。
@@ -1264,7 +1279,7 @@ mod tests {
                 whole(part).is_some()
                     // `translate` 还会剥掉 `模块: ` 前缀后翻译后半句。
                     || part.split_once(": ").is_some_and(|(head, tail)| {
-                        !head.contains(' ') && whole(tail).is_some()
+                        is_prefix(head) && whole(tail).is_some()
                     })
                     // 只有名字/类型/数字的片段（`x`、`%d`、`i64`）没什么可翻的。
                     || part.split_whitespace().count() <= 1

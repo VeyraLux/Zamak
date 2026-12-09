@@ -933,3 +933,27 @@ fn explicit_type_arg_error_is_translated_to_chinese() {
     assert!(stderr.contains("不接受类型实参"), "{stderr}");
     let _ = fs::remove_file(path);
 }
+
+/// 有两个类型实参的副本名里有空格（`total[i64, string]`），它仍是前缀，后半句照常翻译 (#65)。
+#[test]
+fn errors_inside_copies_with_several_type_arguments_are_translated() {
+    let path = std::env::temp_dir().join(format!("zam-two-args-zh-{}.zm", std::process::id()));
+    fs::write(
+        &path,
+        "fn total[A, B](a: A, b: B) -> i64:\n    return a + b\n\nfn main():\n    println(total(1, \"x\"))\n",
+    )
+    .unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_zam"))
+        .arg("check")
+        .arg(&path)
+        .env("ZAMAK_LANG", "zh")
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success());
+    assert!(
+        stderr.contains("total[i64, string]：类型不匹配"),
+        "{stderr}"
+    );
+    let _ = fs::remove_file(path);
+}
