@@ -93,7 +93,6 @@ fn main():
 skipped: expected two numbers: 5
 skipped: invalid integer: x
 ```
-
 `?` only works inside a function that can fail with the same error type. The compiler checks this, so an error can never be silently dropped.
 
 ## Handle an error and carry on
@@ -101,7 +100,6 @@ skipped: invalid integer: x
 When the failing call has no value you need, the program continues after the `catch` block:
 
 ```zamak
-use std/fs
 
 fn main():
     fs.remove("does-not-exist.txt") catch e:
@@ -113,13 +111,11 @@ fn main():
 nothing to remove
 done
 ```
-
 ## Let main fail
 
 `main` can fail too. If it returns an error, Zamak prints the message to standard error and exits with status 1:
 
 ```zamak,check
-use std/io
 
 fn main() -> !string:
     let text = io.read_all()?

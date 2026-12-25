@@ -7,8 +7,6 @@
 This program counts clicks:
 
 ```zamak,ignore
-use std/ui
-
 struct Counter:
     count: i64
     label: ui.Label
@@ -117,9 +115,6 @@ To make a control of your own, combine existing ones: write a function that buil
 `std/widgets` is a set of controls drawn this way: switches, buttons, sliders, check boxes, text fields, tabs, dropdowns, tooltips, tables, image boxes, progress bars and rings, line and bar charts, cards, badges, and easing curves (`lerp`, `clamp01`, `ease_in_out_cubic`), in a light and a dark theme. Each one is an ordinary function that draws from the values you pass in, so the state stays in your own struct:
 
 ```zamak,ignore
-use std/ui
-use std/widgets
-
 struct State:
     canvas: ui.Canvas
     on: bool

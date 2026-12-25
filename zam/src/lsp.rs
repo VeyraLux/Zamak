@@ -622,6 +622,17 @@ fn imports(text: &str) -> BTreeMap<String, String> {
         .collect()
 }
 
+/// 名字指的是哪个模块：写了 `use` 的，或者不用写 `use` 的标准库模块（同名的局部变量和声明优先）。
+fn module_path(context: &Context, name: &str) -> Option<String> {
+    imports(context.text).remove(name).or_else(|| {
+        let shadowed = locals(&context.lines, context.line)
+            .iter()
+            .any(|(local, _)| local == name)
+            || declarations(context.text).iter().any(|d| d.name == name);
+        (project::std_module(name) && !shadowed).then(|| format!("std/{name}"))
+    })
+}
+
 /// 标准库模块的函数：(名字, 签名)。
 pub(crate) fn std_functions(module: &str) -> Vec<(String, String)> {
     let prefix = format!("std/{module}:");
@@ -766,8 +777,14 @@ fn completion(context: &Context) -> Value {
             &declaration.signature,
         ));
     }
-    for (alias, path) in imports(context.text) {
-        items.push(item(&alias, MODULE, &format!("use {path}")));
+    let mut modules = imports(context.text);
+    for name in project::std_modules() {
+        modules
+            .entry(name.clone())
+            .or_insert_with(|| format!("std/{name}"));
+    }
+    for (alias, path) in modules {
+        items.push(item(&alias, MODULE, &path));
     }
     let mut seen = std::collections::BTreeSet::new();
     for (name, _) in locals(&context.lines, context.line).into_iter().rev() {
@@ -781,7 +798,7 @@ fn completion(context: &Context) -> Value {
 fn member_items(context: &Context, owner: &str) -> Vec<Value> {
     let mut items = Vec::new();
     // 导入的模块：标准库函数或项目模块的 pub 声明。
-    if let Some(path) = imports(context.text).get(owner) {
+    if let Some(path) = &module_path(context, owner) {
         if let Some(module) = path.strip_prefix("std/") {
             for (name, signature) in std_functions(module) {
                 items.push(item(&name, FUNCTION, &signature));
@@ -1042,7 +1059,7 @@ pub(crate) fn describe_at(text: &str, line: usize, column: usize) -> Option<Stri
 fn describe_at_context(context: &Context) -> Option<String> {
     let (owner, name) = context.word()?;
     if let Some(owner) = owner {
-        if let Some(path) = imports(context.text).get(&owner) {
+        if let Some(path) = &module_path(context, &owner) {
             if let Some(module) = path.strip_prefix("std/") {
                 if let Some((_, signature)) =
                     std_functions(module).into_iter().find(|(n, _)| *n == name)
@@ -1075,9 +1092,7 @@ fn describe_at_context(context: &Context) -> Option<String> {
     if let Some((_, detail)) = GLOBALS.iter().find(|(n, _)| *n == name) {
         return Some((*detail).to_owned());
     }
-    imports(context.text)
-        .get(&name)
-        .map(|path| format!("use {path}"))
+    module_path(context, &name)
 }
 
 fn describe(declaration: &Declaration) -> String {
@@ -1213,7 +1228,7 @@ fn declared_signature(context: &Context, name: &str) -> Option<String> {
                 }
             }
         }
-        if let Some(path) = imports(context.text).get(owner) {
+        if let Some(path) = &module_path(context, owner) {
             if let Some(module) = path.strip_prefix("std/") {
                 return std_functions(module)
                     .into_iter()
@@ -1494,7 +1509,7 @@ fn definition(context: &Context) -> Value {
         return Value::Null;
     };
     if let Some(owner) = owner {
-        if let Some(path) = imports(context.text).get(&owner) {
+        if let Some(path) = &module_path(context, &owner) {
             if let Some((file, text)) =
                 module_source(context, path).filter(|(file, _)| file.exists())
             {

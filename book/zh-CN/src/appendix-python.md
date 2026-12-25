@@ -38,12 +38,12 @@ Zamak 尽可能沿用 Python 的名字和规则。这篇附录列出哪些与 Py
 | `[1, 2, 3]` | `let mut xs = [1, 2, 3]` | 要修改列表就加 `mut`。只有空列表需要写类型：`let xs: [i64] = []`。 |
 | `{"a": 1}` | `{"a": 1}`；空字典：`let m: {string: i64} = {}` | 键是 `i64` 或 `string`。 |
 | `lambda x: x * 2` | `fn(x): x * 2` | |
-| `import math` | `use std/math` | |
-| `import requests`、`socket`、`http.server` | `use std/http`、`std/net` | `http.get(url)`、`http.post(url, body)`，服务端 `http.serve`；支持 HTTPS。 |
-| `import datetime` | `use std/datetime` | `datetime.today()`、`date_from_iso(s)`、`end - start`、`datetime.timedelta(hours=1)`、`t.strftime(fmt)`。 |
-| `import tkinter` | `use std/ui` | `ui.window`、`ui.button`、`app.on_click(button, f)`、`app.run(window, state)`；用系统原生控件。 |
-| `import threading`、`queue`、`concurrent.futures` | `use std/thread` | `thread.spawn(f, x)` 后 `t.join()?`；`thread.Queue[T]`。 |
-| `import re`、`json`、`csv`、`zlib`、`gzip`、`subprocess`、`hashlib`、`base64` | `use std/re`、`std/json`、`std/csv`、`std/zlib`、`std/process`、`std/hashlib`、`std/base64` | 函数名同 Python；`re` 不支持反向引用与环视。 |
+| `import math` | 不用写 | `math.sqrt(x)` 直接能用；写了 `import math` 也可以，不影响结果。 |
+| `import requests`、`socket`、`http.server` | `http`、`net` | `http.get(url)`、`http.post(url, body)`，服务端 `http.serve`；支持 HTTPS。 |
+| `import datetime` | `datetime` | `datetime.today()`、`date_from_iso(s)`、`end - start`、`datetime.timedelta(hours=1)`、`t.strftime(fmt)`。 |
+| `import tkinter` | `ui` | `ui.window`、`ui.button`、`app.on_click(button, f)`、`app.run(window, state)`；用系统原生控件。 |
+| `import threading`、`queue`、`concurrent.futures` | `thread` | `thread.spawn(f, x)` 后 `t.join()?`；`thread.Queue[T]`。 |
+| `import re`、`json`、`csv`、`zlib`、`gzip`、`subprocess`、`hashlib`、`base64` | `re`、`json`、`csv`、`zlib`、`process`、`hashlib`、`base64` | 函数名同 Python；`re` 不支持反向引用与环视。 |
 | `r"\d+"`、`"""..."""`、`r"""..."""` | 相同 | 三引号字符串（`"""..."""`、`r"""..."""`、`b"""..."""`）支持跨行并原样保留换行。 |
 | `{1, 2}`、`set()` | `{1, 2}`；空集合：`let s: {i64} = {}` | 值是 `i64` 或 `string`。 |
 | `def f(x, n=1)`、`f(x, n=2)` | `fn f(x: i64, n: i64 = 1)`、`f(x, n=2)` | 默认值只能是常量，如 `1`、`[]`、`{}`。 |

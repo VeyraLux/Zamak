@@ -227,7 +227,7 @@ fn checker_rejects_list_misuse() {
         ),
         (
             "fn main():\n    missing.call()\n",
-            "ambiguous or missing import for missing.call",
+            "no variable or module is named missing",
         ),
     ] {
         rejected(&case.run(source), message, source);

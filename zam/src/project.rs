@@ -628,8 +628,103 @@ pub fn std_source(id: &str) -> Option<&'static str> {
         .map(|(_, source)| *source)
 }
 
+/// 标准库模块的名字，不带 `std/`：用 Zamak 写的与内置的都算，`_` 开头的内部模块和 core 不算。
+pub fn std_modules() -> &'static BTreeSet<String> {
+    static NAMES: std::sync::OnceLock<BTreeSet<String>> = std::sync::OnceLock::new();
+    NAMES.get_or_init(|| {
+        let sources = STD_SOURCES.iter().map(|(id, _)| (*id).to_owned());
+        let builtins = native::builtin_functions()
+            .filter_map(|(name, _)| name.split_once(':').map(|(module, _)| module.to_owned()));
+        sources
+            .chain(builtins)
+            .filter_map(|id| id.strip_prefix("std/").map(str::to_owned))
+            .filter(|name| !name.starts_with('_') && name != "core")
+            .collect()
+    })
+}
+
+pub fn std_module(name: &str) -> bool {
+    std_modules().contains(name)
+}
+
+/// 标准库模块里有没有这个函数。
+#[cfg(test)]
+pub fn std_function(module: &str, name: &str) -> bool {
+    let id = format!("std/{module}");
+    native::builtin(&format!("{id}:{name}")).is_some()
+        || STD_SOURCES.iter().any(|(source, text)| {
+            *source == id
+                && text.lines().any(|line| {
+                    line.strip_prefix("pub fn ")
+                        .and_then(|rest| rest.strip_prefix(name))
+                        .is_some_and(|rest| rest.starts_with(['(', '[']))
+                })
+        })
+}
+
+/// 标准库模块不用写 `use`：源码里出现 `json.loads(...)`、`math.pi`，而 `json` 不是那个函数里的
+/// 局部名，也不是项目自己的模块或类型，就补上 `use std/json`。
+fn import_std(modules: &mut BTreeMap<String, Input>) {
+    let own: BTreeSet<(Option<String>, String)> = modules
+        .iter()
+        .map(|(id, input)| {
+            let short = id.rsplit('/').next().unwrap_or(id);
+            (input.package.clone(), short.to_owned())
+        })
+        .collect();
+    for input in modules.values_mut() {
+        if input.package.as_deref() == Some("std") {
+            continue;
+        }
+        let module = &mut input.module;
+        let mut wanted: BTreeSet<String> = module
+            .type_names
+            .values()
+            .filter_map(|name| name.split_once('.'))
+            .map(|(root, _)| root.to_owned())
+            .filter(|root| std_module(root))
+            .collect();
+        let mut functions: Vec<&compiler::Function> = module.functions.values().collect();
+        functions.sort_by_key(|function| function.position);
+        for (line, name) in &module.mentions {
+            if wanted.contains(name) || !std_module(name) {
+                continue;
+            }
+            // 写着这一行的函数：从它的声明起，到下一个函数前为止。
+            let at = functions.partition_point(|function| function.position.0 <= *line);
+            let local = at.checked_sub(1).is_some_and(|at| {
+                let function = functions[at];
+                let mut locals: BTreeSet<String> = function
+                    .params
+                    .iter()
+                    .map(|(name, _)| name.clone())
+                    .collect();
+                declared(&function.body, &mut locals);
+                locals.contains(name)
+            });
+            if !local {
+                wanted.insert(name.clone());
+            }
+        }
+        for name in wanted {
+            let taken = own.contains(&(input.package.clone(), name.clone()))
+                || module.structs.contains_key(&name)
+                || module
+                    .imports
+                    .iter()
+                    .any(|path| path.rsplit('/').next() == Some(name.as_str()));
+            if !taken {
+                let path = format!("std/{name}");
+                module.automatic.insert(path.clone());
+                module.imports.push(path);
+            }
+        }
+    }
+}
+
 /// 把被导入的 Zamak 标准库模块加进来，直到不再出现新的（标准库模块之间也可以互相导入）。
 fn add_std_sources(modules: &mut BTreeMap<String, Input>, parse: Parse) -> Result<()> {
+    import_std(modules);
     loop {
         // `sorted(xs, key=f)`、`xs.sort(reverse=True)`：改写成 std/_sort 的泛型函数，所以用到的
         // 模块要导入它（缓存键也因此跟着它变）。每轮都看，新加进来的标准库模块也算。
@@ -930,34 +1025,21 @@ impl Project {
                 .iter()
                 .filter(|path| path.rsplit('/').next() == Some(alias))
                 .collect();
-            // 标准库模块忘了导入：直接说要加哪一行。
-            if matches.is_empty()
-                && matches!(
-                    alias,
-                    "io" | "fmt"
-                        | "string"
-                        | "bytes"
-                        | "fs"
-                        | "env"
-                        | "math"
-                        | "time"
-                        | "random"
-                        | "path"
-                        | "hashlib"
-                        | "base64"
-                        | "process"
-                        | "json"
-                        | "re"
-                        | "net"
-                        | "http"
-                )
-            {
-                return Err(format!(
-                    "{module}: {call} requires use std/{alias}; add `use std/{alias}` at the top of the file"
-                ));
+            // 项目自己的模块要写 `use`：直接说要加哪一行。
+            if matches.is_empty() {
+                let own = self
+                    .modules
+                    .keys()
+                    .find(|id| *id != module && id.rsplit('/').next() == Some(alias));
+                if let Some(own) = own {
+                    return Err(format!(
+                        "{module}: {call} requires use {own}; add `use {own}` at the top of the file"
+                    ));
+                }
+                return Err(format!("{module}: no variable or module is named {alias}"));
             }
             if matches.len() != 1 {
-                return Err(format!("{module}: ambiguous or missing import for {call}"));
+                return Err(format!("{module}: ambiguous import for {call}"));
             }
             (matches[0].as_str(), name)
         } else {
@@ -968,18 +1050,57 @@ impl Project {
             return if native::builtin(&qualified).is_some() {
                 Ok(qualified)
             } else {
-                Err(format!("{module}: unknown function {call}"))
+                Err(format!(
+                    "{module}: unknown function {call}{}",
+                    self.known_functions(target, name)
+                ))
             };
         }
         let function = self
             .modules
             .get(target)
             .and_then(|input| input.module.functions.get(name))
-            .ok_or_else(|| format!("{module}: unknown function {call}"))?;
+            .ok_or_else(|| {
+                let known = match target == module {
+                    true => String::new(),
+                    false => self.known_functions(target, name),
+                };
+                format!("{module}: unknown function {call}{known}")
+            })?;
         if target != module && !function.public {
             return Err(format!("{module}: {call} is private"));
         }
         Ok(format!("{target}:{name}"))
+    }
+
+    /// 模块里没有 `name` 时，报错末尾列出它有的函数；函数多的模块只列名字相近的。
+    fn known_functions(&self, target: &str, name: &str) -> String {
+        let prefix = format!("{target}:");
+        let mut names: Vec<String> = native::builtin_functions()
+            .filter_map(|(id, _)| id.strip_prefix(&prefix).map(str::to_owned))
+            .collect();
+        if let Some(input) = self.modules.get(target) {
+            let functions = input.module.functions.iter();
+            names.extend(
+                functions
+                    .filter(|(name, function)| function.public && !name.contains('.'))
+                    .map(|(name, _)| name.clone()),
+            );
+        }
+        names.sort();
+        names.dedup();
+        if names.len() > 16 {
+            names = compiler::similar(name, names.iter().map(String::as_str));
+            return match names.is_empty() {
+                true => String::new(),
+                false => format!("; the closest names are {}", names.join(", ")),
+            };
+        }
+        let alias = target.rsplit('/').next().unwrap_or(target);
+        match names.is_empty() {
+            true => String::new(),
+            false => format!("; the functions of {alias} are {}", names.join(", ")),
+        }
     }
 
     /// 模块在磁盘上的真实路径，供 `zam fmt` 就地重写。
@@ -1130,6 +1251,8 @@ impl Project {
             structs: BTreeMap::new(),
             type_names: BTreeMap::new(),
             imports: Vec::new(),
+            mentions: BTreeSet::new(),
+            automatic: BTreeSet::new(),
             functions: BTreeMap::new(),
             constants: BTreeMap::new(),
         };
@@ -2085,12 +2208,11 @@ impl Project {
                 // 按接收者类型处理；否则是模块调用，拼错的模块名照旧报缺少导入。
                 if let Some((receiver, method)) = name.rsplit_once('.') {
                     let root = receiver.split('.').next().unwrap_or(receiver);
-                    let imported = self.modules[module]
-                        .module
-                        .imports
-                        .iter()
-                        .any(|path| path.rsplit('/').next() == Some(root));
-                    // 局部变量与没导入的标准库同名（`let fs = ...`）时是方法调用；导入了同名模块才算模块调用。
+                    let own = &self.modules[module].module;
+                    let imported = own.imports.iter().any(|path| {
+                        path.rsplit('/').next() == Some(root) && !own.automatic.contains(path)
+                    });
+                    // 局部变量与标准库模块同名（`path: &string`）时是方法调用；写了 `use` 才算模块调用。
                     if locals.contains(root) && (receiver.contains('.') || !imported) {
                         let mut args = std::mem::take(args);
                         self.resolve_args(module, locals, &mut args)?;

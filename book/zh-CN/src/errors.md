@@ -93,7 +93,6 @@ fn main():
 skipped: expected two numbers: 5
 skipped: invalid integer: x
 ```
-
 `?` 只能用在以同一种错误类型失败的函数里。编译器会检查这一点，所以错误永远不会被悄悄丢掉。
 
 ## 处理错误后继续
@@ -101,7 +100,6 @@ skipped: invalid integer: x
 失败的调用没有需要的值时，程序在 `catch` 块之后继续执行：
 
 ```zamak
-use std/fs
 
 fn main():
     fs.remove("does-not-exist.txt") catch e:
@@ -113,13 +111,11 @@ fn main():
 nothing to remove
 done
 ```
-
 ## 让 main 失败
 
 `main` 也可以失败。如果它返回错误，Zamak 把消息打印到标准错误，并以状态码 1 退出：
 
 ```zamak,check
-use std/io
 
 fn main() -> !string:
     let text = io.read_all()?

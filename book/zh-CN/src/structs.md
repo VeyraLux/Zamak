@@ -43,7 +43,6 @@ fn main():
 ```text
 clicks: 2
 ```
-
 ## 方法
 
 方法写在结构体的代码块里、字段之后。第一个参数说明方法怎样使用这个值：
@@ -53,7 +52,6 @@ clicks: 2
 - `self` 拿走它的所有权。
 
 ```zamak
-use std/math
 
 struct Point:
     x: f64

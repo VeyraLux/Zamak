@@ -79,7 +79,6 @@ fn main():
 3
 -3
 ```
-
 `f64(n)` and `i64(x)` are other names for the same conversions.
 
 ## How floats print
@@ -87,7 +86,6 @@ fn main():
 `println` prints the shortest text that reads back as exactly the same `f64`. A float always shows a decimal point or an exponent, so you can tell it apart from an integer:
 
 ```zamak
-use std/fmt
 
 fn main():
     println(2.0)
@@ -200,15 +198,13 @@ fn main():
 16
 True
 ```
-
 A shift count must be from 0 to 63.
 
 ## Math functions
 
-Built-in functions that need no import include `abs`, `min`, and `max`. For square roots, powers, logarithms, trigonometry, and rounding, use `std/math`:
+`abs`, `min`, and `max` are built in. For square roots, powers, logarithms, trigonometry, and rounding, use the `math` module:
 
 ```zamak
-use std/math
 
 fn main():
     println(abs(-5))

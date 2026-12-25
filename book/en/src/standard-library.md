@@ -1,10 +1,10 @@
 # Standard library tour
 
-The standard library covers the everyday needs of command-line programs: input and output, files, arguments, math, time, and random numbers. Import a module with `use std/<name>`, and call its functions as `name.function(...)`.
+The standard library covers the everyday needs of command-line programs: input and output, files, arguments, math, time, and random numbers. Call a module's functions as `name.function(...)`; you don't import the module first.
 
 ## Built-in functions
 
-These need no import:
+These have no module name:
 
 | Function | What it does |
 | --- | --- |
@@ -36,8 +36,6 @@ If the input ends before `input` gets a line, the program stops with an error, a
 `io.read_line` reads one line at a time and returns `False` at the end of the input. This program numbers the lines it reads:
 
 ```zamak,check
-use std/io
-
 fn main() -> !string:
     let mut line = ""
     let mut n = 0
@@ -62,8 +60,6 @@ printf "alpha\nbeta\n" | zam run number.zm
 ## Arguments and environment: std/env
 
 ```zamak,check
-use std/env
-
 fn main() -> !string:
     let args = env.args()
     if len(args) == 0:
@@ -85,9 +81,6 @@ fn usage():
 ## Files and paths: std/fs and std/path
 
 ```zamak
-use std/fs
-use std/path
-
 fn main() -> !string:
     fs.mkdir("notes")?
     let file = path.join("notes", "todo.txt")
@@ -109,7 +102,6 @@ True
 todo.txt todo .txt
 False
 ```
-
 | Function | What it does |
 | --- | --- |
 | `fs.read(p)`, `fs.write(p, text)`, `fs.append(p, text)` | Read or write a whole file. |
@@ -128,8 +120,6 @@ Every function that touches the file system can fail, so it returns an error you
 `std/math` has `sqrt`, `pow`, `exp`, `log`, `log10`, the trigonometric functions, `floor`, `ceil`, `round`, `trunc`, `isnan`, `isinf`, `isfinite`, and the constants `math.pi`, `math.e`, `math.tau`, `math.inf`, and `math.nan`. As in Python, NaN prints as `nan` and infinity as `inf`. `std/fmt` has `fmt.fixed(x, digits)`:
 
 ```zamak
-use std/math
-use std/fmt
 
 fn main():
     let r = 2.5
@@ -143,12 +133,9 @@ fn main():
 -3.0
 -2.0
 ```
-
 ## Time and random numbers: std/time and std/random
 
 ```zamak
-use std/time
-use std/random
 
 fn main():
     let start = time.monotonic()
@@ -168,7 +155,6 @@ True
 1970-01-01T00:00:00Z
 True
 ```
-
 - `time.time()` is the current time in seconds since 1970, and `time.monotonic()` measures durations. `time.sleep(seconds)` pauses. `time.iso_utc(t)` and `time.iso_local(t)` format a time.
 - `random.randint(a, b)` includes both ends, and `random.randrange(a, b)` excludes `b`. `random.random()` returns an `f64` in [0, 1), and `random.uniform(a, b)` one in [a, b). `random.seed(n)` makes the sequence repeatable, which helps in tests.
 
@@ -177,7 +163,6 @@ True
 `i64` stops the program when a value doesn't fit. When you need more digits, as Python's `int` gives you, use a `BigInt`:
 
 ```zamak
-use std/bigint
 
 fn main() -> !string:
     let n = bigint.parse("123456789012345678901234567890")?
@@ -193,7 +178,6 @@ fn main() -> !string:
 -11223344455667788991021324354
 -4
 ```
-
 - `bigint.parse(text)` reads a decimal integer and fails on anything else. `bigint.from_int(n)` converts an `i64`.
 - `+`, `-`, `*`, `//`, `%`, `-x`, and the comparisons work, and every result is exact. `//` rounds down and `%` takes the sign of the divisor, as in Python. Dividing by zero stops the program.
 - `pow(n)`, `abs()`, and `to_int()` (which fails if the value doesn't fit in `i64`). `println`, `str()`, and `f"{n}"` show the digits.
@@ -204,7 +188,6 @@ fn main() -> !string:
 `std/datetime` follows Python's `datetime`:
 
 ```zamak
-use std/datetime
 
 fn main() -> !string:
     let due = datetime.date_from_iso("2026-11-01")?
@@ -224,11 +207,9 @@ Sunday, 01 November 2026
 304
 2026-11-01T00:30:00+00:00
 ```
-
 Subtract two times to get a `TimeDelta`, as with Python's `timedelta`:
 
 ```zamak
-use std/datetime
 
 fn main() -> !string:
     let start = datetime.datetime_from_iso("2026-11-01T08:00:00+08:00")?
@@ -246,7 +227,6 @@ fn main() -> !string:
 2026-11-02T09:30:15.500000+08:00
 True
 ```
-
 - A `Date` has `year`, `month`, and `day`. `datetime.today()` is today's date, and `datetime.date(y, m, d)` checks the values. Years go from 1 to 9999, as in Python. Arithmetic that goes past them stops the program with `date value out of range`.
 - A `DateTime` also has `hour`, `minute`, `second`, `microsecond`, and `offset` (seconds east of UTC). `datetime.now()` uses the local time zone, and `datetime.utcnow()` uses UTC. `datetime.from_timestamp(t)` converts a `time.time()` value.
 - `end - start` gives a `TimeDelta` with `days`, `seconds`, and `microseconds`, all whole numbers, and `total_seconds()`. Make one with `datetime.timedelta(days=1, hours=2)`. A time plus or minus a `TimeDelta` is a time, and `3 * delta` works too. A date minus a `TimeDelta` subtracts only its whole days, as in Python. `<`, `>`, and `==` compare the actual moments, even across time zones. A `TimeDelta` prints as Python's does, such as `2 days, 1:30:15.500000`.
@@ -268,7 +248,6 @@ Every string function is also a method, so you rarely need to import `std/string
 The `bytes` methods `decode` and `hex` need no import. The functions that create bytes are in `std/bytes`:
 
 ```zamak
-use std/bytes
 
 fn main() -> !string:
     let key = bytes.from_hex("de ad be ef")?
@@ -282,7 +261,6 @@ b'\xde\xad\xbe\xef'
 deadbeef
 b'\x00\x00\x00\x00'
 ```
-
 | Function | What it does |
 | --- | --- |
 | `b.decode()` | Decode UTF-8 into a string. Returns an error if the bytes aren't valid UTF-8. |
@@ -296,7 +274,6 @@ b'\x00\x00\x00\x00'
 `std/process` follows Python's `subprocess`. The first item of the argument list is the program, found on `PATH`; the rest go to it as they are, with no shell:
 
 ```zamak,ignore
-use std/process
 
 fn main() -> !string:
     let result = process.run(["git", "status", "--short"])?
@@ -324,8 +301,6 @@ A program that can't be found returns an error. On Windows:
 `json.loads` parses text into a `Json` value, and `json.dumps` writes a `Json` value as text. The accessors can fail, so you can chain them with `?`:
 
 ```zamak
-use std/json
-
 fn main() -> !string:
     let user = json.loads(r"""{"name": "Ada", "langs": ["Zamak", "C"]}""")?
     println(user.get("name")?.as_str()?)
@@ -338,7 +313,6 @@ Ada
 Zamak
 {"name": "Ada", "langs": ["Zamak", "C"]}
 ```
-
 - `Json` is an enum with `Null`, `Bool`, `Int`, `Float`, `Str`, `Array`, and `Object`. You can build values directly, such as `json.Json.Int(1)`.
 - Accessors: `get(key)`, `item(index)`, `as_str()`, `as_f64()`, `as_i64()`, `as_bool()`, `is_null()`, `len()`, and `keys()`. `as_f64()` also accepts an `Int`. `as_i64()` accepts only an `Int`, so `1.5` and `1.0` are errors.
 - Numbers work as in Python. A number without a decimal point or an exponent is an `Int` (`i64`), and any other number is a `Float` (`f64`). Each is written back the way it was read, so `1` stays `1` and `1.0` stays `1.0`. An integer that doesn't fit in `i64` is an error, not a rounded float.
@@ -350,7 +324,6 @@ Zamak
 `json.encode(value)` writes any struct, list, map, or other value as JSON text, and `json.decode(text)` reads it back. Write the type you want in the annotation:
 
 ```zamak
-use std/json
 
 struct Task:
     id: i64
@@ -374,7 +347,6 @@ fn main() -> !string:
 write
 [0].tags[0]: the JSON value is not a string
 ```
-
 - A struct is an object whose keys are the field names. A list is an array, a map with `string` or `i64` keys is an object, and `Option` is `null` or the value. A missing key reads as `None` for an `Option` field.
 - An enum variant without data is a string, such as `"Empty"`. A variant with data is an object with a `"type"` key, such as `{"type": "Circle", "r": 1.5}`.
 - When the text doesn't match the type, the error shows where: `[0].tags[0]`, `.shape.h: missing`.
@@ -386,7 +358,6 @@ write
 `std/sqlite` is SQLite, built into `zam`, so you don't install anything. `sqlite.connect(path)` opens a database file and creates it when it doesn't exist, and `":memory:"` opens a database that lives only in memory. The connection closes when it goes out of scope.
 
 ```zamak
-use std/sqlite
 
 struct Note:
     id: i64
@@ -412,7 +383,6 @@ fn main() -> !string:
 1 milk False Option.Some('2 L')
 2 rent True Option.None
 ```
-
 | Method | What it does |
 | --- | --- |
 | `db.execute(sql, params)` | Runs one statement with `?` parameters, and returns the number of rows it changed. |
@@ -439,7 +409,6 @@ Values go in and come back exactly. Anything that doesn't fit is an error, never
 `std/cli` reads command-line options into a struct. Each field is an option, and its type decides how the option is read, so there's nothing else to declare:
 
 ```zamak
-use std/cli
 
 struct Options:
     all: bool
@@ -462,7 +431,6 @@ fn main() -> !string:
 True Option.None ['work', 'home'] 3 ['report.txt']
 --count needs a whole number, not three
 ```
-
 | Field type | On the command line |
 | --- | --- |
 | `bool` | `--all` is a switch: present means `True`. |
@@ -483,7 +451,6 @@ True Option.None ['work', 'home'] 3 ['report.txt']
 The functions in `std/re` have the same names and parameters as Python's `re`, and positions count characters. Write patterns as raw strings, `r"..."`, because they have many backslashes:
 
 ```zamak
-use std/re
 
 fn main() -> !string:
     let text = "order 12, order 345"
@@ -499,7 +466,6 @@ fn main() -> !string:
 #12, #345
 345
 ```
-
 - Functions: `search`, `match`, `fullmatch`, `findall`, `finditer`, `sub`, `split`, `escape`, and `compile`. Flags: `re.IGNORECASE`, `re.MULTILINE`, and `re.DOTALL`, or `(?i)` at the start of the pattern.
 - A `Match` has `group(i)`, `named(name)`, `groups()`, `start(i)`, and `end(i)`.
 - Matching takes time linear in the length of the text, so a badly written pattern can't hang your program. In exchange, backreferences such as `\1` and lookaround such as `(?=...)` aren't supported and report an error.
@@ -509,7 +475,6 @@ fn main() -> !string:
 `std/http` sends HTTP requests in the shape of Python's `requests`:
 
 ```zamak,ignore
-use std/http
 
 fn main() -> !string:
     let r = http.get("https://example.com/")?
@@ -531,8 +496,6 @@ fn main() -> !string:
 On the server side, `http.serve(host, port, handler)` (or `http.serve_with(host, port, state, handler)` to pass shared state copied to each request handler, plus `http.serve_one_with`) handles requests until the program stops. Each request goes to `handler`, and the `Response` it returns goes back to the client. Several threads handle requests at the same time, so one slow request doesn't hold up the others:
 
 ```zamak,ignore
-use std/http
-
 fn hello(req: &http.Request) -> http.Response:
     http.respond(200, f"hello from {req.path}")
 
@@ -569,8 +532,6 @@ TLS comes from [Mbed TLS](https://github.com/Mbed-TLS/mbedtls) (Apache-2.0), and
 `thread.spawn(work, args...)` runs `work` on a new thread, like Python's `executor.submit(work, *args)`. The arguments move to the new thread, so the starting thread can't use them afterward. `join()` waits for the thread to finish and returns its result:
 
 ```zamak,ignore
-use std/thread
-
 fn squares(start: i64, stop: i64) -> i64:
     let mut total = 0
     for i in range(start, stop):
@@ -625,9 +586,6 @@ Some rules:
 ## Hashes and base64: std/hashlib and std/base64
 
 ```zamak
-use std/hashlib
-use std/base64
-
 fn main() -> !string:
     let data = "hello".encode()
     println(hashlib.sha256(data).hex())
@@ -640,13 +598,11 @@ fn main() -> !string:
 aGVsbG8=
 hello
 ```
-
 `std/hashlib` has `sha256`, `sha1`, `md5`, and `hmac_sha256(key, data)`, which return `bytes`. `std/base64` has `b64encode`, `b64decode`, and the URL-safe `urlsafe_b64encode` and `urlsafe_b64decode`.
 
 ## Compression: std/zlib
 
 ```zamak
-use std/zlib
 
 fn main() -> !string:
     println(zlib.crc32(b"123456789"))
@@ -659,14 +615,11 @@ fn main() -> !string:
 3421780262
 True
 ```
-
 `std/zlib` is implemented in pure Zamak and provides `crc32`, `adler32`, `compress(data, level=6)`, `decompress`, `deflate(data, level=6)`, `inflate`, `gzip_compress`, and `gzip_decompress`. Compressed output uses complete Huffman tables so system zlib and Pillow can inflate it.
 
 ## CSV and images: std/csv and std/image
 
 ```zamak
-use std/csv
-use std/image
 
 fn main() -> !string:
     let rows = csv.parse("item,qty\npen,3\nbook,1\n")?

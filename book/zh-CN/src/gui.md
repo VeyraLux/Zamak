@@ -7,8 +7,6 @@
 下面的程序统计点击次数：
 
 ```zamak,ignore
-use std/ui
-
 struct Counter:
     count: i64
     label: ui.Label
@@ -117,9 +115,6 @@ match app.window.open_file():
 `std/widgets` 是用这种方法画出来的一套控件：开关、按钮、滑块、复选框、输入框、标签页、下拉菜单、悬浮提示、表格、图片预览框、进度条与进度环、折线图与柱状图、卡片、徽章，以及插值与缓动函数（`lerp`、`clamp01`、`ease_in_out_cubic`），配浅色和深色两套主题。每个都是普通函数，按传进来的值画，状态留在你自己的结构体里：
 
 ```zamak,ignore
-use std/ui
-use std/widgets
-
 struct State:
     canvas: ui.Canvas
     on: bool

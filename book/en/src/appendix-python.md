@@ -36,14 +36,14 @@ Zamak keeps Python's names and rules wherever it can. This appendix lists what s
 | `[1, 2, 3]` | `let mut xs = [1, 2, 3]` | `mut` lets you change the list. Only an empty list needs a type: `let xs: [i64] = []`. |
 | `{"a": 1}` | `{"a": 1}`; empty: `let m: {string: i64} = {}` | Keys are `i64` or `string`. |
 | `lambda x: x * 2` | `fn(x): x * 2` | |
-| `import math` | `use std/math` | |
-| `import requests`, `socket`, `http.server` | `use std/http`, `std/net` | `http.get(url)`, `http.post(url, body)`, and `http.serve` for servers, with HTTPS. |
-| `import datetime` | `use std/datetime` | `datetime.today()`, `date_from_iso(s)`, `end - start`, `datetime.timedelta(hours=1)`, `t.strftime(fmt)`. |
+| `import math` | Not needed | `math.sqrt(x)` works without an import. `import math` is accepted and changes nothing. |
+| `import requests`, `socket`, `http.server` | `http`, `net` | `http.get(url)`, `http.post(url, body)`, and `http.serve` for servers, with HTTPS. |
+| `import datetime` | `datetime` | `datetime.today()`, `date_from_iso(s)`, `end - start`, `datetime.timedelta(hours=1)`, `t.strftime(fmt)`. |
 | `def __add__(self, other):` | `fn __add__(&self, other: &Vec2) -> Vec2:` | Operators call the same methods as in Python, and `__str__` decides how a value prints. |
 | `2 ** 100` | `bigint.from_int(2).pow(100)` | `i64` has a fixed size; `std/bigint` grows as Python's `int` does. |
-| `import tkinter` | `use std/ui` | `ui.window`, `ui.button`, `app.on_click(button, f)`, `app.run(window, state)`; native controls. |
-| `import threading`, `queue`, `concurrent.futures` | `use std/thread` | `thread.spawn(f, x)`, then `t.join()?`; `thread.Queue[T]`. |
-| `import re`, `json`, `csv`, `zlib`, `gzip`, `subprocess`, `hashlib`, `base64` | `use std/re`, `std/json`, `std/csv`, `std/zlib`, `std/process`, `std/hashlib`, `std/base64` | Same function names; `re` has no backreferences or lookaround. |
+| `import tkinter` | `ui` | `ui.window`, `ui.button`, `app.on_click(button, f)`, `app.run(window, state)`; native controls. |
+| `import threading`, `queue`, `concurrent.futures` | `thread` | `thread.spawn(f, x)`, then `t.join()?`; `thread.Queue[T]`. |
+| `import re`, `json`, `csv`, `zlib`, `gzip`, `subprocess`, `hashlib`, `base64` | `re`, `json`, `csv`, `zlib`, `process`, `hashlib`, `base64` | Same function names; `re` has no backreferences or lookaround. |
 | `r"\d+"`, `"""..."""`, `r"""..."""` | The same | Multi-line triple-quoted strings (`"""..."""`, `r"""..."""`, `b"""..."""`) keep newlines as written. |
 | `{1, 2}`, `set()` | `{1, 2}`; an empty set: `let s: {i64} = {}` | Values are `i64` or `string`. |
 | `def f(x, n=1)`, `f(x, n=2)` | `fn f(x: i64, n: i64 = 1)`, `f(x, n=2)` | A default value is a constant, such as `1`, `[]`, or `{}`. |

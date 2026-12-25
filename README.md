@@ -129,8 +129,6 @@ Zamak is built for a way of working where several AI agents edit one project in 
 This program counts how often each word appears in its input:
 
 ```zamak
-use std/io
-
 fn main() -> !string:
     let text = io.read_all()?
     let mut counts: {string: i64} = {}
@@ -149,7 +147,6 @@ be: 2
 or: 1
 not: 1
 ```
-
 > [!NOTE]
 > Zamak 0.2.3 is an early release. Use it to learn, experiment, and write command-line tools. Syntax and cache formats might still change before 1.0, so wait before you use it in production.
 
@@ -199,7 +196,6 @@ Zamak stays in C's range on the compute-bound programs while checking overflow a
 One program, using structs, error values, lists, borrows, and interpolation:
 
 ```zamak
-use std/string
 
 struct Person:
     name: string

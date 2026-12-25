@@ -414,7 +414,7 @@ const REAL_SOURCE_CODES: &[(&str, &str, &str)] = &[
         "name",
     ),
     (
-        "fn main():\n    let s = \"hi\"\n    println(string.byte_len(&s))\n",
+        "fn main():\n    let s = \"hi\"\n    println(words.shout(&s))\n",
         "ZM203",
         "name",
     ),
@@ -540,12 +540,12 @@ fn build_json_keeps_progress_off_stdout() {
     fs::remove_dir_all(root).unwrap();
 }
 
-/// 模块解析期的错误（例如缺少 `use std/string`）过去只有 message，`file`/`line`/`column`
+/// 模块解析期的错误（例如没有这个模块）过去只有 message，`file`/`line`/`column`
 /// 全为 null，AI 修复循环只能靠正则抠模块名。位置取自 `Block` 里已有的指令位置，粒度与
 /// 类型检查器一致（指向语句起始）；项目模式下 `file` 也从项目目录收紧到出错的那个模块。
 #[test]
 fn module_resolution_errors_include_location() {
-    let source = "fn main():\n    let s = \"hi\"\n    println(string.byte_len(&s))\n";
+    let source = "fn main():\n    let s = \"hi\"\n    println(words.shout(&s))\n";
     let root = std::env::temp_dir().join(format!("zam-module-location-{}", std::process::id()));
     fs::create_dir_all(root.join("src")).unwrap();
     let file = root.join("main.zm");
@@ -714,7 +714,7 @@ fn catch_resolution_errors_keep_inner_location() {
                 format!("\"column\":{column},"),
                 "\"code\":\"ZM203\"".to_string(),
                 format!(
-                    "\"message\":\"{prefix}ambiguous or missing import for missing.call\""
+                    "\"message\":\"{prefix}no variable or module is named missing\""
                 ),
             ] {
                 assert!(stdout.contains(&field), "{field} missing from {stdout}");

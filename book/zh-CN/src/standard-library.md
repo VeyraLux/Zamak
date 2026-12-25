@@ -1,10 +1,10 @@
 # 标准库速览
 
-标准库覆盖了命令行程序的日常需要：输入输出、文件、参数、数学、时间和随机数。用 `use std/<name>` 导入模块，用 `name.function(...)` 调用它的函数。
+标准库覆盖了命令行程序的日常需要：输入输出、文件、参数、数学、时间和随机数。用 `name.function(...)` 调用模块里的函数，不用先导入模块。
 
 ## 内置函数
 
-下面这些不用导入：
+下面这些不带模块名：
 
 | 函数 | 作用 |
 | --- | --- |
@@ -36,8 +36,6 @@ fn main() -> !string:
 `io.read_line` 每次读一行，输入结束时返回 `False`。下面的程序给读到的每一行编号：
 
 ```zamak,check
-use std/io
-
 fn main() -> !string:
     let mut line = ""
     let mut n = 0
@@ -62,8 +60,6 @@ printf "alpha\nbeta\n" | zam run number.zm
 ## 参数与环境变量：std/env
 
 ```zamak,check
-use std/env
-
 fn main() -> !string:
     let args = env.args()
     if len(args) == 0:
@@ -85,9 +81,6 @@ fn usage():
 ## 文件与路径：std/fs 和 std/path
 
 ```zamak
-use std/fs
-use std/path
-
 fn main() -> !string:
     fs.mkdir("notes")?
     let file = path.join("notes", "todo.txt")
@@ -109,7 +102,6 @@ True
 todo.txt todo .txt
 False
 ```
-
 | 函数 | 作用 |
 | --- | --- |
 | `fs.read(p)`、`fs.write(p, text)`、`fs.append(p, text)` | 读写整个文件。 |
@@ -128,8 +120,6 @@ False
 `std/math` 提供 `sqrt`、`pow`、`exp`、`log`、`log10`、三角函数、`floor`、`ceil`、`round`、`trunc`、`isnan`、`isinf`、`isfinite`，以及常量 `math.pi`、`math.e`、`math.tau`、`math.inf` 和 `math.nan`。和 Python 一样，NaN 打印成 `nan`，无穷大打印成 `inf`。`std/fmt` 提供 `fmt.fixed(x, digits)`：
 
 ```zamak
-use std/math
-use std/fmt
 
 fn main():
     let r = 2.5
@@ -143,12 +133,9 @@ fn main():
 -3.0
 -2.0
 ```
-
 ## 时间与随机数：std/time 和 std/random
 
 ```zamak
-use std/time
-use std/random
 
 fn main():
     let start = time.monotonic()
@@ -168,7 +155,6 @@ True
 1970-01-01T00:00:00Z
 True
 ```
-
 - `time.time()` 是自 1970 年以来的秒数，`time.monotonic()` 用来测量时长，`time.sleep(seconds)` 暂停。`time.iso_utc(t)` 和 `time.iso_local(t)` 格式化时间。
 - `random.randint(a, b)` 包含两端，`random.randrange(a, b)` 不包含 `b`。`random.random()` 返回 [0, 1) 之间的 `f64`，`random.uniform(a, b)` 返回 [a, b) 之间的值。`random.seed(n)` 让随机序列可以重现，写测试时很有用。
 
@@ -177,7 +163,6 @@ True
 `i64` 放不下时程序会停下。需要更多位数时（像 Python 的 `int` 那样），用 `BigInt`：
 
 ```zamak
-use std/bigint
 
 fn main() -> !string:
     let n = bigint.parse("123456789012345678901234567890")?
@@ -193,7 +178,6 @@ fn main() -> !string:
 -11223344455667788991021324354
 -4
 ```
-
 - `bigint.parse(text)` 读一个十进制整数，有其他字符就报错；`bigint.from_int(n)` 把 `i64` 转过来。
 - `+`、`-`、`*`、`//`、`%`、`-x` 和比较运算都能用，结果都是精确的。`//` 向下取整，`%` 和除数同号，同 Python。除以零时程序停下。
 - `pow(n)`、`abs()`、`to_int()`（放不进 `i64` 时报错）。`println`、`str()`、`f"{n}"` 显示十进制数字。
@@ -204,7 +188,6 @@ fn main() -> !string:
 `std/datetime` 的用法参考 Python 的 `datetime`：
 
 ```zamak
-use std/datetime
 
 fn main() -> !string:
     let due = datetime.date_from_iso("2026-11-01")?
@@ -224,11 +207,9 @@ Sunday, 01 November 2026
 304
 2026-11-01T00:30:00+00:00
 ```
-
 两个时间相减得到 `TimeDelta`，和 Python 的 `timedelta` 一样：
 
 ```zamak
-use std/datetime
 
 fn main() -> !string:
     let start = datetime.datetime_from_iso("2026-11-01T08:00:00+08:00")?
@@ -246,7 +227,6 @@ fn main() -> !string:
 2026-11-02T09:30:15.500000+08:00
 True
 ```
-
 - `Date` 有 `year`、`month`、`day`。`datetime.today()` 是今天的日期，`datetime.date(y, m, d)` 会检查数值是否合法。年份是 1 到 9999，同 Python；加减超出这个范围时程序停下，报 `date value out of range`。
 - `DateTime` 还有 `hour`、`minute`、`second`、`microsecond` 和 `offset`（比 UTC 快多少秒）。`datetime.now()` 用本地时区，`datetime.utcnow()` 用 UTC，`datetime.from_timestamp(t)` 把 `time.time()` 的值转成时间。
 - `end - start` 得到 `TimeDelta`，有 `days`、`seconds`、`microseconds` 三个字段（都是整数）和 `total_seconds()`。用 `datetime.timedelta(days=1, hours=2)` 创建。时间加上或减去 `TimeDelta` 还是时间，`3 * delta` 也可以写。日期减去 `TimeDelta` 只减它的整天部分，同 Python。`<`、`>`、`==` 比较的是实际时刻，时区不同也没关系。`TimeDelta` 显示成 Python 的样子，例如 `2 days, 1:30:15.500000`。
@@ -268,7 +248,6 @@ True
 `bytes` 的方法 `decode` 和 `hex` 不用导入；创建字节串的函数在 `std/bytes` 里：
 
 ```zamak
-use std/bytes
 
 fn main() -> !string:
     let key = bytes.from_hex("de ad be ef")?
@@ -282,7 +261,6 @@ b'\xde\xad\xbe\xef'
 deadbeef
 b'\x00\x00\x00\x00'
 ```
-
 | 函数 | 作用 |
 | --- | --- |
 | `b.decode()` | 按 UTF-8 解码成字符串，不合法时返回错误。 |
@@ -296,7 +274,6 @@ b'\x00\x00\x00\x00'
 `std/process` 的形状照 Python 的 `subprocess`。参数列表的第一项是程序（在 `PATH` 里找），其余原样传给它，不经过 shell：
 
 ```zamak,ignore
-use std/process
 
 fn main() -> !string:
     let result = process.run(["git", "status", "--short"])?
@@ -324,8 +301,6 @@ fn main() -> !string:
 `json.loads` 把文字解析成 `Json`，`json.dumps` 把 `Json` 写成文字。取值的方法都可能失败，可以用 `?` 一路接下去：
 
 ```zamak
-use std/json
-
 fn main() -> !string:
     let user = json.loads(r"""{"name": "Ada", "langs": ["Zamak", "C"]}""")?
     println(user.get("name")?.as_str()?)
@@ -338,7 +313,6 @@ Ada
 Zamak
 {"name": "Ada", "langs": ["Zamak", "C"]}
 ```
-
 - `Json` 是枚举：`Null`、`Bool`、`Int`、`Float`、`Str`、`Array`、`Object`，可以直接构造，例如 `json.Json.Int(1)`。
 - 取值：`get(key)`、`item(index)`、`as_str()`、`as_f64()`、`as_i64()`、`as_bool()`、`is_null()`、`len()`、`keys()`。
 - 数字和 Python 一样分两种：没有小数点和指数的是 `Int`（`i64`），其余是 `Float`（`f64`）。写出时原样保留，`1` 还是 `1`，`1.0` 还是 `1.0`。超出 `i64` 的整数报错，不会变成四舍五入的浮点数。`as_f64()` 也接受 `Int`；`as_i64()` 只接受 `Int`，`1.5` 和 `1.0` 都报错。
@@ -350,7 +324,6 @@ Zamak
 `json.encode(value)` 把任何结构体、列表、字典等值写成 JSON 文字，`json.decode(text)` 读回来。要读成什么类型，写在标注里：
 
 ```zamak
-use std/json
 
 struct Task:
     id: i64
@@ -374,7 +347,6 @@ fn main() -> !string:
 write
 [0].tags[0]: the JSON value is not a string
 ```
-
 - 结构体是对象，键就是字段名；列表是数组，键为 `string` 或 `i64` 的字典是对象，`Option` 是 `null` 或值。`Option` 字段缺少这个键时读成 `None`。
 - 没有数据的枚举变体是字符串（如 `"Empty"`），带数据的是带 `"type"` 键的对象（如 `{"type": "Circle", "r": 1.5}`）。
 - 文字和类型对不上时，错误里带着位置：`[0].tags[0]`、`.shape.h: missing`。
@@ -386,7 +358,6 @@ write
 `std/sqlite` 就是 SQLite，已经编进了 `zam`，不用另装。`sqlite.connect(path)` 打开数据库文件，没有就新建；`":memory:"` 打开一个只在内存里的数据库。连接离开作用域时自动关闭。
 
 ```zamak
-use std/sqlite
 
 struct Note:
     id: i64
@@ -412,7 +383,6 @@ fn main() -> !string:
 1 milk False Option.Some('2 L')
 2 rent True Option.None
 ```
-
 | 方法 | 作用 |
 | --- | --- |
 | `db.execute(sql, params)` | 执行一条带 `?` 参数的语句，返回改动的行数。 |
@@ -439,7 +409,6 @@ fn main() -> !string:
 `std/cli` 把命令行选项读进一个结构体。每个字段就是一个选项，字段的类型决定怎么读，不用再另外声明：
 
 ```zamak
-use std/cli
 
 struct Options:
     all: bool
@@ -462,7 +431,6 @@ fn main() -> !string:
 True Option.None ['work', 'home'] 3 ['report.txt']
 --count needs a whole number, not three
 ```
-
 | 字段类型 | 命令行上的写法 |
 | --- | --- |
 | `bool` | `--all` 是开关：写了就是 `True`。 |
@@ -483,7 +451,6 @@ True Option.None ['work', 'home'] 3 ['report.txt']
 `std/re` 的函数与 Python 的 `re` 同名同参数，位置按字符计算。表达式里反斜杠多，用原始字符串 `r"..."` 写：
 
 ```zamak
-use std/re
 
 fn main() -> !string:
     let text = "order 12, order 345"
@@ -499,7 +466,6 @@ fn main() -> !string:
 #12, #345
 345
 ```
-
 - 函数：`search`、`match`、`fullmatch`、`findall`、`finditer`、`sub`、`split`、`escape`、`compile`；标志 `re.IGNORECASE`、`re.MULTILINE`、`re.DOTALL`，也可以在表达式开头写 `(?i)`。
 - 匹配结果 `Match`：`group(i)`、`named(name)`、`groups()`、`start(i)`、`end(i)`。
 - 匹配时间与文字长度成线性关系，写坏的表达式也不会让程序卡死。代价是不支持反向引用 `\1` 和环视 `(?=...)`，写了会报错。
@@ -509,7 +475,6 @@ fn main() -> !string:
 `std/http` 发 HTTP 请求，形状参考 Python 的 `requests`：
 
 ```zamak,ignore
-use std/http
 
 fn main() -> !string:
     let r = http.get("https://example.com/")?
@@ -531,8 +496,6 @@ fn main() -> !string:
 服务端：`http.serve(host, port, handler)`（或用 `http.serve_with(host, port, state, handler)`、`http.serve_one_with` 给每个请求传入复制的状态）一直处理请求，每个请求交给 `handler`，它返回的 `Response` 发回给客户端。几个线程同时处理请求，一个慢请求不会挡住别的请求：
 
 ```zamak,ignore
-use std/http
-
 fn hello(req: &http.Request) -> http.Response:
     http.respond(200, f"hello from {req.path}")
 
@@ -569,8 +532,6 @@ TLS 由 [Mbed TLS](https://github.com/Mbed-TLS/mbedtls)（Apache-2.0）实现，
 `thread.spawn(work, 参数...)` 在新线程里运行 `work`，写法同 Python 的 `executor.submit(work, *args)`。参数按值移交给新线程，之后原来的线程不能再用它们；`join()` 等线程结束并取回返回值：
 
 ```zamak,ignore
-use std/thread
-
 fn squares(start: i64, stop: i64) -> i64:
     let mut total = 0
     for i in range(start, stop):
@@ -625,9 +586,6 @@ fn main() -> !string:
 ## 哈希与 base64：std/hashlib 和 std/base64
 
 ```zamak
-use std/hashlib
-use std/base64
-
 fn main() -> !string:
     let data = "hello".encode()
     println(hashlib.sha256(data).hex())
@@ -640,13 +598,11 @@ fn main() -> !string:
 aGVsbG8=
 hello
 ```
-
 `std/hashlib` 有 `sha256`、`sha1`、`md5` 和 `hmac_sha256(key, data)`，结果是 `bytes`。`std/base64` 有 `b64encode`、`b64decode` 和 URL 安全的 `urlsafe_b64encode`、`urlsafe_b64decode`。
 
 ## 压缩：std/zlib
 
 ```zamak
-use std/zlib
 
 fn main() -> !string:
     println(zlib.crc32(b"123456789"))
@@ -659,14 +615,11 @@ fn main() -> !string:
 3421780262
 True
 ```
-
 `std/zlib` 完全用纯 Zamak 实现，提供 `crc32`、`adler32`、`compress(data, level=6)`、`decompress`、`deflate(data, level=6)`、`inflate`、`gzip_compress` 与 `gzip_decompress`。压缩结果使用完整 Huffman 码表，系统 zlib 与 Pillow 可以直接解压。
 
 ## CSV 与图像：std/csv 和 std/image
 
 ```zamak
-use std/csv
-use std/image
 
 fn main() -> !string:
     let rows = csv.parse("item,qty\npen,3\nbook,1\n")?

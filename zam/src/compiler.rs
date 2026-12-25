@@ -4167,6 +4167,58 @@ pub struct Module {
     pub imports: Vec<String>,
     pub functions: BTreeMap<String, Function>,
     pub constants: BTreeMap<String, Constant>,
+    /// 源码里写在点号前面的名字，连同行号：`json.loads(...)` 记下 `json`。标准库模块不用写 `use`，
+    /// project.rs 的 `import_std` 按它补上导入。
+    pub mentions: BTreeSet<(usize, String)>,
+    /// `imports` 里自动补上的那些。同名的局部变量优先于它们。
+    pub automatic: BTreeSet<String>,
+}
+
+/// 和 `name` 相近的名字，最多 6 个，最像的在前：一个包含另一个、只差几个字母，或开头相同。
+pub fn similar<'a>(name: &str, known: impl Iterator<Item = &'a str>) -> Vec<String> {
+    let plain = |s: &str| s.to_ascii_lowercase().replace('_', "");
+    let name = plain(name);
+    let mut found: Vec<(usize, &str)> = known
+        .filter_map(|other| {
+            let candidate = plain(other);
+            let distance = edit_distance(&name, &candidate);
+            let longest = name.len().max(candidate.len());
+            let shared = name.bytes().zip(candidate.bytes());
+            let start = shared.take_while(|(a, b)| a == b).count();
+            let inside = name.len().min(candidate.len()) >= 3
+                && (name.contains(&candidate) || candidate.contains(&name));
+            (inside || distance * 3 <= longest || start >= 4).then_some((distance, other))
+        })
+        .collect();
+    found.sort();
+    let names = found.into_iter().map(|(_, name)| name.to_owned());
+    names.take(6).collect()
+}
+
+/// 两个名字之间最少改几个字母（增、删、换各算一次）。
+fn edit_distance(a: &str, b: &str) -> usize {
+    let b: Vec<char> = b.chars().collect();
+    let mut row: Vec<usize> = (0..=b.len()).collect();
+    for (i, x) in a.chars().enumerate() {
+        let mut corner = row[0];
+        row[0] = i + 1;
+        for (j, y) in b.iter().enumerate() {
+            let change = corner + usize::from(x != *y);
+            corner = row[j + 1];
+            row[j + 1] = change.min(corner + 1).min(row[j] + 1);
+        }
+    }
+    row[b.len()]
+}
+
+/// 点号前面的名字，它自己前面不再是点号。
+fn mentions(tokens: &[Token]) -> impl Iterator<Item = (usize, &String)> {
+    tokens.windows(2).enumerate().filter_map(|(at, pair)| {
+        let [Token::Word(name), Token::Symbol('.')] = pair else {
+            return None;
+        };
+        (at == 0 || tokens[at - 1] != Token::Symbol('.')).then_some((at, name))
+    })
 }
 
 /// 常量名全大写（可含数字与下划线），与结构体的大驼峰名区分。
@@ -5154,6 +5206,8 @@ struct Parser {
     suspects: Vec<(SourcePosition, String, BTreeSet<String>)>,
     /// 已经确认漏写 f 的字符串，解析完一起报。
     unprefixed: Vec<String>,
+    /// 见 `Module::mentions`。
+    mentions: BTreeSet<(usize, String)>,
 }
 
 /// match 的一个分支：枚举变体、字面量（`1 | 2`、`"a"`、`true`）或 `_`。
@@ -6896,6 +6950,9 @@ impl Parser {
                         .iter()
                         .position(|token| *token == Token::Newline)
                         .unwrap_or(tokens.len());
+                    let line = self.at().0;
+                    self.mentions
+                        .extend(mentions(&tokens).map(|(_, name)| (line, name.clone())));
                     let mut inner = Parser {
                         tokens,
                         lines,
@@ -6916,6 +6973,7 @@ impl Parser {
                         bounds: Vec::new(),
                         suspects: Vec::new(),
                         unprefixed: Vec::new(),
+                        mentions: BTreeSet::new(),
                     };
                     let expr = inner
                         .expr()
@@ -6926,6 +6984,8 @@ impl Parser {
                         ));
                     }
                     self.type_names.extend(inner.type_names);
+                    self.mentions
+                        .extend(inner.mentions.into_iter().map(|(_, name)| (line, name)));
                     expr
                 }
                 other => other,
@@ -7298,11 +7358,6 @@ impl Parser {
                 }
             } else if let Expr::Call(callee, args) = &expr {
                 if matches!(callee.as_str(), "println" | "io.println" | "fmt.println") {
-                    if let Some(namespace) = callee.strip_suffix(".println") {
-                        if !imports.contains(&format!("std/{namespace}")) {
-                            return Err(format!("{callee} requires use std/{namespace}"));
-                        }
-                    }
                     print_instruction(callee, args.clone())?
                 } else if result != Type::Unit && last.unwrap_or_else(|| self.at_end()) {
                     self.implicit.insert(position);
@@ -7724,6 +7779,9 @@ fn literal(text: &str) -> Result<Expr, String> {
 
 pub fn parse(source: &str) -> Result<Module, String> {
     let (tokens, lines, flat) = lex(source)?;
+    let mentions = mentions(&tokens)
+        .map(|(at, name)| (lines[at].0, name.clone()))
+        .collect();
     let mut p = Parser {
         tokens,
         lines,
@@ -7744,6 +7802,7 @@ pub fn parse(source: &str) -> Result<Module, String> {
         bounds: Vec::new(),
         suspects: Vec::new(),
         unprefixed: Vec::new(),
+        mentions,
     };
     let result = (|| {
         let mut module = Module {
@@ -7752,6 +7811,8 @@ pub fn parse(source: &str) -> Result<Module, String> {
             imports: Vec::new(),
             functions: BTreeMap::new(),
             constants: BTreeMap::new(),
+            mentions: BTreeSet::new(),
+            automatic: BTreeSet::new(),
         };
         p.newlines();
         while p.peek().is_some() {
@@ -7773,6 +7834,48 @@ pub fn parse(source: &str) -> Result<Module, String> {
                 module.imports.push(path);
                 p.separator()?;
                 continue;
+            }
+            // `import json, helpers`：Python 的写法。标准库模块等于 `use std/json`，别的等于 `use helpers`。
+            if p.keyword("import") {
+                loop {
+                    let name = p.word()?;
+                    if crate::python::module(&name).is_some() {
+                        return Err(format!("missing module {name}"));
+                    }
+                    if p.peek() == Some(&Token::Symbol('.')) {
+                        return Err(format!(
+                            "import takes a module name; write use {name}/... for a module in a folder"
+                        ));
+                    }
+                    if p.keyword("as") {
+                        return Err(format!(
+                            "a module keeps its own name; write import {name} and call its functions as {name}.f()"
+                        ));
+                    }
+                    let path = if crate::project::std_module(&name) {
+                        format!("std/{name}")
+                    } else {
+                        name
+                    };
+                    if !module.imports.contains(&path) {
+                        module.imports.push(path);
+                    }
+                    if !p.symbol(',') {
+                        break;
+                    }
+                }
+                p.separator()?;
+                continue;
+            }
+            // `from math import sqrt`：函数总是带着模块名调用。
+            if p.keyword("from") {
+                let name = p.word()?;
+                if crate::python::module(&name).is_some() {
+                    return Err(format!("missing module {name}"));
+                }
+                return Err(format!(
+                    "from {name} import isn't supported; functions keep their module's name, such as {name}.f(), and standard library modules need no import"
+                ));
             }
             // `@wrapping` 写在 fn 的上一行：这个函数里的算术局部关闭溢出检查。
             let mut wrapping = false;
@@ -8183,6 +8286,7 @@ pub fn parse(source: &str) -> Result<Module, String> {
             p.separator()?;
         }
         module.type_names = std::mem::take(&mut p.type_names);
+        module.mentions = std::mem::take(&mut p.mentions);
         Ok(module)
     })();
     let module = result.map_err(|error: String| {
@@ -8942,7 +9046,7 @@ impl<'a> Checker<'a> {
     fn method(&self, path: &str, method: &str) -> Result<(bool, Vec<Type>, Type), String> {
         let root = path.split('.').next().unwrap_or(path);
         if !self.locals.contains_key(root) {
-            return Err(format!("ambiguous or missing import for {path}.{method}"));
+            return Err(format!("no variable or module is named {path}"));
         }
         let ty = self.place(path)?.1;
         let Some(container) = ty.container() else {

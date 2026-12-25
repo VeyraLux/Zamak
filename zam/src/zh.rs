@@ -223,7 +223,7 @@ fn is_prefix(head: &str) -> bool {
 /// 整句匹配句式表；有多条能匹配时取原文字面部分最长的那条（最具体）。
 fn whole(en: &str) -> Option<String> {
     let mut best: Option<(usize, &str, Vec<&str>)> = None;
-    for (pattern, zh) in TABLE {
+    for (pattern, zh) in TABLE.iter().copied().chain(crate::python::translations()) {
         if let Some(captures) = capture(pattern, en) {
             let literal = pattern.len() - captures.len();
             if best.as_ref().is_none_or(|(len, ..)| literal > *len) {
@@ -469,11 +469,17 @@ static TABLE: &[(&str, &str)] = &[
     ("reserved type name %", "{0} 是保留的类型名"),
     ("unknown variable math.%", "未知的变量 math.{0}"),
     ("std/math has the constants pi, e, tau, inf and nan", "std/math 只有 pi、e、tau、inf、nan 这几个常量"),
-    ("ambiguous or missing import for %", "{0} 的导入缺失或有歧义"),
+    ("ambiguous import for %", "{0} 的导入有歧义"),
+    ("the functions of % are %", "{0} 的函数有 {1}"),
+    ("the closest names are %", "相近的名字有 {0}"),
+    ("no variable or module is named %", "没有叫 {0} 的变量或模块"),
     ("missing or ambiguous struct import", "结构体的导入缺失或有歧义"),
     ("ambiguous string import", "string 的导入有歧义"),
-    ("% requires use std/%", "{0} 需要导入 std/{1}"),
-    ("add `use std/%` at the top of the file", "在文件开头加上 `use std/{0}`"),
+    ("% requires use %", "{0} 需要导入 {1}"),
+    ("add `use %` at the top of the file", "在文件开头加上 `use {0}`"),
+    ("import takes a module name; write use %/... for a module in a folder", "import 后面写一个模块名；文件夹里的模块写 use {0}/..."),
+    ("a module keeps its own name; write import % and call its functions as %.f()", "模块不能改名；写 import {0}，用 {1}.f() 调用它的函数"),
+    ("from % import isn't supported; functions keep their module's name, such as %.f(), and standard library modules need no import", "不支持 from {0} import；函数总是带着模块名调用，例如 {1}.f()，标准库模块不用导入"),
     ("% is private", "{0} 是私有的"),
     ("% is private to %", "{0} 是 {1} 私有的"),
     ("% has private fields, so only % can build it", "{0} 有私有字段，只有 {1} 能构造它"),
@@ -1091,10 +1097,13 @@ static TABLE: &[(&str, &str)] = &[
         "in an f-string, {value} inserts a value, {{ and }} are literal braces, and a format goes after a colon, such as {x:.2f} or {x:>5}",
         "在 f 字符串里，{value} 插入一个值，{{ 和 }} 是花括号本身，冒号后面可以写格式，例如 {x:.2f} 或 {x:>5}",
     ),
+    ("check the spelling", "检查拼写"),
     (
-        "check the module name and the file it should come from; the standard library modules are std/string, std/bytes, std/io, std/fmt, std/fs, std/path, std/env, std/math, std/time and std/random",
-        "检查模块名与它应该在的文件；标准库模块有 std/string、std/bytes、std/io、std/fmt、std/fs、std/path、std/env、std/math、std/time 和 std/random",
+        "your own modules are .zm files next to this one, and the standard library has %",
+        "你自己的模块是旁边的 .zm 文件，标准库有 {0}",
     ),
+    ("standard library modules need no `use`, and their full name starts with std/", "标准库模块不用写 `use`，它们的全名以 std/ 开头"),
+    ("a variable with the name of a standard library module hides the module in its whole function, so give the variable another name", "变量和标准库模块同名时，整个函数里这个名字都指变量，给变量换个名字"),
     ("index a list, array or map", "对列表、数组或字典取下标"),
     ("slice a string instead", "字符串请改用切片"),
     ("remove or replace the unsupported character", "删掉或替换这个不支持的字符"),

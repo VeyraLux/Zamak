@@ -124,8 +124,6 @@ let shapes: [Shape] = [Circle(r=1.0), Square(side=2.0)]   # 接口值：按类�
 ## 枚举与 match
 
 ```zamak
-use std/math
-
 enum Shape:
     Circle(r: f64)
     Empty

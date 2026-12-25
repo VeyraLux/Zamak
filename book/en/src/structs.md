@@ -43,7 +43,6 @@ fn main():
 ```text
 clicks: 2
 ```
-
 ## Methods
 
 Write methods inside the struct block, after the fields. The first parameter says how the method uses the value:
@@ -53,7 +52,6 @@ Write methods inside the struct block, after the fields. The first parameter say
 - `self` takes ownership of it.
 
 ```zamak
-use std/math
 
 struct Point:
     x: f64

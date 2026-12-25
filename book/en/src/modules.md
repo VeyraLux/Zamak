@@ -92,12 +92,9 @@ Reading `a.owner`, comparing with `==`, copying, printing, calling methods, and 
 
 ## The standard library
 
-The standard library is a set of modules under `std/`. Import them the same way:
+The modules of the standard library are ready to use. You don't import them:
 
 ```zamak
-use std/math
-use std/fmt
-
 fn main():
     println(fmt.fixed(math.pi, 3))
 ```
@@ -106,7 +103,9 @@ fn main():
 3.142
 ```
 
-A few functions need no import at all, such as `println`, `len`, `int`, `min`, and `sorted`. [Standard library tour](standard-library.md) lists the rest.
+Python's `import math` is also accepted and changes nothing. If you give one of your own modules, variables, or parameters the name of a standard module, such as `path`, the name means yours. When you need both in one file, write `use std/path`; then `path.join(...)` calls the standard module.
+
+[Standard library tour](standard-library.md) lists the modules, and the functions that need no module name, such as `println`, `len`, and `sorted`.
 
 ## Why modules make builds fast
 
@@ -160,6 +159,6 @@ To share your own library:
 
 - Each file is a module. `use name` imports it, and only `pub` items are visible outside. Methods with Python's double-underscore names, such as `__lt__` and `__str__`, need no `pub`: as in Python, they belong to the operators and built-ins that call them.
 - A field that starts with `_` is private to its module. A struct with one is built and changed only inside that module.
-- Standard modules live under `std/`, such as `use std/math`.
+- Standard modules, such as `math` and `json`, need no `use`.
 - `zam add`, `zam remove`, and `zam update` manage dependencies in `zam.toml`, and `zam.lock` pins them.
 - `zam publish` shares a library through the package index.

@@ -126,8 +126,6 @@ Zamak 面向这样一种工作方式：多个 AI 助手并行修改同一个项�
 统计输入里每个词出现的次数：
 
 ```zamak
-use std/io
-
 fn main() -> !string:
     let text = io.read_all()?
     let mut counts: {string: i64} = {}

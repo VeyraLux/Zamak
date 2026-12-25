@@ -79,7 +79,6 @@ fn main():
 3
 -3
 ```
-
 `f64(n)` 和 `i64(x)` 是同样转换的另一种写法。
 
 ## 浮点数怎样打印
@@ -87,7 +86,6 @@ fn main():
 `println` 打印能原样读回同一个 `f64` 的最短文字。浮点数总带小数点或指数，所以一眼就能和整数区分：
 
 ```zamak
-use std/fmt
 
 fn main():
     println(2.0)
@@ -200,7 +198,6 @@ fn main():
 16
 True
 ```
-
 移位的位数必须在 0 到 63 之间。
 
 ## 数学函数
@@ -208,7 +205,6 @@ True
 `abs`、`min`、`max` 是内置函数，不用导入。平方根、乘方、对数、三角函数和取整在 `std/math` 里：
 
 ```zamak
-use std/math
 
 fn main():
     println(abs(-5))

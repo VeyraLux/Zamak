@@ -124,8 +124,6 @@ Any type with all of an interface's methods satisfies it. See [Structs and metho
 ## Enums and match
 
 ```zamak
-use std/math
-
 enum Shape:
     Circle(r: f64)
     Empty

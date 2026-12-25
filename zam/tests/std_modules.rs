@@ -15,6 +15,113 @@ fn stderr(output: &std::process::Output) -> String {
     String::from_utf8_lossy(&output.stderr).replace("\r\n", "\n")
 }
 
+/// 标准库模块不用写 `use`；同名的参数、变量和自己的模块优先。
+#[test]
+fn standard_modules_need_no_import() {
+    let case = Case::new("std", "automatic");
+    let output = case.run(include_str!("../../examples/values/standard_modules.zm"));
+    assert_eq!(
+        stdout(&output),
+        "1.414 2.0\n[1, true, null]\n2026-02-01\nnotes/today.txt has 15 characters\n"
+    );
+    // 名字当局部变量、循环变量、匿名函数参数用时，是那个值上的方法。
+    let output = case.run(
+        r#"fn main():
+    let json = "x"
+    println(json.upper())
+    for time in ["a", "b"]:
+        println(time.upper())
+    println(sorted(["bb", "a"], key=fn(path): path.len()))
+"#,
+    );
+    assert_eq!(stdout(&output), "X\nA\nB\n['a', 'bb']\n");
+
+    // 自己的 time.zm 盖过标准库的 time；自己的模块仍要写 use。
+    std::fs::create_dir_all(case.path("src")).unwrap();
+    std::fs::write(
+        case.path("zam.toml"),
+        "[project]\nname = \"demo\"\nentry = \"src/main.zm\"\nmodules = \"src\"\n",
+    )
+    .unwrap();
+    std::fs::write(
+        case.path("src/time.zm"),
+        "use words\n\npub fn noon() -> string: words.shout(\"noon\")\n",
+    )
+    .unwrap();
+    std::fs::write(
+        case.path("src/words.zm"),
+        "pub fn shout(text: &string) -> string: text.upper()\n",
+    )
+    .unwrap();
+    let run = |main: &str| {
+        std::fs::write(case.path("src/main.zm"), main).unwrap();
+        std::process::Command::new(env!("CARGO_BIN_EXE_zam"))
+            .arg("run")
+            .arg(case.path(""))
+            .env("ZAMAK_CACHE_DIR", case.path("cache"))
+            .env("ZAMAK_LANG", "en")
+            .output()
+            .unwrap()
+    };
+    let output = run("use time\n\nfn main():\n    println(time.noon())\n");
+    assert_eq!(stdout(&output), "NOON\n");
+    let output = run("use time\n\nfn main():\n    println(words.shout(time.noon()))\n");
+    assert!(
+        stderr(&output).contains("words.shout requires use words; add `use words`"),
+        "{}",
+        stderr(&output)
+    );
+}
+
+/// 找不到模块时，报错直接说该写什么。
+#[test]
+fn import_errors_say_what_to_write_instead() {
+    let case = Case::new("std", "imports");
+    for (source, message) in [
+        (
+            "import os\n\nfn main(): pass\n",
+            "missing module os; use fs for files",
+        ),
+        (
+            "from dataclasses import dataclass\n\nfn main(): pass\n",
+            "a struct already has a constructor",
+        ),
+        (
+            "fn main():\n    println(sys.argv())\n",
+            "no variable or module is named sys; use env.args()",
+        ),
+        (
+            "from math import sqrt\n\nfn main(): pass\n",
+            "such as math.f()",
+        ),
+        ("import json as j\n\nfn main(): pass\n", "write import json"),
+        (
+            "use json\n\nfn main(): pass\n",
+            "standard library modules need no `use`",
+        ),
+        (
+            "use greeting\n\nfn main(): pass\n",
+            "your own modules are .zm files next to this one",
+        ),
+        (
+            "fn main():\n    println(time.now())\n",
+            "unknown function time.now; the functions of time are iso_local",
+        ),
+        (
+            "fn main() -> !string:\n    let json = json.loads(\"1\")?\n",
+            "give the variable another name",
+        ),
+    ] {
+        let output = case.run(source);
+        assert!(!output.status.success(), "{source}");
+        assert!(
+            stderr(&output).contains(message),
+            "{source}{}",
+            stderr(&output)
+        );
+    }
+}
+
 #[test]
 fn hashlib_and_base64_match_python() {
     let case = Case::new("std", "hashing");

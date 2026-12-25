@@ -92,12 +92,9 @@ a.owner = "bob"      # error[ZM205]: Account.owner is read-only outside account;
 
 ## 标准库
 
-标准库是 `std/` 下的一组模块，导入方式相同：
+标准库的模块可以直接用，不需要导入：
 
 ```zamak
-use std/math
-use std/fmt
-
 fn main():
     println(fmt.fixed(math.pi, 3))
 ```
@@ -106,7 +103,9 @@ fn main():
 3.142
 ```
 
-少数函数完全不用导入，例如 `println`、`len`、`int`、`min` 和 `sorted`。其余的见[标准库速览](standard-library.md)。
+写上 Python 的 `import math` 也可以，不影响结果。如果你自己的模块、变量或参数和标准模块同名（例如 `path`），这个名字指你的那个。同一个文件里两个都要用时，写 `use std/path`，`path.join(...)` 就调用标准模块。
+
+[标准库速览](standard-library.md)列出了这些模块，以及不带模块名的函数，例如 `println`、`len` 和 `sorted`。
 
 ## 为什么模块让构建更快
 
@@ -160,6 +159,6 @@ zam add util ../util
 
 - 每个文件是一个模块。`use name` 导入它，只有 `pub` 的内容在外部可见。名字两头带双下划线的方法（如 `__lt__`、`__str__`）不用写 `pub`：和 Python 一样，它们属于调用它们的运算符和内置函数。
 - 以 `_` 开头的字段是模块私有的。有这种字段的结构体只能在它的模块里构造和修改。
-- 标准模块在 `std/` 下，例如 `use std/math`。
+- 标准模块（例如 `math`、`json`）不用写 `use`。
 - `zam add`、`zam remove`、`zam update` 管理 `zam.toml` 里的依赖，`zam.lock` 固定它们的版本。
 - `zam publish` 通过包索引分享库。

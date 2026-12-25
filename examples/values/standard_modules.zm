@@ -1,0 +1,16 @@
+# Standard modules need no `use`: write the module name and the function.
+# Python's `import json` is accepted too, and changes nothing.
+import json
+
+# A parameter with a module's name is the parameter: path.len() is its length.
+fn describe(path: &string) -> string:
+    return f"{path} has {path.len()} characters"
+
+fn main() -> !string:
+    println(f"{math.sqrt(2.0):.3f} {math.floor(2.7)}")
+    println(json.dumps(json.loads("[1, true, null]")?)?)
+
+    let day: datetime.Date = datetime.date(2026, 1, 31)?
+    println(day + datetime.timedelta(days=1))
+
+    println(describe(path.join("notes", "today.txt")))

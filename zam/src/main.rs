@@ -5,6 +5,7 @@ mod mcp;
 mod native;
 mod package;
 mod project;
+mod python;
 mod registry;
 mod zh;
 
@@ -583,16 +584,38 @@ fn after_instance(message: &str) -> Option<&str> {
 
 /// 把 Python 的内置名写成未知函数/变量时，在报错末尾补上 Zamak 的写法。
 fn with_python_hint(message: String) -> String {
-    let name = ["unknown function ", "unknown variable "]
-        .iter()
-        .find_map(|prefix| message.rsplit_once(prefix).map(|(_, name)| name));
+    let after = |prefixes: &[&str]| {
+        let at = |prefix: &&str| message.rsplit_once(*prefix).map(|(_, name)| name);
+        prefixes.iter().find_map(at)
+    };
+    if let Some(name) = after(&["missing module ", "no variable or module is named "]) {
+        let hint = if project::std_module(name) {
+            "standard library modules need no `use`, and their full name starts with std/"
+        } else if let Some(hint) = python::module(name) {
+            hint
+        } else {
+            return message;
+        };
+        return format!("{message}; {hint}");
+    }
+    if message.contains("; the functions of ") || message.contains("; the closest names are ") {
+        return message;
+    }
+    let name = after(&["unknown function ", "unknown variable "]);
     let hint = match name {
+        // `let json = json.loads(text)?`：整个函数里 json 都是这个变量。
+        Some(name) if message.contains("unknown variable ") && project::std_module(name) => {
+            "a variable with the name of a standard library module hides the module in its whole function, so give the variable another name"
+        }
         Some("None") => "an optional value is written Option.None, or use a default value",
         Some("self") => "methods take the value as a normal parameter, such as fn area(p: &Point)",
         _ => return message,
     };
     format!("{message}; {hint}")
 }
+
+/// 找不到模块时的建议。模块名单与标准库是否一致由测试检查。
+const STD_MODULES: &str = "check the spelling; your own modules are .zm files next to this one, and the standard library has base64, bigint, bytes, cli, csv, datetime, env, fmt, fs, hashlib, http, image, io, json, math, net, path, process, random, re, sqlite, string, thread, time, ui, widgets and zlib";
 
 fn classify(message: &str) -> (&'static str, &'static str, Option<&'static str>) {
     // print 的 sep= 与 end=（同 Python）；println 名字就说了换行，没有 end=。
@@ -975,19 +998,23 @@ fn classify(message: &str) -> (&'static str, &'static str, Option<&'static str>)
             "name",
             Some("check the name, declaration, and module import"),
         )
-    } else if message.contains("missing module ") {
+    } else if message.contains("import takes a module name")
+        || message.contains("a module keeps its own name")
+        || (message.contains("from ") && message.contains(" import isn't supported"))
+    {
+        ("ZM203", "name", None)
+    } else if message.contains("missing module ")
+        || message.contains("no variable or module is named ")
+    {
+        if message.contains("; ") {
+            return ("ZM203", "name", None);
+        }
         // `use std/str`、`use greeting`：模块不存在，或者名字写错了。
-        (
-            "ZM203",
-            "name",
-            Some(
-                "check the module name and the file it should come from; the standard library modules are std/string, std/bytes, std/io, std/fmt, std/fs, std/path, std/env, std/math, std/time and std/random",
-            ),
-        )
-    } else if message.contains("ambiguous or missing import for ")
+        ("ZM203", "name", Some(STD_MODULES))
+    } else if message.contains("ambiguous import for ")
         || message.contains("missing or ambiguous struct import")
         || message.contains("ambiguous string import")
-        || message.contains(" requires use std/")
+        || message.contains(" requires use ")
     {
         (
             "ZM203",
@@ -1359,6 +1386,14 @@ mod tests {
     }
 
     #[test]
+    fn the_module_help_lists_every_standard_module() {
+        for name in project::std_modules() {
+            let words = STD_MODULES.split(|c: char| !c.is_ascii_alphanumeric());
+            assert!(words.into_iter().any(|word| word == name), "{name}");
+        }
+    }
+
+    #[test]
     fn diagnostic_categories_distinguish_repair_actions() {
         for (message, code) in [
             (
@@ -1376,10 +1411,10 @@ mod tests {
             ("unknown type name Thing", "ZM201"),
             ("unknown field z", "ZM202"),
             (
-                "main: ambiguous or missing import for string.byte_len",
+                "main: ambiguous import for geometry.area",
                 "ZM203",
             ),
-            ("string.byte_len requires use std/string", "ZM203"),
+            ("helpers.area requires use helpers", "ZM203"),
             ("missing or ambiguous struct import", "ZM203"),
             ("ambiguous string import", "ZM203"),
             ("duplicate function foo", "ZM204"),

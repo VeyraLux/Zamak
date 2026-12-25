@@ -5,9 +5,6 @@ Zamak is a statically typed language compiled to native code. Blocks are defined
 ## Program shape
 
 ```
-use std/io
-use std/string
-
 fn main() -> !string:
     let text = io.read_all()?
     println(len(text))
@@ -40,7 +37,7 @@ fn main() -> !string:
 - `f64` literals need a digit on both sides of the point or an exponent: `1.5`, `0.25`, `2e-3`, `1_000.5`.
 - `f64` follows IEEE 754 and never overflows; dividing by zero (`/`, `//`, `%`) stops the program, as in Python. Use `math.inf` for infinity.
 - Mixing `i64` and `f64` in arithmetic or comparisons converts the integer to `f64`, as in Python: `x * 2`, `1 + 0.5`, `n < 2.5`. An integer is also accepted wherever an `f64` is expected: `let x: f64 = 2`, `area(2)`, `Circle(r: 1)`, `xs.push(3)` on `[f64]`. Convert with `f64(n)`/`float(n)` and `i64(x)`/`int(x)` (truncates toward zero; stops the program on `NaN` or out-of-range values). Round first with `math.round(x)` if needed.
-- `println(x)` and `f"{x}"` print the shortest text that reads back as the same value, as Python's `str` does: `0.1`, `2.0`, `1e+16`, `2.5e-07`. For a fixed number of decimals write `f"{x:.2f}"` or use `fmt.fixed(x, 2) -> string` (`use std/fmt`).
+- `println(x)` and `f"{x}"` print the shortest text that reads back as the same value, as Python's `str` does: `0.1`, `2.0`, `1e+16`, `2.5e-07`. For a fixed number of decimals write `f"{x:.2f}"` or use `fmt.fixed(x, 2) -> string`.
 - `[f64]` lists and `{K: f64}` map values work like `i64` ones. Map keys cannot be `f64`.
 
 ## Strings
@@ -48,7 +45,7 @@ fn main() -> !string:
 - `"text"` and `'text'` are the same, as in Python.
 - Only `f"..."` interpolates, as in Python: `f"{name}: {p.age + 1}"`, `f"{d['key']}"`. Any expression may appear inside. In an f-string `{{` and `}}` are literal braces; in a plain string `{` and `}` are ordinary characters.
 - Build strings with `+`, interpolation or `string.join`.
-- Method form needs no import: any `std/string` function whose first parameter is `&string` can be called on a string variable, as in `s.upper()`, `line.trim().len()`, `csv.split(",")`, `s.contains("x")`. `s.len()` and `len(s)` count characters, as in Python (`len("你好")` is 2); `s.byte_len()` counts UTF-8 bytes.
+- Any `std/string` function whose first parameter is `&string` can be called on a string variable, as in `s.upper()`, `line.trim().len()`, `csv.split(",")`, `s.contains("x")`. `s.len()` and `len(s)` count characters, as in Python (`len("你好")` is 2); `s.byte_len()` counts UTF-8 bytes.
 - Indexes and slices count characters, as in Python: `s[0]` is the first character (a string), `s[-1]` the last, and `s[a:b]`, `s[:b]`, `s[a:]` copy a part (negative counts from the end; out-of-range bounds are clamped).
 - Methods also work on literals and Python names work: `"a,b".split(",")`, `line.split()` (no separator: splits on runs of whitespace, as in Python), `", ".join(words)`, `s.strip()`, `s.lstrip()`, `s.rstrip()`, `s.startswith(p)`, `s.endswith(p)`, `s.isdigit()`, `s.isalpha()`, `s.isalnum()`, `s.isspace()`, `s.ljust(n)`, `s.rjust(n)`. Whitespace is Python's: space, tabs, newlines, `\x0b`, `\x0c`, `\x1c` to `\x1f`, `\x85`, `\xa0`, the full-width space `\u3000` and the other Unicode spaces (not the zero-width `\u200b`).
 - A borrowed string is copied automatically where an owned string is needed: `return ch`, `out.push(w)` inside `for w in words`. Reading a string element or field also gives a copy: `let arg = args[i]`, `let name = p.name` (the list or struct is unchanged).
@@ -308,11 +305,11 @@ let area = match s:
 
 ## Standard library
 
-Import a module with `use std/<name>` and call `name.function(...)`. `print(x)` needs no import and is Python's `print`: several values are separated by spaces (`print("total:", n)`) or by `sep=", "`, `end=""` replaces the newline, and `flush=True` writes the text out right away. `println(x)` is the same but always ends the line (no `end=`). A call result can be passed to a read-only borrow parameter directly: `string.parse_i64(string.trim(&line))`. `for` can loop over a call result: `for name in fs.list(dir)?:`.
+Standard modules need no import: write `json.loads(text)?` or `math.pi` directly. (`import json` is accepted; `use geometry` imports your own `geometry.zm`.) `print(x)` is Python's `print`: several values are separated by spaces (`print("total:", n)`) or by `sep=", "`, `end=""` replaces the newline, and `flush=True` writes the text out right away. `println(x)` is the same but always ends the line (no `end=`). A call result can be passed to a read-only borrow parameter directly: `string.parse_i64(string.trim(&line))`. `for` can loop over a call result: `for name in fs.list(dir)?:`.
 
 - `std/io`: `io.print(&text)` (no newline), `io.flush()` (write out buffered standard output), `io.eprintln(&text)` (standard error), `io.read_line(&mut line) -> bool!string` reads the next line into `line` without its trailing `\n` or `\r\n` and returns `false` at end of input (typical loop: `let mut line = ""` then `while io.read_line(&mut line)?:`); `io.read_all() -> string!string`.
 - `std/env`: `env.args() -> [string]` (program arguments, without the program name), `env.arg(i) -> string!string`, `env.arg_count() -> i64`, `env.var(&name) -> string!string` (an environment variable), `env.exit(code)` (ends the program with status 0 to 255; a `catch` block may end with it instead of `return`).
-- Built-in functions need no import, as in Python: `len(x)` (characters in a string, items in a list, map or set), `str(x)` (same as `f"{x}"`), `int(x)` (truncates an `f64`; parses a string and can fail, so write `int(s)?` or catch it; as in Python, whitespace around the number and single `_` between digits are allowed: `int(" 1_000\n")` is 1000), `float(x)` (converts an `i64`; parses a string the same way and can fail), `abs(x)`, `min(a, b)`, `max(a, b)` (both of the same type), `min(xs)`, `max(xs)`, `sum(xs)`, `sorted(xs)` (`min`, `max` and `sorted` also take `key=`, and `sorted` takes `reverse=`), `ord(ch)` / `chr(n)` (code point of a one-character string and back; `ord('a')` is 97; anything else stops the program), `input(prompt)` (shows the prompt without a newline and returns the next line of input without its line ending; at the end of input the program stops, so loop with `io.read_line` to read everything).
+- Built-in functions, as in Python: `len(x)` (characters in a string, items in a list, map or set), `str(x)` (same as `f"{x}"`), `int(x)` (truncates an `f64`; parses a string and can fail, so write `int(s)?` or catch it; as in Python, whitespace around the number and single `_` between digits are allowed: `int(" 1_000\n")` is 1000), `float(x)` (converts an `i64`; parses a string the same way and can fail), `abs(x)`, `min(a, b)`, `max(a, b)` (both of the same type), `min(xs)`, `max(xs)`, `sum(xs)`, `sorted(xs)` (`min`, `max` and `sorted` also take `key=`, and `sorted` takes `reverse=`), `ord(ch)` / `chr(n)` (code point of a one-character string and back; `ord('a')` is 97; anything else stops the program), `input(prompt)` (shows the prompt without a newline and returns the next line of input without its line ending; at the end of input the program stops, so loop with `io.read_line` to read everything).
 - `std/fs`: `fs.read(&path) -> string!string`, `fs.write(&path, &text) -> !string`, `fs.append(&path, &text) -> !string`, `fs.exists(&path) -> bool`, `fs.is_file`, `fs.is_dir`, `fs.size(&path) -> i64!string`, `fs.list(&dir) -> [string]!string` (sorted names), `fs.mkdir(&path) -> !string` (creates parents), `fs.remove(&path) -> !string` (file or empty directory), `fs.rename(&from, &to) -> !string`, `fs.open_folder(&path) -> !string` (opens an existing folder in the system file manager; never creates it), `fs.read_bytes(&path) -> bytes!string`, `fs.write_bytes(&path, &data) -> !string`, `fs.append_bytes(&path, &data) -> !string`.
 - `std/path` (text only): `path.join(&a, &b) -> string`, `path.parent`, `path.name`, `path.stem`, `path.suffix` (`.txt`, or empty).
 - `std/math` (all `f64`): `sqrt`, `pow(x, y)`, `exp`, `log` (natural), `log10`, `sin`, `cos`, `tan`, `atan`, `atan2(y, x)`, `floor`, `ceil`, `round` (half away from zero), `trunc`, `abs`, `min(a, b)`, `max(a, b)`, `isnan(x)`, `isinf(x)`, `isfinite(x)` (all `-> bool`); constants `math.pi`, `math.e`, `math.tau`, `math.inf`, `math.nan`. NaN prints as `nan`, infinity as `inf`.
@@ -332,8 +329,6 @@ Import a module with `use std/<name>` and call `name.function(...)`. `print(x)` 
 ## Example
 
 ```
-use std/io
-
 fn main() -> !string:
     let text = io.read_all()?
     let mut counts: {string: i64} = {}

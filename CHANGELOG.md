@@ -23,6 +23,8 @@ and this file is the source for the text of each GitHub release.
 
 ### New
 
+- **Standard library modules need no `use`.** Write `json.loads(text)?` or `math.pi` directly. A variable, a parameter, or a module of your own with the same name takes precedence, and `use std/json` still works. Python's `import json, math` is accepted too.
+- **Import errors say what to write instead.** `import os` answers with `fs.list(dir)?`, `path.join(a, b)`, and `env.var("HOME")?`; about 60 Python modules have such an answer. A function that a standard module doesn't have gets the names it does have: `unknown function time.now; the functions of time are iso_local, iso_utc, local_offset, monotonic, sleep, time`.
 - **Python's format specifiers in f-strings**: `f"{x:.2f}"`, `{x:,.2f}`, `{x:.1%}`, `{x:.3e}`, `{x:.4g}`, `{n:,}`, `{n:_}`, `{n:#x}`, `{n:08b}`, `{n:+d}`, `{n: d}`, and fill, alignment, and width as before. The output matches CPython's `format` for each type letter (`d x X o b f F e E g G %`), including `nan`, `inf`, `-0.0`, and the smallest `i64`. A type letter that doesn't fit the value, such as `{n:.1f}` for an `i64` or `{s:+}` for a string, is an error that says what to write. See `examples/values/number_format.zm` (#37).
 - **`math.nan`, `math.tau`, `math.isnan`, `math.isinf`, and `math.isfinite`**, with Python's names. The older `math.is_nan` still works.
 - **Reflected operator methods.** When the left operand has no method that takes the right one, the right operand's `__radd__`, `__rsub__`, `__rmul__`, `__rtruediv__`, `__rfloordiv__`, or `__rmod__` runs, as in Python, so `2.0 * v` works. Comparisons ask the mirrored question: `0.5 < v` calls `v.__gt__(0.5)` (#17).
@@ -469,6 +471,8 @@ this preview.
 
 ### 新增
 
+- **标准库模块不用写 `use`。** 直接写 `json.loads(text)?`、`math.pi`。同名的变量、参数和你自己的模块优先，`use std/json` 照常能用。Python 的 `import json, math` 也可以写。
+- **导入报错会说该写什么。** `import os` 的报错给出 `fs.list(dir)?`、`path.join(a, b)`、`env.var("HOME")?`，约 60 个 Python 模块都有这样的答案。标准模块里没有的函数，报错会列出它有的：`未知的函数 time.now；time 的函数有 iso_local, iso_utc, local_offset, monotonic, sleep, time`。
 - **f-string 支持 Python 的格式说明**：`f"{x:.2f}"`、`{x:,.2f}`、`{x:.1%}`、`{x:.3e}`、`{x:.4g}`、`{n:,}`、`{n:_}`、`{n:#x}`、`{n:08b}`、`{n:+d}`、`{n: d}`，以及原有的填充、对齐、宽度。每个类型字母（`d x X o b f F e E g G %`）的输出都与 CPython 的 `format` 一致，包括 `nan`、`inf`、`-0.0` 和 `i64` 的最小值。类型字母和值不搭时（如给 `i64` 写 `{n:.1f}`、给字符串写 `{s:+}`）会报错并说明怎么写。示例见 `examples/values/number_format.zm` (#37)。
 - **`math.nan`、`math.tau`、`math.isnan`、`math.isinf`、`math.isfinite`**，名字同 Python。早先的 `math.is_nan` 仍可用。
 - **反射运算符方法。** 左边的值没有能接受右边的方法时，调用右边的 `__radd__`、`__rsub__`、`__rmul__`、`__rtruediv__`、`__rfloordiv__` 或 `__rmod__`，同 Python，所以 `2.0 * v` 能用了。比较运算反过来问：`0.5 < v` 调用 `v.__gt__(0.5)` (#17)。
