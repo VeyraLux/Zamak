@@ -77,6 +77,7 @@ and this file is the source for the text of each GitHub release.
 
 ### Fixes
 
+- `match` and `if` used as a value failed in the C compiler when the first arm was a borrowed string and another was a new one, such as `Named(n): n` followed by `Empty: "none"`.
 - Some powers of two printed one digit more than needed, such as `7.1202363472230444e-307` for `7.120236347223045e-307`. Every `f64` now prints as in Python.
 - On ARM, `a * b + c` could round once instead of twice, so the last digit differed from other platforms. Every platform now gives the same result.
 - Long call chains compile in time. Each call in `line.strip().split(",")[0].strip().split(";")[0]...` used to multiply the time to check the expression: four of these pairs took more than 20 seconds. Eight now take 0.2 seconds.
@@ -566,6 +567,7 @@ this preview.
 
 ### 修复
 
+- `match` 和 `if` 当值用时，第一个分支是借来的字符串、别的分支是新字符串（例如 `Named(n): n` 后面接 `Empty: "none"`），生成的 C 编译不过。现在可以了。
 - 有些 2 的整数次幂会多打印一位，例如把 `7.120236347223045e-307` 打印成 `7.1202363472230444e-307`。现在每个 `f64` 都和 Python 打印得一样。
 - 在 ARM 上，`a * b + c` 可能只舍入一次而不是两次，末位和其他平台不同。现在各平台结果相同。
 - 很长的连续调用不再拖慢编译。`line.strip().split(",")[0].strip().split(";")[0]...` 每多一段，检查的时间以前会翻几倍：这样的四组要 20 多秒，现在八组 0.2 秒。

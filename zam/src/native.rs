@@ -7343,7 +7343,7 @@ impl<'a> Generator<'a> {
                 }
                 let mut inner = self.sub(locals, self.result);
                 inner.error = self.error;
-                inner.ty(value)
+                inner.value_type(value)
             }
             Expr::Field(local, field) => {
                 field_path(&self.module.structs, self.locals[local].1, field)
@@ -7459,7 +7459,7 @@ impl<'a> Generator<'a> {
                 numeric(ty)
             }
             Expr::Binary(op, left, right) => self.binary_ty(op, left, right),
-            Expr::If(_, yes, _) => self.ty(yes),
+            Expr::If(_, yes, _) => self.value_type(yes),
         }
     }
     /// 字符串操作数的只读指针：变量、字段与元素直接取地址，其他表达式先求值成临时串。

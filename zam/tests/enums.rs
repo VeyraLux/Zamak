@@ -155,3 +155,34 @@ fn checker_rejects_enum_misuse() {
         assert!(stderr.contains(message), "{source}\n{stderr}");
     }
 }
+
+#[test]
+fn an_arm_can_give_a_borrowed_string_and_another_a_new_one() {
+    let case = Case::new("enums", "mixed-arms");
+    let output = case.run(
+        r#"enum S:
+    Named(name: string)
+    Empty
+
+fn label(s: &S) -> string:
+    return match s:
+        Named(n): n
+        Empty: "none"
+
+fn pick(a: &string, first: bool) -> string:
+    return a if first else a + "!"
+
+fn main():
+    println(label(S.Named("x")), label(S.Empty), pick("a", True), pick("a", False))
+"#,
+    );
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout).trim_end(),
+        "x none a a!"
+    );
+}

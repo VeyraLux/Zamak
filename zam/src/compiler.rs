@@ -12374,7 +12374,7 @@ impl<'a> Checker<'a> {
             derived: self.derived,
             links: self.links.handed(),
                 }
-                .ty(value)
+                .value_type(value)
             }
             Expr::Field(local, field) => self.field(self.binding(local)?.ty, field),
             Expr::Array(values) if values.is_empty() => Err(
@@ -12526,7 +12526,7 @@ impl<'a> Checker<'a> {
                 Ok(numeric(ty))
             }
             Expr::Binary(op, left, right) => self.binary_ty(op, left, right),
-            Expr::If(_, yes, _) => self.ty(yes),
+            Expr::If(_, yes, _) => self.value_type(yes),
         }
     }
     /// 列表的 `xs + ys` 和 `xs * n`：两边只读，得到新的列表。不是列表运算时是 None。
