@@ -31,6 +31,7 @@ and this file is the source for the text of each GitHub release.
 
 ### New
 
+- **Parameters and loop variables can be assigned**, as in Python: `s = s.strip()`, `if n is None: n = 10`, `n -= 1`, `a, b = b, a`, `for line in lines: line = line.strip()`. The caller's value and the list stay as they were. A borrowed list, dict, or struct can get a new value in a statement directly in the function body, such as `xs = sorted(xs)`; `xs += [1]`, which would change the caller's list in Python, is still an error. See `examples/values/rebinding.zm`.
 - **Struct fields take default values**, as in a Python dataclass: `port: i64 = 8080`, `tags: [string] = []`, `level: Level = Level.Info`. A list or map is new for each struct. `json.decode` uses the default for a missing key, and `std/cli` makes the option optional, with `--no-color` for a switch that defaults to `True`. Defaults for parameters and fields can also be tuples, sets, and enum values, such as `size: (i64, i64) = (0, 0)`, and constants can use `**`. See `examples/structs/defaults.zm`.
 - **A type can be written `i64 | None`**, as in Python: `email: string | None`, `fn find(...) -> User | None`, `[i64 | None]`. It's the same type as `Option[i64]`. Parentheses group a type, as in `(fn(i64) -> i64) | None`.
 - **After `if x is not None:`, `x` is the value inside**, as in Python, and so is a field such as `user.email`. The compiler follows `if`, `elif`, `while`, `and`, `or`, `not`, `a if c else b`, `assert`, and an early `return`, `break`, or `continue`, and asks for a new test once the variable may be `None` again. A loop that only assigns other values, such as `n -= 1`, keeps it. `if x:`, `d.get(k) or "none"`, and `d.get(k) == 5` work on an `Option` too. Using one without a test says `x may be None here` and shows both ways to fix it. See `examples/values/narrowing.zm`.
@@ -530,6 +531,7 @@ this preview.
 
 ### 新增
 
+- **参数和循环变量可以重新赋值**，同 Python：`s = s.strip()`、`if n is None: n = 10`、`n -= 1`、`a, b = b, a`、`for line in lines: line = line.strip()`。调用者手里的值和列表都不变。借来的列表、字典、结构体可以在函数体这一层的语句里换成新的值，例如 `xs = sorted(xs)`；`xs += [1]` 在 Python 里会改到调用者的列表，所以还是报错。见 `examples/values/rebinding.zm`。
 - **结构体字段可以有默认值**，同 Python 的 dataclass：`port: i64 = 8080`、`tags: [string] = []`、`level: Level = Level.Info`。列表和字典每次都是新的一份。`json.decode` 遇到缺少的键用默认值；`std/cli` 里这样的选项可以不写，默认是 `True` 的开关用 `--no-color` 关掉。参数和字段的默认值还可以是元组、集合和枚举的变体，例如 `size: (i64, i64) = (0, 0)`；常量里可以用 `**`。见 `examples/structs/defaults.zm`。
 - **类型可以写 `i64 | None`**，同 Python：`email: string | None`、`fn find(...) -> User | None`、`[i64 | None]`。它和 `Option[i64]` 是同一个类型。类型可以加括号分组，例如 `(fn(i64) -> i64) | None`。
 - **`if x is not None:` 之后，`x` 就是里面的值**，同 Python；`user.email` 这样的字段也一样。`if`、`elif`、`while`、`and`、`or`、`not`、`a if c else b`、`assert` 和提前的 `return`、`break`、`continue` 编译器都看得懂；变量可能又是 `None` 之后，会要求重新判断。循环里只赋不是 `None` 的值（例如 `n -= 1`）时不用。`if x:`、`d.get(k) or "none"`、`d.get(k) == 5` 也能用在 `Option` 上。没判断就用时，报错会说 `x 在这里可能是 None`，并给出两种改法。见 `examples/values/narrowing.zm`。

@@ -50,7 +50,7 @@ fn parse(s: &string) -> i64!string:   # can fail
     ...
 ```
 
-A parameter is a value, a borrow `&T`, or a mutable borrow `&mut T`. It can have a default, such as `port: i64 = 80`, and a call can pass it by name, such as `connect(host, timeout=1.5)`. Omitting the return type means no return value. The last expression in a body acts as the return value.
+A parameter is a value, a borrow `&T`, or a mutable borrow `&mut T`. It can have a default, such as `port: i64 = 80`, and a call can pass it by name, such as `connect(host, timeout=1.5)`. Assigning to a parameter or a loop variable gives the name a new value of the same type and leaves the caller's value and the list alone; a `&mut` one changes them. Omitting the return type means no return value. The last expression in a body acts as the return value.
 
 See [Functions](functions.md).
 

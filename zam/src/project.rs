@@ -1668,6 +1668,7 @@ impl Project {
                 Instruction::Let(_, _, _, expr)
                 | Instruction::Unpack(_, _, expr)
                 | Instruction::Assign(_, expr)
+                | Instruction::Rebind(_, expr)
                 | Instruction::AssignField(_, _, expr)
                 | Instruction::Print(expr)
                 | Instruction::Call(expr)
@@ -2316,7 +2317,8 @@ impl Project {
             Expr::Call(name, args)
                 if name == crate::compiler::PRINT_WRITE
                     || name == crate::compiler::EMIT
-                    || name == crate::desugar::SEQUENCE =>
+                    || name == crate::desugar::SEQUENCE
+                    || name == crate::desugar::REBIND =>
             {
                 self.resolve_args(module, locals, args)?;
             }
@@ -3231,6 +3233,7 @@ pub fn declared(body: &Block, names: &mut BTreeSet<String>) {
                 expr(value, names);
             }
             Instruction::Assign(_, value)
+            | Instruction::Rebind(_, value)
             | Instruction::AssignField(_, _, value)
             | Instruction::Print(value)
             | Instruction::Call(value)

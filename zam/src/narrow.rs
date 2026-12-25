@@ -12,7 +12,7 @@ use crate::compiler::{
     is_always, option_inner, terminates, Block, Expr, Function, Instruction, SourcePosition, Type,
     NO_POSITION,
 };
-use crate::desugar::{place, Scope, IS_NONE, IS_SOME};
+use crate::desugar::{place, Scope, IS_NONE, IS_SOME, REBIND};
 use crate::sharing::SHARED;
 
 /// `Option.Some` 装着的值，在 `Option` 的字段里叫这个名字。
@@ -350,7 +350,9 @@ impl Narrow<'_> {
                 self.expr(value);
                 names.iter().for_each(|name| self.declare(name));
             }
-            Instruction::Assign(name, value) => {
+            // 换成自己的一份：值没变，是不是 None 也没变。
+            Instruction::Rebind(_, Expr::Call(call, _)) if call == REBIND => {}
+            Instruction::Assign(name, value) | Instruction::Rebind(name, value) => {
                 self.expr(value);
                 self.assign(at, name);
             }

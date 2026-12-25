@@ -63,6 +63,42 @@ example.com:80 (1.5s)
 - 调用时先写位置实参，再写 `名字=值`。方法也一样：`p.moved(dy=5)`。
 - 结构体也可以这样构造：`Point(x=1, y=2)` 和 `Point(x: 1, y: 2)` 相同。
 
+## 给参数重新赋值
+
+函数里可以给参数赋值，同 Python。从那以后，这个名字就是新的值，调用者手里的值不变：
+
+```zamak
+fn slug(title: &string, limit: i64 | None = None) -> string:
+    if limit is None:
+        limit = 20
+    title = title.strip().lower().replace(" ", "-")
+    return title[:limit]
+
+fn digits(n: i64) -> i64:
+    let mut count = 1
+    while n >= 10:
+        n //= 10
+        count += 1
+    return count
+
+fn main():
+    let title = "  Hello Zamak "
+    println(slug(title), slug(title, 5))
+    println([title])
+    println(digits(1815))
+```
+
+```text
+hello-zamak hello
+['  Hello Zamak ']
+4
+```
+
+新的值要和参数的类型相同。有两种参数不一样：
+
+- 给 `&mut` 参数赋值，改的是调用者的变量。见[可变借用](borrowing.md#可变借用)。
+- 借来的列表、字典、结构体（`xs: &[i64]`），可以在函数体这一层的语句里换成新的值，例如 `xs = sorted(xs)`、`path = path + [name]`。在 `if`、循环里面，或者用 `+=` 时，换一个名字：`let mut items = copy(xs)`。在 Python 里，`xs += [1]` 会改到调用者的列表。
+
 ## 提前返回
 
 `return` 立即离开函数。先处理特殊情况时很有用：

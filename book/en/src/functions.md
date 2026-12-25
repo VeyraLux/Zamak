@@ -63,6 +63,42 @@ example.com:80 (1.5s)
 - In a call, write positional arguments first, then `name=value`. Methods work the same way: `p.moved(dy=5)`.
 - You can build a struct the same way: `Point(x=1, y=2)` is the same as `Point(x: 1, y: 2)`.
 
+## Give a parameter a new value
+
+A function can assign to its parameters, as in Python. From then on, the name means the new value, and the caller's value stays as it was:
+
+```zamak
+fn slug(title: &string, limit: i64 | None = None) -> string:
+    if limit is None:
+        limit = 20
+    title = title.strip().lower().replace(" ", "-")
+    return title[:limit]
+
+fn digits(n: i64) -> i64:
+    let mut count = 1
+    while n >= 10:
+        n //= 10
+        count += 1
+    return count
+
+fn main():
+    let title = "  Hello Zamak "
+    println(slug(title), slug(title, 5))
+    println([title])
+    println(digits(1815))
+```
+
+```text
+hello-zamak hello
+['  Hello Zamak ']
+4
+```
+
+The new value has the same type as the parameter. Two kinds of parameters are different:
+
+- Assigning to a `&mut` parameter changes the caller's variable. See [Mutable borrows](borrowing.md#mutable-borrows).
+- A borrowed list, map, or struct (`xs: &[i64]`) can get a new value in a statement directly in the function body, such as `xs = sorted(xs)` or `path = path + [name]`. Inside an `if` or a loop, or with `+=`, use another name: `let mut items = copy(xs)`. In Python, `xs += [1]` changes the caller's list.
+
 ## Return early
 
 `return` leaves the function at once. It's useful for handling special cases first:

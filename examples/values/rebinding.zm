@@ -1,0 +1,50 @@
+# 参数和循环变量可以重新赋值，同 Python：名字从此是新的值，调用者手里的、列表里的都不变。
+fn slug(title: &string, limit: i64 | None = None) -> string:
+    if limit is None:
+        limit = 20
+
+    title = title.strip().lower().replace(" ", "-")
+    return title[:limit]
+
+fn gcd(a: i64, b: i64) -> i64:
+    while b != 0:
+        a, b = b, a % b
+
+    return a
+
+fn top(scores: &[i64], count: i64 = 2) -> [i64]:
+    scores = sorted(scores, reverse=True)
+    return scores[:count]
+
+# 每一层递归有自己的 path。
+fn walk(tree: &{string: [string]}, name: &string, path: &[string]):
+    path = path + [name]
+
+    if name not in tree:
+        print(" > ".join(path))
+        return
+
+    for child in tree[name]:
+        walk(tree, child, path)
+
+fn main():
+    let title = "  Hello Zamak "
+    print(slug(title), slug(title, 5), [title])
+    print(gcd(48, 36))
+    let scores = [70, 95, 88]
+    print(top(scores), scores)
+    let start: [string] = []
+    walk({"a": ["b", "c"], "b": ["d"]}, "a", start)
+    print(start)
+    let lines = [" x = 1 ", "", "y=2"]
+
+    for number, line in enumerate(lines, 1):
+        line = line.strip()
+
+        if not line:
+            continue
+
+        number *= 10
+        print(number, line)
+
+    print(lines)

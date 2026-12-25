@@ -222,10 +222,6 @@ fn checker_rejects_list_misuse() {
             "cannot mutably borrow immutable value xs",
         ),
         (
-            "fn f(xs: &[i64]):\n    xs = []\nfn main(): pass\n",
-            "cannot assign immutable value xs",
-        ),
-        (
             "fn main():\n    missing.call()\n",
             "no variable or module is named missing",
         ),
@@ -425,10 +421,6 @@ fn indexed_pair_and_mutable_loops() {
             "a range has one loop variable: for i in range(n)",
         ),
         (
-            "let xs: [i64] = [1]\n    for x in &xs:\n        x = 2",
-            "cannot assign immutable value x",
-        ),
-        (
             "let mut xs: [i64] = [1]\n    for x in &mut xs:\n        xs.push(x)",
             "borrowed by an enclosing for loop",
         ),
@@ -439,14 +431,6 @@ fn indexed_pair_and_mutable_loops() {
         (
             "let m = {\"a\": 1}\n    for k, v in m: pass",
             "a dict gives its keys, one at a time, so it cannot fill two loop variables; for the values too, write for k, v in d.items()",
-        ),
-        (
-            "let m = {\"a\": 1}\n    for k, v in m.items():\n        v = 2",
-            "cannot assign immutable value v",
-        ),
-        (
-            "let xs: [string] = [\"a\"]\n    for i, s in enumerate(xs):\n        i = 1",
-            "cannot assign immutable value i",
         ),
     ] {
         let source = format!("fn main():\n    {body}\n");

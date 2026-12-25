@@ -216,7 +216,7 @@ fn stable_lists(body: &Block) -> BTreeMap<String, u32> {
     fn assigned(block: &Block, out: &mut BTreeSet<String>) {
         for (instruction, _) in block {
             match instruction {
-                Instruction::Assign(name, _) => {
+                Instruction::Assign(name, _) | Instruction::Rebind(name, _) => {
                     out.insert(name.clone());
                 }
                 Instruction::If(_, yes, no) => {
@@ -617,6 +617,16 @@ impl Analysis {
                     );
                 }
             }
+            Instruction::Rebind(name, expr) => {
+                let value = self.expr(expr, &env, collect);
+                let fact = Fact {
+                    value,
+                    length: None,
+                    below: None,
+                    len_of: None,
+                };
+                env.insert(name.clone(), fact);
+            }
             Instruction::Assign(name, expr) => {
                 let value = self.expr(expr, &env, collect);
                 if let Some(fact) = env.get_mut(name) {
@@ -982,6 +992,7 @@ fn body_cost(block: &Block, writes: &mut BTreeMap<String, usize>) -> Option<i128
             | Instruction::For(_, _, _, _)
             | Instruction::Each(_, _, _, _, _, _)
             | Instruction::Unpack(_, _, _)
+            | Instruction::Rebind(_, _)
             | Instruction::Match(_, _) => return None,
             Instruction::Let(_, _, _, expr)
             | Instruction::Print(expr)
@@ -1076,7 +1087,7 @@ fn contained(header: &Env, next: &Env) -> bool {
 fn forget_mutations(block: &Block, env: &mut Env) {
     for (instruction, _) in block {
         match instruction {
-            Instruction::Assign(name, _) => {
+            Instruction::Assign(name, _) | Instruction::Rebind(name, _) => {
                 if let Some(fact) = env.get_mut(name) {
                     fact.value = Interval::TOP;
                 }

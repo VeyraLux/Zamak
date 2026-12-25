@@ -30,10 +30,6 @@ fn for_ranges_run_once_per_counter_and_reject_misuse() {
     );
     for (source, error) in [
         (
-            "fn main():\n    for i in 0..3:\n        i = 1",
-            "cannot assign immutable value i",
-        ),
-        (
             "fn main():\n    let i = 0\n    for i in 0..3: pass",
             "duplicate binding i",
         ),

@@ -38,7 +38,33 @@ pub const SEQUENCE: &str = "$seq";
 /// `xs.extend(ys)`、`xs += ys`，ys 是现成的列表：复制它的元素，ys 照样能用，同 Python。
 pub const EXTEND: &str = "$extend";
 
+/// `$rebind(name, 是不是参数)`：参数或循环变量要在循环、分支里重新赋值，开头先换成自己的一份。
+pub const REBIND: &str = "$rebind";
+
 pub type Rewritten = Option<Result<Expr, String>>;
+
+/// 数字、字符串这类改不了的值复制一份；按值收下的列表、字典、结构体已经是函数自己的，直接接过来。
+/// 借来的列表不能复制：Python 里赋值之前两边是同一个，改了复制的那份，调用者看不到。
+fn rebound(scope: &dyn Scope, name: &str, parameter: bool) -> Result<Expr, String> {
+    let value = Expr::Variable(name.to_owned());
+    let Some(ty) = scope.place_type(name) else {
+        return Ok(value);
+    };
+    let owned = ty.borrowable().map_or(ty, |(owned, _)| owned);
+    if scope.immutable(owned) {
+        return Ok(match ty.is_reference() {
+            true => copy_of(Expr::Borrow(name.to_owned(), false)),
+            false => value,
+        });
+    }
+    if !ty.is_reference() && !copied(ty) {
+        return Ok(value);
+    }
+    Err(match parameter {
+        true => format!("{name} belongs to the caller, so += and an assignment inside a block can't replace it; use another name, such as let mut new_{name} = copy({name}), or take {name} as &mut to change the caller's value"),
+        false => format!("{name} belongs to what the loop walks, so += and an assignment inside a block can't replace it; use another name, such as let mut new_{name} = copy({name})"),
+    })
+}
 
 /// 给元组的一项赋值。
 pub const FIXED_TUPLE: &str =
@@ -334,6 +360,9 @@ pub fn rewrite(scope: &dyn Scope, expr: &Expr) -> Rewritten {
         Expr::Call(name, args) => match (name.as_str(), args.as_slice()) {
             ("std/core:min" | "std/core:max", [a, b]) => extreme(scope, name, a, b),
             (DIVMOD, [a, b]) => Some(Ok(quotient(scope, a, b))),
+            (REBIND, [Expr::Variable(name), Expr::Bool(parameter)]) => {
+                Some(rebound(scope, name, *parameter))
+            }
             _ => math::rewrite(scope, name, args),
         },
         Expr::Chain(value, method, args) if method == "$at" => {

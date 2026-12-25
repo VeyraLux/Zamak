@@ -258,7 +258,32 @@ fn main():
 {'pen': 13, 'cup': 10}
 ```
 
-You can't add or remove elements while the loop runs: `names.append(...)` or `stock["bag"] = 1` in those loops is an error. To do that, loop over a copy, such as `for item in list(stock):`.
+The loop variable can get a new value too. The list keeps its values, and the next round starts with the next item:
+
+```zamak
+fn main():
+    let lines = [" a ", "", "b "]
+    for line in lines:
+        line = line.strip()
+        if not line:
+            continue
+        print(line)
+    for i in range(3):
+        i = i * 10
+        print(i)
+    print(lines)
+```
+
+```text
+a
+b
+0
+10
+20
+[' a ', '', 'b ']
+```
+
+You can't add or remove elements while the loop runs: `names.append(...)` or `stock["bag"] = 1` in the loops over `names` and `stock` is an error. To do that, loop over a copy, such as `for item in list(stock):`.
 
 ## else after a loop
 

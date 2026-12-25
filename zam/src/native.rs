@@ -9815,6 +9815,12 @@ impl<'a> Generator<'a> {
                     }
                     self.clear_moved_local(local);
                 }
+                Instruction::Rebind(name, expr) => {
+                    let ty = self.locals[name].1;
+                    let ty = ty.borrowable().map_or(ty, |(owned, _)| owned);
+                    let value = self.expr_as(expr, ty);
+                    self.locals.insert(name.clone(), (value, ty));
+                }
                 Instruction::Assign(name, expr) => {
                     // 通过 `&mut` 参数赋值时，写的是被借用的那个值。
                     let local_ty = self.locals[name].1;
@@ -10033,7 +10039,7 @@ impl<'a> Generator<'a> {
     fn loop_mutations(body: &Block, mutated: &mut std::collections::BTreeSet<String>) {
         for (instruction, _) in body {
             match instruction {
-                Instruction::Assign(name, _) => {
+                Instruction::Assign(name, _) | Instruction::Rebind(name, _) => {
                     mutated.insert(name.clone());
                 }
                 Instruction::AssignField(name, _, _)
@@ -10086,7 +10092,7 @@ fn mutable_names(function: &crate::compiler::Function) -> std::collections::BTre
     fn walk(body: &Block, names: &mut std::collections::BTreeSet<String>) {
         for (instruction, _) in body {
             match instruction {
-                Instruction::Let(name, true, _, _) => {
+                Instruction::Let(name, true, _, _) | Instruction::Rebind(name, _) => {
                     names.insert(name.clone());
                 }
                 Instruction::Unpack(items, true, _) => names.extend(items.iter().cloned()),
@@ -10207,6 +10213,7 @@ fn visit_exprs<'a>(body: &'a Block, visit: &mut impl FnMut(&'a Expr)) {
         match instruction {
             Instruction::Let(_, _, _, value)
             | Instruction::Assign(_, value)
+            | Instruction::Rebind(_, value)
             | Instruction::AssignField(_, _, value)
             | Instruction::Print(value)
             | Instruction::Call(value)

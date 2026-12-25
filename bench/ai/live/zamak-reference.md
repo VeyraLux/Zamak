@@ -113,6 +113,8 @@ The last expression of the function body (or of the final `if`/`elif`/`else` bra
 
 Parameters may have defaults and calls may name arguments, as in Python: `fn connect(host: &string, port: i64 = 80, timeout: f64 = 5.0)`, called as `connect("a")`, `connect("a", 8080)` or `connect("a", timeout=1.5)`. A default is a constant: a literal, a `const`, an operation on them, `None`, an enum value, or a list, map, set or tuple of these; every parameter after a defaulted one needs a default; positional arguments come before `name=value`. Methods take keyword arguments too (`p.moved(dy=5)`), and structs can be built as `Point(x=1, y=2)`. There are no `*args` or `**kwargs`.
 
+Parameters and loop variables can be assigned, as in Python: `s = s.strip()`, `if n is None: n = 10`, `n -= 1`, `for line in lines: line = line.strip()`. The caller's value and the list don't change (a `&mut` parameter does change the caller's). A borrowed list, map or struct (`xs: &[i64]`) takes a new value only in a statement directly in the function body: `xs = sorted(xs)`, `path = path + [x]`. Inside `if` or a loop, or with `+=`, use another name: `let mut ys = copy(xs)`.
+
 ## Generic functions
 
 ```

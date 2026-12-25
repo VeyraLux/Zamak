@@ -1366,7 +1366,9 @@ pub fn block_roots(block: &Block, out: &mut BTreeSet<String>) {
             | Instruction::Unpack(_, _, value)
             | Instruction::Return(Some(value)) => expr_roots(value, out),
             Instruction::Return(None) | Instruction::Break | Instruction::Continue => {}
-            Instruction::Assign(name, value) | Instruction::AssignField(name, _, value) => {
+            Instruction::Assign(name, value)
+            | Instruction::Rebind(name, value)
+            | Instruction::AssignField(name, _, value) => {
                 out.insert(root(name));
                 expr_roots(value, out);
             }
@@ -2315,6 +2317,9 @@ pub type Pattern = (Option<String>, Vec<String>);
 pub enum Instruction {
     Let(String, bool, Option<Type>, Expr),
     Assign(String, Expr),
+    // 给参数或循环变量赋的第一个新值：从这里起，这个名字是一个能改的新变量，类型不变
+    // （见 `rebind`）。原来的值还在调用者或列表那里。
+    Rebind(String, Expr),
     AssignField(String, String, Expr),
     AssignIndex(String, Expr, Expr),
     // `xs[i].a.b = v`：写结构体元素的字段。
@@ -3392,6 +3397,7 @@ fn substitute_block(block: &mut Block, map: &BTreeMap<u64, Type>) -> Result<(), 
             | Instruction::Call(value)
             | Instruction::Fail(value)
             | Instruction::Assign(_, value)
+            | Instruction::Rebind(_, value)
             | Instruction::AssignField(_, _, value)
             | Instruction::Return(Some(value))
             | Instruction::Unpack(_, _, value) => substitute_catch(value, map)?,
@@ -4396,6 +4402,7 @@ fn visit_instruction_mut(
     match instruction {
         Instruction::Let(_, _, _, value)
         | Instruction::Assign(_, value)
+        | Instruction::Rebind(_, value)
         | Instruction::AssignField(_, _, value)
         | Instruction::Print(value)
         | Instruction::Call(value)
@@ -6316,6 +6323,8 @@ struct Parser {
     implicit: BTreeSet<SourcePosition>,
     // 写了 `return` 关键字的语句位置。其他 Return 来自块尾的裸表达式：catch 块里它是回退值。
     explicit: BTreeSet<SourcePosition>,
+    // `x += e` 这类语句的位置：解析出来和 `x = x + e` 一样，但它是改原来的列表，不是新建一个。
+    compound: BTreeSet<SourcePosition>,
     // 整个文件几乎没有缩进：缺缩进块的报错里提示可能是复制时丢了缩进。
     flat: bool,
     // 要插在当前语句前面的语句：对调用结果做字面量 match 时，先把值存进隐藏变量。
@@ -6401,6 +6410,15 @@ enum Target {
     Tuple(Vec<Target>),
 }
 
+impl Target {
+    fn names(&self) -> Vec<String> {
+        match self {
+            Target::Name(name) => vec![name.clone()],
+            Target::Tuple(items) => items.iter().flat_map(Target::names).collect(),
+        }
+    }
+}
+
 /// `in` 后面的东西。`enumerate`、`zip`、`reversed`、`range`、`map`、`filter` 只在这里认，展开成
 /// 普通循环。
 enum Source {
@@ -6421,6 +6439,21 @@ enum Source {
     Map(Target, Box<Source>, Expr),
     /// `filter(f, xs)`：里面的循环变量、来源，和留下它的条件。
     Filter(String, Box<Source>, Expr),
+}
+
+impl Source {
+    /// `&mut xs`、`enumerate(&mut xs)`。
+    fn mutable(&self) -> bool {
+        match self {
+            Source::Path(_, mutable) => *mutable,
+            Source::Enumerate(inner, _) | Source::Reversed(inner, _) | Source::Items(inner) => {
+                inner.mutable()
+            }
+            Source::Zip(sources) => sources.iter().any(Source::mutable),
+            Source::Map(_, inner, _) | Source::Filter(_, inner, _) => inner.mutable(),
+            Source::Value(_) | Source::Range(..) => false,
+        }
+    }
 }
 
 const RANGE_USAGE: &str =
@@ -6759,6 +6792,9 @@ fn own_items(body: &mut Block, places: &mut BTreeMap<String, String>) {
                     };
                 }
             }
+            Instruction::Rebind(name, _) => {
+                places.remove(name);
+            }
             Instruction::If(_, yes, no) => {
                 own_items(yes, places);
                 own_items(no, places);
@@ -6813,6 +6849,82 @@ fn own_items(body: &mut Block, places: &mut BTreeMap<String, String>) {
             _ => {}
         }
         index += 1;
+    }
+}
+/// 代码块里整个赋值的名字，和每个名字第一次赋值的位置。里面定义的函数不算：它有自己的变量。
+fn assigned(
+    body: &mut [(Instruction, SourcePosition)],
+    out: &mut BTreeMap<String, SourcePosition>,
+) {
+    for (instruction, at) in body {
+        match instruction {
+            Instruction::Assign(name, _) => {
+                out.entry(name.clone()).or_insert(*at);
+            }
+            Instruction::If(_, yes, no) => {
+                assigned(yes, out);
+                assigned(no, out);
+            }
+            Instruction::While(_, body)
+            | Instruction::For(_, _, _, body)
+            | Instruction::Each(_, _, _, _, _, body) => assigned(body, out),
+            Instruction::Match(_, arms) => arms.iter_mut().for_each(|(_, arm)| assigned(arm, out)),
+            _ => {}
+        }
+        // `f() catch e:` 的代码块。
+        let _ = visit_instruction_mut(instruction, &mut |expr| {
+            if let Expr::Catch(_, _, body) = expr {
+                assigned(body, out);
+            }
+            Ok(())
+        });
+    }
+}
+/// 给参数、循环变量 `names` 赋值（`s = s.strip()`），同 Python：这个名字从此是新的值，调用者手里的、
+/// 列表里的都不变。第一次赋值就在 `body` 这一层时，那条语句改成 `Rebind`；第一次赋值在里层的代码块
+/// 里、是在原来的值上接着改（`xs += ...`，位置在 `compound` 里），或者名字被里面定义的函数用到时，先在
+/// 开头换成自己的一份（见 `desugar::rebound`），后面的赋值就和 `let mut` 的变量一样。`parameter` 只
+/// 影响报错的说法。
+fn rebind(
+    names: &[String],
+    body: &mut Block,
+    compound: &BTreeSet<SourcePosition>,
+    parameter: bool,
+) {
+    if names.is_empty() {
+        return;
+    }
+    let mut found = BTreeMap::new();
+    assigned(body, &mut found);
+    for name in names {
+        let Some(at) = found.get(name) else { continue };
+        let mut captured = false;
+        let _ = visit_exprs_mut(body, &mut |expr| {
+            if let Expr::Lambda(params, _, body) = expr {
+                let mut roots = BTreeSet::new();
+                block_roots(body, &mut roots);
+                captured |= roots.contains(name) && params.iter().all(|(param, _)| param != name);
+            }
+            Ok(())
+        });
+        let first = body.iter_mut().find_map(|statement| {
+            let mut inner = BTreeMap::new();
+            assigned(std::slice::from_mut(statement), &mut inner);
+            inner.contains_key(name).then_some(statement)
+        });
+        if let Some((statement, position)) = first {
+            let own = captured || compound.contains(position);
+            if let (false, Instruction::Assign(_, value)) = (own, &mut *statement) {
+                if !matches!(value, Expr::Catch(..)) {
+                    let value = std::mem::replace(value, Expr::Bool(false));
+                    *statement = Instruction::Rebind(name.clone(), value);
+                    continue;
+                }
+            }
+        }
+        let own = vec![Expr::Variable(name.clone()), Expr::Bool(parameter)];
+        let own = Expr::Call(crate::desugar::REBIND.into(), own);
+        body.insert(0, (Instruction::Rebind(name.clone(), own), *at));
     }
 }
 fn untail(body: &mut Block, tail: bool, implicit: &BTreeSet<SourcePosition>) {
@@ -8977,6 +9089,19 @@ impl Parser {
         let mut body = self.suite(imports, result, "fn")?;
         untail(&mut body, true, &self.implicit);
         own_items(&mut body, &mut BTreeMap::new());
+        // `&mut` 参数赋值写的是调用者的变量；函数、定长数组和 self 不能换。
+        let names: Vec<String> = params
+            .iter()
+            .filter(|(name, ty)| {
+                name != "self"
+                    && !ty
+                        .borrowable()
+                        .is_some_and(|(_, by_ref)| by_ref == Some(true))
+                    && !matches!(ty, Type::Func(_) | Type::FuncRef(_) | Type::ArrayInt(_))
+            })
+            .map(|(name, _)| name.clone())
+            .collect();
+        rebind(&names, &mut body, &self.compound, true);
         if !self.suspects.is_empty() {
             let mut scope: BTreeSet<String> = self.constants.keys().cloned().collect();
             scope.extend(params.iter().map(|(name, _)| name.clone()));
@@ -9577,6 +9702,7 @@ impl Parser {
                         result: self.result,
                         implicit: BTreeSet::new(),
                         explicit: BTreeSet::new(),
+                        compound: BTreeSet::new(),
                         flat: false,
                         pending: Vec::new(),
                         temps: self.temps,
@@ -9761,7 +9887,16 @@ impl Parser {
             self.looped(Instruction::While(condition, nested), no_break)
         } else if self.keyword("for") {
             let (target, source) = self.loop_head(false)?;
-            let (nested, no_break) = self.loop_suite(imports, result, "for")?;
+            let (mut nested, no_break) = self.loop_suite(imports, result, "for")?;
+            // `for x in &mut xs`：给 x 赋值写的是列表里的元素。`enumerate(&mut xs)` 的序号不是。
+            let names = match (&source, &target) {
+                (Source::Enumerate(..), Target::Tuple(items)) if source.mutable() => {
+                    items[0].names()
+                }
+                _ if source.mutable() => Vec::new(),
+                _ => target.names(),
+            };
+            rebind(&names, &mut nested, &self.compound, false);
             // 循环体先解析完再登记隐藏变量，免得被循环体里的第一条语句拿走。
             let mut before = Vec::new();
             let looped = self.walk(target, source, nested, position, &mut before)?;
@@ -9927,6 +10062,7 @@ impl Parser {
                 {
                     // `x op= e` 等价于 `x = x op e`；下标里不能有调用，保证只求值一次的语义。
                     self.position += width;
+                    self.compound.insert(position);
                     // `xs += range(3)`、`xs += zip(a, b)`：先收成列表。
                     let value = match op == "+" && self.lazy_follows() {
                         true => {
@@ -10516,6 +10652,7 @@ pub fn parse(source: &str) -> Result<Module, String> {
         result: Type::Unit,
         implicit: BTreeSet::new(),
         explicit: BTreeSet::new(),
+        compound: BTreeSet::new(),
         flat,
         pending: Vec::new(),
         temps: 0,
@@ -11078,7 +11215,7 @@ pub fn encode(module: &Module) -> Vec<u8> {
         .map(|(name, constant)| (name, constant.public, &constant.value))
         .collect();
     format!(
-        "ZAM-IR-53\n{declarations:?}\n{constants:?}\n{:?}\n{:?}\n{:?}\n",
+        "ZAM-IR-54\n{declarations:?}\n{constants:?}\n{:?}\n{:?}\n{:?}\n",
         module.type_names, module.imports, module.functions
     )
     .into_bytes()
@@ -11405,7 +11542,9 @@ impl<'a> Checker<'a> {
         let expected = match &statement {
             Instruction::Return(Some(value)) => Some((value, self.result)),
             Instruction::Let(_, _, Some(ty), value) => Some((value, *ty)),
-            Instruction::Assign(path, value) => self.place_type(path).map(|ty| (value, ty)),
+            Instruction::Assign(path, value) | Instruction::Rebind(path, value) => {
+                self.place_type(path).map(|ty| (value, ty))
+            }
             Instruction::AssignField(root, field, value) => self
                 .place_type(&format!("{root}.{field}"))
                 .map(|ty| (value, ty)),
@@ -14985,7 +15124,9 @@ impl<'a> Checker<'a> {
                             },
                         );
                     }
-                    let before = self.locals.clone();
+                    // 循环变量每一轮都是新的，可以移走，不用留到下一轮。
+                    let mut before = self.locals.clone();
+                    before.retain(|name, _| !bound.contains(&name));
                     self.loops.push((before.clone(), Expr::Bool(true)));
                     let outer_frozen = self.frozen.len();
                     for (place, kind) in held {
@@ -15068,7 +15209,8 @@ impl<'a> Checker<'a> {
                             origin: None,
                         },
                     );
-                    let before = self.locals.clone();
+                    let mut before = self.locals.clone();
+                    before.remove(local);
                     // 上界在进入循环前已求值，continue 不需要再检查任何条件。
                     self.loops.push((before.clone(), Expr::Bool(true)));
                     let returns = self.block(nested, result)?;
@@ -15357,6 +15499,28 @@ impl<'a> Checker<'a> {
                     self.expr(expr, ty, &mut loans)?;
                     // Replacing a field cannot reinitialize a moved whole struct.
                     self.binding(local)?;
+                }
+                Instruction::Rebind(local, expr) => {
+                    // 原来的值已经移走也行：`let ys = xs`，再 `xs = []`。
+                    let ty = self
+                        .locals
+                        .get(local)
+                        .ok_or_else(|| format!("unknown variable {local}"))?
+                        .ty;
+                    let ty = ty.borrowable().map_or(ty, |(owned, _)| owned);
+                    self.thawed(local)?;
+                    if !matches!(expr, Expr::Call(call, _) if call == crate::desugar::REBIND) {
+                        self.filled(at, local, expr, ty);
+                    }
+                    self.expr(expr, ty, &mut loans)?;
+                    self.declared.insert(local.clone(), ty);
+                    let binding = Binding {
+                        ty,
+                        mutable: true,
+                        live: true,
+                        origin: None,
+                    };
+                    self.locals.insert(local.clone(), binding);
                 }
                 Instruction::Assign(local, expr) => {
                     let binding = self

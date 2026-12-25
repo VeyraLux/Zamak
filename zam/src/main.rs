@@ -744,7 +744,9 @@ fn classify(message: &str) -> (&'static str, &'static str, Option<&'static str>)
     if message.contains("cannot assign to a slice") || message.contains("cannot delete a slice") {
         return ("ZM900", "unsupported", None);
     }
-    if message.contains("a string cannot be changed in place") {
+    if message.contains("a string cannot be changed in place")
+        || message.contains("an assignment inside a block can't replace it")
+    {
         return ("ZM302", "ownership", None);
     }
     if message.contains("no closing quote on its line") {

@@ -150,7 +150,9 @@ impl Share<'_> {
 
     fn statement(&mut self, instruction: &mut Instruction, live: &mut Live) {
         match instruction {
-            Instruction::Let(name, _, _, value) | Instruction::Assign(name, value) => {
+            Instruction::Let(name, _, _, value)
+            | Instruction::Assign(name, value)
+            | Instruction::Rebind(name, value) => {
                 live.remove(name);
                 self.value(value, true, live);
             }

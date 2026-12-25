@@ -258,7 +258,32 @@ fn main():
 {'pen': 13, 'cup': 10}
 ```
 
-循环进行期间不能增删元素：在上面的循环里写 `names.append(...)` 或 `stock["bag"] = 1` 会报错。需要增删时，走一份副本，例如 `for item in list(stock):`。
+循环变量也可以重新赋值。列表里的值不变，下一轮从下一个元素开始：
+
+```zamak
+fn main():
+    let lines = [" a ", "", "b "]
+    for line in lines:
+        line = line.strip()
+        if not line:
+            continue
+        print(line)
+    for i in range(3):
+        i = i * 10
+        print(i)
+    print(lines)
+```
+
+```text
+a
+b
+0
+10
+20
+[' a ', '', 'b ']
+```
+
+循环进行期间不能增删元素：在遍历 `names`、`stock` 的循环里写 `names.append(...)` 或 `stock["bag"] = 1` 会报错。需要增删时，走一份副本，例如 `for item in list(stock):`。
 
 ## 循环后面的 else
 

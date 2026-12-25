@@ -330,3 +330,107 @@ fn sets_add_test_and_combine() {
         ],
     );
 }
+
+/// 参数和循环变量重新赋值：同 Python，调用者手里的、列表里的都不变。期望值用 CPython 核对过。
+#[test]
+fn parameters_and_loop_variables_take_new_values() {
+    let case = Case::new("arguments", "rebinding");
+    assert_eq!(
+        stdout(&case.run(include_str!("../../examples/values/rebinding.zm"))),
+        "hello-zamak hello ['  Hello Zamak ']\n12\n[95, 88] [70, 95, 88]\na > b > d\na > c\n[]\n10 x = 1\n30 y=2\n[' x = 1 ', '', 'y=2']\n"
+    );
+    let output = case.run(
+        r#"struct Point:
+    x: i64
+
+fn alias(a: i64, b: i64, s: &string, t: &string) -> string:
+    a = b
+    a += 1
+    s = t
+    s += "!"
+    return f"{a} {b} {s} {t}"
+
+fn either(n: i64 | None, flag: bool) -> string:
+    if flag:
+        n = 5
+    if n is None:
+        return "none"
+    return str(n + 1)
+
+fn captured(n: i64) -> i64:
+    fn twice() -> i64:
+        return n * 2
+    let before = twice()
+    n = n + 100
+    return before + twice()
+
+fn moved(p: Point, xs: [i64], again: bool) -> string:
+    let first = xs
+    xs = [9]
+    xs.append(len(first))
+    p = Point(p.x + 1)
+    p.x += 10
+    while again:
+        xs = xs + [0]
+        again = len(xs) < 4
+    return f"{p.x} {xs} {first}"
+
+fn parse(text: &string, total: i64) -> i64!string:
+    text = text.strip()
+    total += int(text)?
+    return total
+
+fn main():
+    let word = "w"
+    print(alias(1, 2, word, "t"), word)
+    print(either(None, False), either(None, True), either(1, False))
+    print(captured(1))
+    let p = Point(1)
+    print(moved(p, [1, 2], True), p.x)
+    print(parse(" 5 ", 1) catch e: 0, parse("x", 1) catch e: 0)
+    let xs = [3, 1, 2]
+    for i in range(len(xs)):
+        i = i * 2
+        print(str(xs[i]) if i < len(xs) else "-", end=" ")
+    for x in xs:
+        while x > 1:
+            x -= 1
+        print(x, end=" ")
+    let mut ys = [1, 2]
+    for i, y in enumerate(&mut ys):
+        i += 1
+        y = y * 10 + i
+    print(xs, ys)
+"#,
+    );
+    assert_eq!(
+        stdout(&output),
+        "3 2 t! t w\nnone 6 2\n204\n12 [9, 2, 0, 0] [1, 2] 1\n6 0\n3 2 - 1 1 1 [3, 1, 2] [11, 22]\n"
+    );
+    rejects(
+        &case,
+        &[
+            // 在 Python 里，这几处会改到调用者的列表，或者要看走了哪条路。
+            (
+                "fn f(xs: &[i64]):\n    xs += [1]\n\nfn main(): f([1])\n",
+                "xs belongs to the caller, so += and an assignment inside a block can't replace it",
+            ),
+            (
+                "fn f(xs: &[i64]):\n    if len(xs) > 1:\n        xs = [1]\n\nfn main(): f([1])\n",
+                "use another name, such as let mut new_xs = copy(xs)",
+            ),
+            (
+                "fn main():\n    for row in [[1], [2]]:\n        row += [3]\n",
+                "row belongs to what the loop walks",
+            ),
+            (
+                "fn f(n: i64):\n    n = \"x\"\n\nfn main(): f(1)\n",
+                "type mismatch: this value is string, but i64 is expected",
+            ),
+            (
+                "fn f(n: i64):\n    let n = 2\n\nfn main(): f(1)\n",
+                "duplicate binding n",
+            ),
+        ],
+    );
+}
