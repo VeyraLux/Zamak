@@ -410,6 +410,16 @@ static size_t zam_utf8_next(const unsigned char *p, size_t n, int64_t *code) {
     *code = c;
     return len;
 }
+// 十进制文本 `d.ddde±xx` 的最后一位数字加一，满十进位；全是 9 时返回 0。
+static int zam_last_digit_up(char *text) {
+    char *p = strchr(text, 'e');
+    while (p > text) {
+        p--;
+        if (*p == '9') *p = '0';
+        else if (*p >= '0' && *p < '9') { ++*p; return 1; }
+    }
+    return 0;
+}
 // f64 的文本，同 Python 的 str(float)：能原样读回的最短十进制；十进制指数在 [-4, 16) 内写成
 // 定点（整数也带 .0），否则写成 1e+16、1.5e-07（指数带符号、至少两位）。out 至少 48 字节，返回长度。
 static size_t zam_f64_text(double x, char *out) {
@@ -422,11 +432,12 @@ static size_t zam_f64_text(double x, char *out) {
     if (bits >> 63) out[length++] = '-';
     if (x == 0) { memcpy(out + length, "0.0", 3); return (size_t)length + 3; }
     if (x == HUGE_VAL || x == -HUGE_VAL) { memcpy(out + length, "inf", 3); return (size_t)length + 3; }
-    for (precision = 1; precision < 17; precision++) {
+    for (precision = 1;; precision++) {
         snprintf(text, sizeof text, "%.*e", precision - 1, x);
-        if (strtod(text, NULL) == x) break;
+        if (precision == 17 || strtod(text, NULL) == x) break;
+        // 2 的整数次幂：下面的邻居只有上面的一半远，最近的十进制可能读回下面那个，末位大一的才读回自己。
+        if (!(bits & 0xFFFFFFFFFFFFFULL) && zam_last_digit_up(text) && strtod(text, NULL) == x) break;
     }
-    snprintf(text, sizeof text, "%.*e", precision - 1, x);
     for (p = text + (text[0] == '-'); *p != 'e'; p++) if (*p != '.') digits[count++] = *p;
     exponent = atoi(p + 1);
     if (exponent >= -4 && exponent < 16) {
