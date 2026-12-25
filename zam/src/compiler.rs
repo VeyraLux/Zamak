@@ -1401,6 +1401,10 @@ pub fn each_bindings(
             )
         }
         (Type::Map(_, SET), true) => return Err("a set has no values; write for x in s".into()),
+        // Python 走的是键，两个名字会去拆键；要值就写出来。
+        (Type::Map(..), true) if !mutable && walk == Walk::Each => {
+            return Err("type mismatch: a dict gives its keys, one at a time, so it cannot fill two loop variables; for the values too, write for k, v in d.items()".into())
+        }
         (Type::Map(key, _), false) => vec![(key.item(), false)],
         (Type::Map(key, value), true) => vec![(key.item(), false), item(value)],
         _ => unreachable!("container type"),
@@ -1780,7 +1784,7 @@ pub enum Collect {
 /// `for` 按什么方式走一个容器。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Walk {
-    /// `for x in xs`、`for k, v in m`，以及把二元组列表拆开的 `for a, b in pairs`。
+    /// `for x in xs`、`for k, v in &mut m`，以及把二元组列表拆开的 `for a, b in pairs`。
     Each,
     /// `for i, x in enumerate(xs)`：第一个名字是从 0 数起的序号。
     Enumerate,
@@ -3491,7 +3495,7 @@ fn derive_json(name: &str, ty: Type) -> Result<Option<Block>, String> {
                             Some("item".into()),
                             "value".into(),
                             false,
-                            Walk::Each,
+                            Walk::Items,
                             vec![(
                                 Instruction::AssignIndex("fields".into(), name, to(var("item"))),
                                 at,

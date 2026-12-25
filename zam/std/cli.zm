@@ -85,7 +85,7 @@ fn read(shape: &json.Json, args: &[string]) -> json.Json!string:
     let mut out: {string: json.Json} = {}
     let mut lists: {string: [json.Json]} = {}
 
-    for field, k in kind:
+    for field, k in kind.items():
         if k == "bool":
             out[copy(field)] = json.Json.Bool(false)
         elif k.starts_with("list:"):
@@ -155,7 +155,7 @@ fn read(shape: &json.Json, args: &[string]) -> json.Json!string:
 
             out[field] = value
 
-    for field, items in lists:
+    for field, items in lists.items():
         out[copy(field)] = json.Json.Array(copy(items))
 
     json.Json.Object(out)
@@ -165,7 +165,7 @@ fn describe(shape: &json.Json, program: &string) -> string!string:
     let positional = if "args" in kind: " [ARGS...]" else: ""
     let mut lines: [string] = [f"usage: {program} [options]{positional}", "", "options:"]
 
-    for field, k in kind:
+    for field, k in kind.items():
         if field == "args":
             continue
 

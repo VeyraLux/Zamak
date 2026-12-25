@@ -78,7 +78,7 @@ fn with_params(url: &string, params: &{string: string}) -> string:
 
     let mut pairs: [string] = []
 
-    for key, value in params:
+    for key, value in params.items():
         pairs.append(f"{quote(key, safe="")}={quote(value, safe="")}")
 
     let joiner = if "?" in url: "&" else: "?"
@@ -204,7 +204,7 @@ fn send(method: &string, url: &string, body: &bytes, headers: &{string: string},
     if len(body) > 0 or method == "POST" or method == "PUT" or method == "PATCH":
         head.push(f"Content-Length: {len(body)}")
 
-    for key, value in headers:
+    for key, value in headers.items():
         head.push(f"{key}: {value}")
 
     conn.send(("\r\n".join(head) + "\r\n\r\n").encode())?
@@ -318,7 +318,7 @@ fn read_request(conn: &net.Conn) -> Request!string:
 fn write_response(conn: &net.Conn, response: &Response) -> !string:
     let mut out: [string] = [f"HTTP/1.1 {response.status} {response.reason}", f"Content-Length: {len(response.body)}", "Connection: close"]
 
-    for key, value in response.headers:
+    for key, value in response.headers.items():
         out.push(f"{key}: {value}")
 
     conn.send(("\r\n".join(out) + "\r\n\r\n").encode())?

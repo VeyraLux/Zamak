@@ -319,6 +319,11 @@ static TABLE: &[(&str, &str)] = &[
     ("a set has no index", "集合没有下标"),
     ("test membership with x in s, and add values with s.add(x)", "用 x in s 判断是否包含，用 s.add(x) 加入"),
     ("a set has no values", "集合只有元素，没有值"),
+    (
+        "a dict gives its keys, one at a time, so it cannot fill two loop variables",
+        "直接遍历字典每次只得到一个键，填不满两个循环变量",
+    ),
+    ("for the values too, write for k, v in d.items()", "也要值，就写 for k, v in d.items()"),
     ("write for x in s", "写 for x in s"),
     ("unsupported set literal", "不支持的集合字面量"),
     ("a set holds numbers, booleans, strings, and tuples of them, such as (x, y)", "集合里能放数字、布尔值、字符串，以及它们组成的元组，例如 (x, y)"),

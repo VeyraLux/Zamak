@@ -10,7 +10,7 @@ fn main() -> !string:
     for word in text.words():
         counts[word] = counts.get(word, 0) + 1
     let mut best = 0
-    for word, n in counts:
+    for word, n in counts.items():
         if n > best: best = n
     io.eprintln(f"TIME {fmt.fixed((time.monotonic() - t0) * 1000.0, 3)}")
     print(len(counts))

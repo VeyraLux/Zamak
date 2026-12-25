@@ -12,7 +12,7 @@ fn main():
 
     let mut prices = {"tea": 3.5, "cake": 4.0}
 
-    for name, price in &prices:
+    for name, price in prices.items():
         println(f"{name} costs {price}")
 
     for name, price in &mut prices:

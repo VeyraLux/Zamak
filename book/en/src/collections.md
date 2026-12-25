@@ -336,7 +336,7 @@ True
 - `m.keys()` and `m.values()` return lists in insertion order.
 - `{**a, **b, "k": 1}` makes a new map from others. Where a key repeats, the last value counts.
 
-Loop over keys with `for k in m`, or over keys and values with `for k, v in m.items()`. `for k, v in m` does the same.
+Loop over keys with `for k in m`, or over keys and values with `for k, v in m.items()`. To change the values in place, write `for k, v in &mut m`.
 
 ### Count things
 

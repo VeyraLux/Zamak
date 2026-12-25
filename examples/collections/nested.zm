@@ -37,7 +37,7 @@ fn main():
 
         groups[&first].push(string.copy(word))
 
-    for letter, group in &groups:
+    for letter, group in groups.items():
         let joined = string.join(group, ",")
         println(f"{letter}: {joined}")
 

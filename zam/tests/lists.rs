@@ -417,7 +417,7 @@ fn indexed_pair_and_mutable_loops() {
         "0: zero\n1: one\n2: two\ntea costs 3.5\ncake costs 4.0\n{'tea': 7.0, 'cake': 8.0}\n[10, 20, 30]\n['0-amy', '1-bob']\n[Item(name='pen', qty=2), Item(name='cup', qty=6)]\n"
     );
     // 删除过的字典项被跳过；break/continue 与 &mut 一起用；整数键的字典。
-    let output = case.run("fn main():\n    let mut m = {1: 10, 2: 20, 3: 30}\n    m.remove(2)\n    for k, v in &mut m:\n        if k == 3: continue\n        v += 1\n    for k, v in &m: println(f\"{k}={v}\")\n    let mut xs: [i64] = [5, 6, 7]\n    for i, x in enumerate(&mut xs):\n        if i == 2: break\n        x = -x\n    println(xs)\n");
+    let output = case.run("fn main():\n    let mut m = {1: 10, 2: 20, 3: 30}\n    m.remove(2)\n    for k, v in &mut m:\n        if k == 3: continue\n        v += 1\n    for k, v in m.items(): println(f\"{k}={v}\")\n    let mut xs: [i64] = [5, 6, 7]\n    for i, x in enumerate(&mut xs):\n        if i == 2: break\n        x = -x\n    println(xs)\n");
     assert_eq!(stdout(&output), "1=11\n3=30\n[-5, -6, 7]\n");
     for (body, message) in [
         (
@@ -437,11 +437,15 @@ fn indexed_pair_and_mutable_loops() {
             "borrowed by an enclosing for loop",
         ),
         (
-            "let m = {\"a\": 1}\n    for x, x in &m: pass",
+            "let m = {\"a\": 1}\n    for x, x in m.items(): pass",
             "duplicate binding x",
         ),
         (
-            "let m = {\"a\": 1}\n    for k, v in &m:\n        v = 2",
+            "let m = {\"a\": 1}\n    for k, v in m: pass",
+            "a dict gives its keys, one at a time, so it cannot fill two loop variables; for the values too, write for k, v in d.items()",
+        ),
+        (
+            "let m = {\"a\": 1}\n    for k, v in m.items():\n        v = 2",
             "cannot assign immutable value v",
         ),
         (

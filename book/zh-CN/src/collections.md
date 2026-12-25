@@ -336,7 +336,7 @@ True
 - `m.keys()` 和 `m.values()` 按插入顺序返回列表。
 - `{**a, **b, "k": 1}` 用别的字典拼出一个新字典，键重复时后面的值算数。
 
-用 `for k in m` 遍历键，用 `for k, v in m.items()` 同时遍历键和值；`for k, v in m` 也一样。
+用 `for k in m` 遍历键，用 `for k, v in m.items()` 同时遍历键和值。要就地修改值，写 `for k, v in &mut m`。
 
 ### 计数
 
