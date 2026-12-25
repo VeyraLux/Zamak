@@ -140,7 +140,7 @@ fn main():
     println(area(&e))
 ```
 
-`match` must cover every variant or end with `_`. `Option[T]` is built in, with variants `Option.Some(v)` and `Option.None`, which you can write as `None`; `x is None` tests for it. Where `Option[T]` is expected, a `T` value becomes `Option.Some(value)`; borrows and `==` operands aren't wrapped.
+`match` must cover every variant or end with `_`. `Option[T]` is built in, with variants `Option.Some(v)` and `Option.None`, which you can write as `None`; `x is None` tests for it. After a test, a variable or field path that can't be `None` has type `T`, until something may change it. Where `Option[T]` is expected, a `T` value becomes `Option.Some(value)`, on one side of `==` and `!=` too; borrowed lists, maps, and structs aren't wrapped.
 
 See [Enums, Option and match](enums.md).
 

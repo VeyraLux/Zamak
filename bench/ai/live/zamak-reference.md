@@ -147,7 +147,7 @@ fn main():
         None: println("missing")
 ```
 
-`struct Name[T]` and `enum Name[T]` take type parameters; write the type as `Stack[string]` or `Option[i64]`. A constructor infers the type arguments from its values; when it cannot (`Option.None`, `Stack(items: [])`), annotate the variable or rely on the parameter or return type. `Option[T]` is built in, with variants `Some(value)` and `None`, plus helper methods `is_some() -> bool`, `is_none() -> bool`, `unwrap() -> T` (consumes `Option[T]` and stops on `None`), and `unwrap_or(fallback: T) -> T` (consumes `Option[T]`). As with Python's `Optional`, a `T` value is accepted wherever `Option[T]` is expected and becomes `Option.Some(value)`: arguments (`f(due="today")` for `due: Option[string] = Option.None`), struct fields, `let x: Option[i64] = 5`, return values, assignment, list and dict elements. Borrows (`&string`) and `==` operands are not wrapped: compare with `x == Option.Some(5)`.
+`struct Name[T]` and `enum Name[T]` take type parameters; write the type as `Stack[string]` or `Option[i64]`. A constructor infers the type arguments from its values; when it cannot (`Option.None`, `Stack(items: [])`), annotate the variable or rely on the parameter or return type. `Option[T]` is built in, with variants `Some(value)` and `None`, plus helper methods `is_some() -> bool`, `is_none() -> bool`, `unwrap() -> T` (consumes `Option[T]` and stops on `None`), and `unwrap_or(fallback: T) -> T` (consumes `Option[T]`). As with Python's `Optional`, a `T` value is accepted wherever `Option[T]` is expected and becomes `Option.Some(value)`: arguments (`f(due="today")` for `due: Option[string] = Option.None`), struct fields, `let x: Option[i64] = 5`, return values, assignment, list and dict elements. Borrows (`&string`, `&[i64]`) are not wrapped.
 
 ## Function values
 
@@ -185,7 +185,7 @@ else:
     println("positive")
 ```
 
-- Conditions follow Python: `0`, `0.0`, `""` and empty lists, maps and sets are false; a struct uses `__bool__` or `__len__`. `name or "guest"` and `xs and ys` give one of the two values (same type on both sides); `bool(x)` gives a `bool`. An `Option`, a tuple or a plain struct in a condition is an error; test an `Option` with `x is None` / `x is not None`. A single `=` in a condition is an error. There is no `else if`; write `elif`.
+- Conditions follow Python: `0`, `0.0`, `""` and empty lists, maps and sets are false; a struct uses `__bool__` or `__len__`. `name or "guest"` and `xs and ys` give one of the two values (same type on both sides); `bool(x)` gives a `bool`. An `Option` is false when it's `None` or holds a false value. A tuple or a plain struct in a condition is an error. A single `=` in a condition is an error. There is no `else if`; write `elif`.
 - Comparisons chain: `0 <= i < len(xs)`; the middle value is evaluated once.
 - To choose a value, write `let v = a if c else b` (as in Python) or `let v = if c: a elif d: b else: e`; it needs `else`, and each branch is a single expression.
 - `while cond:`, `break`, `continue`. An `else:` after a `for` or `while` loop runs if there was no `break`, as in Python.
@@ -199,7 +199,7 @@ else:
 - A function that can fail declares `-> T!string` (returns T or an error message) or `-> !string` (only fails).
 - `fail "message"` returns an error. Interpolation works: `fail f"bad line {n}"`.
 - `call()?` returns the error to the caller (the current function must also be declared `!string`).
-- `None` is short for `Option.None`, and an `Option` prints as the value inside or `None`: `return None`, `let mut best: Option[i64] = None`, `x is None`, `x is not None`.
+- `None` is short for `Option.None`, and an `Option` prints as the value inside or `None`: `return None`, `let mut best: Option[i64] = None`, `x is None`, `x is not None`. After such a test, a variable or field is the value inside, as in Python: `if v is None: return 0`, then `v + 1`; `if best is None or x > best: best = x`. Without a test, `v + 1` is an error (`v may be None here`). `d.get(k) or "none"` and `d.get(k) == 5` work.
 - `call() catch e: value` uses `value` when the call fails, as in `let port = int(text) catch e: 8080` or `let home = env.var("HOME") catch e: "unknown"`; the value must be a single expression on the same line.
 - `call() catch e:` followed by an indented block handles the error in place; `e` is the error value. When the call's value is used (`let v = f() catch e:`), the block must end every path with `return` or `fail` (or `break`/`continue` inside a loop). When the call has no value or stands alone as a statement, the program continues after the block.
 - The error type can also be a struct or an enum: `fn parse(t: &string) -> i64!ParseError`, `fail ParseError.Empty`, and `match e:` inside `catch`. `?` only passes an error to a function with the same error type; convert others in a `catch` block.

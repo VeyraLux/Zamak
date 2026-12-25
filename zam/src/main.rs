@@ -5,6 +5,7 @@ mod doc;
 mod lsp;
 mod math;
 mod mcp;
+mod narrow;
 mod native;
 mod package;
 mod project;

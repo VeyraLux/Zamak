@@ -6,10 +6,9 @@ use crate::compiler::{
     index_steps, instance_explicit, instance_of, is_bytes, is_string, item_type, items_call,
     items_of, key_elem, keyed_call, keyed_method_call, keyed_receiver, lambda_body, lambda_prints,
     lent_item, linked_tuple, loop_list, map_items, membership, method_args, method_signature, nest,
-    nested, numeric, option_inner, overload, promote, record_id, record_method_explicit,
-    record_method_with, record_order, sort_by_type, splits_keys, string_method, terminates,
-    tuple_fields, Block, Elem, Expr, Instruction, Module, Pattern, Receiver, Type, Walk, COPY,
-    DOT_STEP, EMIT, SET, STEP,
+    nested, numeric, overload, promote, record_id, record_method_explicit, record_method_with,
+    record_order, sort_by_type, splits_keys, string_method, terminates, tuple_fields, Block, Elem,
+    Expr, Instruction, Module, Pattern, Receiver, Type, Walk, COPY, DOT_STEP, EMIT, SET, STEP,
 };
 use crate::project::Result;
 use std::collections::BTreeMap;
@@ -7604,6 +7603,9 @@ impl<'a> Generator<'a> {
     }
     /// 按形参类型传值：owned 移交，标量按值，借用传指针（调用还未发出时把待标记移走的 C 变量先记进 taken）。
     fn argument_taken(&mut self, arg: &Expr, ty: Type, taken: &mut Vec<String>) -> String {
+        if let Some(whole) = crate::narrow::whole(self, arg, ty) {
+            return self.argument_taken(&whole, ty, taken);
+        }
         // 列表字面量借给 `&[T]`：按形参的元素类型生成临时列表，语句结束时释放。
         if let (Expr::MapLit(_), Type::MapRef(key, value, false)) = (arg, ty) {
             let value = self.expr_as(arg, Type::Map(key, value));
@@ -7725,14 +7727,12 @@ impl<'a> Generator<'a> {
                 return self.scalar(&format!("*{pointer}"), ty);
             }
         }
+        if let Some(whole) = crate::narrow::whole(self, expr, ty) {
+            return self.expr_as(&whole, ty);
+        }
         // 期望 `Option[T]`、给的是 `T` 的值：按 `Option.Some(值)` 生成，同检查器。
-        if option_inner(ty).is_some() {
-            if let Some(wrapped) = self
-                .known_type(expr)
-                .and_then(|found| auto_some(expr, found, ty))
-            {
-                return self.expr_as(&wrapped, ty);
-            }
+        if let Some(wrapped) = auto_some(expr, || self.known_type(expr), ty) {
+            return self.expr_as(&wrapped, ty);
         }
         // 期望接口值、给的是具体类型：把值移到堆上，配上这个具体类型的虚表。
         if let Type::Record(interface) = ty {
@@ -9237,7 +9237,8 @@ impl<'a> Generator<'a> {
             return combined.unwrap_or(Type::Int);
         }
         if op == "&&" || op == "||" {
-            return self.value_type(left);
+            let left = self.value_type(left);
+            return crate::desugar::chosen(op, left, || self.known_type(right));
         }
         // 自己看不出类型的构造（`Option.None == x`）用 known_type，不会 panic。
         let left_ty = match crate::compiler::operator_method(op) {

@@ -35,7 +35,7 @@ Zamak 尽可能沿用 Python 的名字和规则。这篇附录列出哪些与 Py
 | `def norm(self):` | `fn norm(&self) -> f64:` | `&self`、`&mut self` 或 `self` 说明方法怎样使用这个值。 |
 | `def __add__(self, other):` | `fn __add__(&self, other: &Vec2) -> Vec2:` | 运算符调用的方法和 Python 相同，`__str__` 决定值显示成什么样。 |
 | `2 ** 100` | `bigint.from_int(2).pow(100)` | `i64` 大小固定；`std/bigint` 和 Python 的 `int` 一样没有上限。 |
-| `None`、`x is None` | 相同；类型是 `Option[T]` | 不会误用缺失的值。`Option` 不能直接写 `if x:`，要写 `if x is not None:`。 |
+| `None`、`x is None` | 相同；类型是 `Option[T]` | `if x is not None:` 之后，`x` 直接当值用。没判断就用会报错。 |
 | `def f(x: Optional[int] = None)`，调用 `f(x=5)` | `fn f(x: Option[i64] = None)`，调用 `f(x=5)` | 相同：普通的值会变成 `Option.Some(5)`。 |
 | `raise ValueError("bad")` | `fail "bad"`，函数声明为 `-> T!string` | 失败是类型的一部分。 |
 | `try: ... except ValueError as e:` | `call() catch e:` | 在出错的地方就地处理。 |

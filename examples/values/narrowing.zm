@@ -1,0 +1,43 @@
+# 判断过不是 None 之后，变量和字段就能直接当里面的值用，同 Python。
+struct User:
+    name: string
+    email: Option[string]
+    age: Option[i64]
+
+fn describe(user: &User) -> string:
+    if user.email is None:
+        return user.name + " has no email"
+
+    return user.name + " <" + user.email.lower() + ">"
+
+fn oldest(users: &[User]) -> Option[i64]:
+    let mut best: Option[i64] = None
+
+    for user in users:
+        if user.age is not None and (best is None or user.age > best):
+            best = user.age
+
+    return best
+
+fn main():
+    let users = [User("Ada", "ADA@example.com", 36), User("Lin", None, None), User("Kai", "kai@example.com", 41)]
+
+    for user in users:
+        print(describe(user), user.age or 0)
+
+    let best = oldest(users)
+
+    if best is not None:
+        print("in ten years:", best + 10)
+
+    # 条件里的 None、0 和空字符串都是假；要区分 0 和 None，写 is None。
+    let stock = {"apple": 3, "pear": 0}
+
+    for name in ["apple", "pear", "fig"]:
+        let count = stock.get(name)
+
+        if count is None:
+            print(name, "is not sold here")
+            continue
+
+        print(name, count, "in stock" if count else "sold out")

@@ -4,7 +4,8 @@
 use crate::compiler::{
     auto_borrow, call_field, char_at, copied, copy_of, hidden_step, index_steps, is_string,
     item_type, literal_sequence, option_inner, place_at, stepped, tuple_fields, Collect, Expr,
-    Instruction, Type, Walk, DIVMOD, EMIT, NO_POSITION, SET, SORT_MODULE, STEP, SUM_FROM, SWAP,
+    Instruction, Type, Walk, DIVMOD, EMIT, NO_POSITION, OPTION, SET, SORT_MODULE, STEP, SUM_FROM,
+    SWAP,
 };
 
 /// 改写时要问的类型。检查器与生成器各自实现；答不上来（没有这个变量、类型不对）时是 None，
@@ -28,6 +29,7 @@ pub trait Scope {
     fn type_name(&self, ty: Type) -> String;
 }
 
+use crate::narrow::PAYLOAD;
 use crate::{collections, math, sharing, strings};
 
 /// 解析器给 zip、reversed 的每个来源套上的记号：`let $for0 = $seq(来源)`，见 `sequence`。
@@ -294,6 +296,9 @@ pub fn rewrite(scope: &dyn Scope, expr: &Expr) -> Rewritten {
         Expr::Unary('b', value) => Some(truth(scope, value)),
         Expr::Binary(op, left, right) if op == "&&" || op == "||" => {
             choice(scope, op == "||", left, right)
+        }
+        Expr::Binary(op, left, right) if op == "==" || op == "!=" => {
+            option_equal(scope, op, left, right).map(Ok)
         }
         Expr::Binary(op, left, right)
             if op == "*" && !literal_sequence(left) && !literal_sequence(right) =>
@@ -694,7 +699,8 @@ fn truth(scope: &dyn Scope, value: &Expr) -> Result<Expr, String> {
         }
         ty if ty.container().is_some() => filled(call_on(value, "len", Vec::new())),
         ty if option_inner(ty).is_some() => {
-            return Err("type mismatch: an Option is not a condition, because Some(0) and None would look the same; write x is not None, or give a default first with x.unwrap_or(0)".into())
+            let inner = option_inner(ty).expect("guarded");
+            return filled_option(scope, value, inner);
         }
         Type::Record(_) if scope.has_method(ty, "__bool__") => {
             call_on(value, "__bool__", Vec::new())
@@ -712,6 +718,69 @@ fn truth(scope: &dyn Scope, value: &Expr) -> Result<Expr, String> {
     })
 }
 
+/// 条件里的 Option：None 是假，否则看里面的值，同 Python。
+fn filled_option(scope: &dyn Scope, value: &Expr, inner: Type) -> Result<Expr, String> {
+    let Some(path) = path_of(value) else {
+        let hidden = hidden(scope, "or");
+        let kept = auto_borrow(value).unwrap_or_else(|| value.clone());
+        let test = Expr::Unary('b', Box::new(Expr::Variable(hidden.clone())));
+        let first = Instruction::Let(hidden, false, None, kept);
+        return Ok(block_value(vec![first], test));
+    };
+    let some = Expr::Method(path.clone(), "is_some".into(), Vec::new());
+    let plain = matches!(inner, Type::Record(_))
+        && option_inner(inner).is_none()
+        && !scope.has_method(inner, "__bool__")
+        && !scope.has_method(inner, "__len__");
+    // 没有 `__bool__`、`__len__` 的结构体总是真的。
+    if plain {
+        return Ok(some);
+    }
+    let held = truth(scope, &place(&format!("{path}.{PAYLOAD}")))?;
+    Ok(binary("&&", some, held))
+}
+
+/// 变量或字段的路径，按检查器看到的写法。
+fn path_of(value: &Expr) -> Option<String> {
+    match value {
+        Expr::Variable(path) | Expr::Borrow(path, _) => Some(path.clone()),
+        Expr::Field(root, field) => Some(format!("{root}.{field}")),
+        _ => None,
+    }
+}
+
+/// `v == 5`，v 是 `Option[i64]`：和 `Option.Some(5)` 比，None 不等于任何值，同 Python。
+fn option_equal(scope: &dyn Scope, op: &str, left: &Expr, right: &Expr) -> Option<Expr> {
+    let ours = scope.owned_type(left)?;
+    let theirs = scope.owned_type(right)?;
+    let some = |value: &Expr, ty: Type| {
+        let value = match auto_borrow(value) {
+            Some(borrow) if !copied(ty) => copy_of(borrow),
+            _ => value.clone(),
+        };
+        Expr::Variant(OPTION.into(), "Some".into(), vec![value])
+    };
+    if option_inner(ours) == Some(theirs) {
+        return Some(binary(op, left.clone(), some(right, theirs)));
+    }
+    (option_inner(theirs) == Some(ours)).then(|| binary(op, some(left, ours), right.clone()))
+}
+
+/// `a or b`、`a and b` 的类型：同左边；`d.get(k) or "guest"` 是里面的值的类型。
+pub fn chosen(op: &str, left: Type, right: impl Fn() -> Option<Type>) -> Type {
+    let owned = |ty: Type| ty.borrowable().map_or(ty, |(owned, _)| owned);
+    let left = owned(left);
+    match option_inner(left).filter(|_| op == "||") {
+        Some(inner) if right().is_some_and(|right| fits(inner, owned(right))) => inner,
+        _ => left,
+    }
+}
+
+/// `ty` 的位置能放 `found` 的值：类型相同，或者小数的位置给了整数。
+fn fits(ty: Type, found: Type) -> bool {
+    ty == found || ty == Type::Float && found == Type::Int
+}
+
 /// 当值用的 `a or b`、`a and b`：结果是两个值之一（`name or "guest"`）。两边都是 bool 时就是普通的
 /// 逻辑运算，不改写。左边不是变量、字段这类现成的位置时，先存进隐藏变量，只求一次。
 fn choice(scope: &dyn Scope, or: bool, left: &Expr, right: &Expr) -> Rewritten {
@@ -722,10 +791,10 @@ fn choice(scope: &dyn Scope, or: bool, left: &Expr, right: &Expr) -> Rewritten {
         return None;
     }
     let other = other?;
-    if other != ty && !(ty == Type::Float && other == Type::Int) {
-        if option_inner(ty) == Some(other) && or {
-            return Some(Err("type mismatch: write x.unwrap_or(default) to replace None, because x or default would also replace 0 and empty values".into()));
-        }
+    // `d.get(k) or "guest"`：左边为真时是里面的值。
+    let held = or && option_inner(ty).is_some_and(|inner| fits(inner, other));
+    let ty = option_inner(ty).filter(|_| held).unwrap_or(ty);
+    if !fits(ty, other) {
         return Some(Err(format!(
             "type mismatch: {word} gives one of its two values, so both sides need the same type, but they are {} and {}; for a yes-or-no answer, wrap each side in bool(...)",
             scope.type_name(ty),
@@ -737,16 +806,27 @@ fn choice(scope: &dyn Scope, or: bool, left: &Expr, right: &Expr) -> Rewritten {
         Some(borrow) if !copied(ty) => copy_of(borrow),
         _ => side.clone(),
     };
+    // 左边的值：Option 时是它装着的那个。
+    let taken = |left: &Expr| match path_of(left) {
+        Some(path) if held => place(&format!("{path}.{PAYLOAD}")),
+        _ => left.clone(),
+    };
     let pick = |left: &Expr| {
         let test = Expr::Unary('b', Box::new(left.clone()));
         let (yes, no) = match or {
-            true => (value(left), value(right)),
+            true => (value(&taken(left)), value(right)),
             false => (value(right), value(left)),
         };
         Expr::If(Box::new(test), Box::new(yes), Box::new(no))
     };
-    if auto_borrow(left).is_some() || matches!(left, Expr::Int(_) | Expr::Float(_) | Expr::Text(_))
-    {
+    let ready = match held {
+        true => path_of(left).is_some(),
+        false => {
+            auto_borrow(left).is_some()
+                || matches!(left, Expr::Int(_) | Expr::Float(_) | Expr::Text(_))
+        }
+    };
+    if ready {
         return Some(Ok(pick(left)));
     }
     let hidden = hidden(scope, "or");
@@ -754,7 +834,7 @@ fn choice(scope: &dyn Scope, or: bool, left: &Expr, right: &Expr) -> Rewritten {
     let kept = Expr::Variable(hidden.clone());
     let test = Expr::Unary('b', Box::new(kept.clone()));
     let (yes, no) = match or {
-        true => (kept, value(right)),
+        true => (taken(&kept), value(right)),
         false => (value(right), kept),
     };
     let pick = Expr::If(Box::new(test), Box::new(yes), Box::new(no));

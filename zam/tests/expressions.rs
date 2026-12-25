@@ -450,8 +450,167 @@ fn tuples_and_multiple_returns() {
         .contains("tuples hold owned values; copy borrowed values first, such as copy(p)"));
 }
 
+/// 判断过不是 None 的变量和字段就是里面的值，直到它可能又变了。期望值用 CPython 3.13 核对过。
+/// 判断错了会读到空的内容，所以每一种“可能又变了”都要报错。
+#[test]
+fn a_checked_option_is_its_value() {
+    let case = Case::new("expressions", "narrowing");
+    assert_eq!(
+        stdout(&case.run(include_str!("../../examples/values/narrowing.zm"))),
+        "Ada <ada@example.com> 36\nLin has no email 0\nKai <kai@example.com> 41\nin ten years: 51\napple 3 in stock\npear 0 sold out\nfig is not sold here\n"
+    );
+    let output = case.run(
+        r#"struct Slot:
+    item: Option[string]
+    size: Option[i64]
+    uses: i64
+
+    fn clear(&mut self):
+        self.item = None
+
+    fn count(&self) -> i64:
+        return self.uses
+
+struct Node:
+    name: string
+    next: Option[string]
+
+fn lookup(n: i64) -> Option[i64]:
+    if n % 3 == 0:
+        return None
+    return n * 10
+
+fn empty(slot: &mut Slot):
+    slot.size = None
+
+fn double(v: Option[i64]) -> i64:
+    if v is None:
+        return 0
+    return v * 2
+
+fn walk():
+    let nodes = {"a": Node("A", "b"), "b": Node("B", "c"), "c": Node("C", None)}
+    let mut at: Option[string] = "a"
+    while at is not None:
+        print(nodes[at].name, end=" ")
+        at = nodes[at].next
+    print("done")
+
+fn loops():
+    let mut v = lookup(1)
+    while True:
+        if v is not None:
+            break
+        v = 5
+    print(v + 1)
+    let mut n = 0
+    let mut last: Option[i64] = None
+    for i in range(1, 6):
+        if last is not None:
+            n += last
+        last = lookup(i)
+        if last is None:
+            continue
+        n += last
+    print(n)
+    let found = [lookup(i) for i in range(5)]
+    print([w // 10 for w in found if w is not None], sum(w or 1 for w in found))
+
+fn fields():
+    let mut slot = Slot("pen", 4, 1)
+    if slot.item is not None and slot.size is not None and len(slot.item) < slot.size:
+        print(slot.item.upper(), slot.size - 1, slot.count())
+        slot.clear()
+        print(slot.item is None, slot.size is None)
+        empty(&mut slot)
+    print(slot.item is None, slot.size is None)
+    slot.item = "cup"
+    print(slot.item + "s")
+
+fn closures():
+    let mut v = lookup(2)
+    fn forget():
+        v = None
+    if v is not None:
+        forget()
+    print(v is None)
+    let base = lookup(1)
+    if base is None:
+        return
+    let add = fn(x: i64) -> i64: x + base
+    print(add(3), list(map(fn(x): x * base, [1, 2])))
+
+fn main():
+    walk()
+    loops()
+    fields()
+    closures()
+    print(double(None), double(4))
+    let d = {"a": "", "b": "x"}
+    for k in ["a", "b", "c"]:
+        let v = d.get(k)
+        print(v or "none", d.get(k) or "none", not v, v == "x", v != "x", "x" == v, end="; ")
+    print()
+    let mut xs: Option[[i64]] = None
+    if xs is None:
+        xs = []
+    xs.append(4)
+    xs += [5]
+    print(xs, len(xs), xs[-1], 4 in xs, [x + 1 for x in xs])
+    let mut a = lookup(1)
+    let mut b = lookup(3)
+    a, b = b, a
+    print(a is None, b if b is not None else 0)
+    let c = lookup(4)
+    assert c is not None
+    print(c + 1, max(c, 3), f"{c:>4}")
+"#,
+    );
+    assert_eq!(
+        stdout(&output),
+        "A B C done\n11\n190\n[1, 2, 4] 72\nPEN 3 1\nTrue False\nTrue True\ncups\nTrue\n13 [10, 20]\n0 8\nnone none True False True False; x x False True False True; none none True False True False; \n[4, 5] 2 5 True [5, 6]\nTrue 10\n41 40   40\n"
+    );
+    for body in [
+        "print(v + 1)",
+        "print(v.upper())",
+        "if v is None: print(1)\n    print(v + 1)",
+        "if v is None: print(v + 1)",
+        "if v is not None or w is not None: print(v + 1)",
+        "if not (v is None and w is None): print(v + 1)",
+        "if v:\n        v = w\n        print(v + 1)",
+        "if v is not None:\n        v, w = w, v\n        print(v + 1)",
+        "if v is not None:\n        for i in range(2):\n            print(v + 1)\n            v = w",
+        "while v is not None:\n        if v > 1: break\n        v = w\n    print(v + 1)",
+        "if v is not None:\n        fn drop():\n            v = None\n        drop()\n        print(v + 1)",
+        "if p.x is not None:\n        p.clear()\n        print(p.x + 1)",
+        "if p.x is not None:\n        reset(&mut p)\n        print(p.x + 1)",
+        "if p.x is not None:\n        p = P(None)\n        print(p.x + 1)",
+        "take(v)",
+        "let n: i64 = v",
+        "print(1 if v > 0 else 2)",
+        "for i in range(v): pass",
+        "let f = fn(x: i64) -> i64: x + v",
+        "print(int(v), [1, 2][v])",
+        "let xs = [1, v]",
+        "print(f\"{v:>5}\")",
+        "print(\"abc\".find(v))",
+        "print(p.scaled(v))",
+    ] {
+        let source = format!("struct P:\n    x: Option[i64]\n    fn clear(&mut self):\n        self.x = None\n    fn scaled(&self, n: i64) -> i64: n\nfn reset(p: &mut P):\n    p.x = None\nfn take(n: i64): print(n)\nfn main():\n    let d = {{\"a\": 1}}\n    let mut v = d.get(\"a\")\n    let mut w = d.get(\"b\")\n    let mut p = P(1)\n    w = d.get(\"c\")\n    p.x = w\n    {body}\n");
+        let output = case.run(&source);
+        assert!(!output.status.success(), "accepted {source}");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        let name = if body.contains("p.x") { "p.x" } else { "v" };
+        let wanted = format!("{name} may be None here; check it first with if {name} is not None:, or write {name}.unwrap_or(default)");
+        assert!(stderr.contains(&wanted), "{source}: {stderr}");
+    }
+    let output = case.run("fn main():\n    let d = {\"a\": 1}\n    print(d.get(\"a\") + 1)\n");
+    assert!(String::from_utf8_lossy(&output.stderr)
+        .contains("this value may be None; store it with let v = ..."));
+}
+
 /// 条件按 Python 的规则看真假；`or`、`and` 的结果是两个值之一，左边只求一次；`is None`。
-/// Option、元组和没有 `__bool__` 的结构体永远不会“为假”，写成条件是笔误，要报错。
+/// 元组和没有 `__bool__` 的结构体永远不会“为假”，写成条件是笔误，要报错。
 #[test]
 fn conditions_take_any_value() {
     let case = Case::new("expressions", "truth");
@@ -465,13 +624,8 @@ fn conditions_take_any_value() {
         "full False False True\ncall \ncall b\nb\ncall \ne\nn n 4 5 1.5\n30 [10, 20, 30] {3: 4}\n"
     );
     for (body, message) in [
-        ("if o: pass", "an Option is not a condition"),
         ("if not (1, 2): pass", "always true"),
         ("if P(1): pass", "this value is P, which is always true"),
-        (
-            "print(o or 5)",
-            "write x.unwrap_or(default) to replace None",
-        ),
         (
             "print(1 or \"a\")",
             "both sides need the same type, but they are i64 and string",
@@ -800,17 +954,13 @@ fn main():
         stdout(&case.run(source)),
         "7\n4 None\n8 None\n5 3\n5 0\nzam world\nTrue False\nP(x=4)\n('t', 2)\n"
     );
-    // Never wrapped: a borrowed list (it would need a copy), `==` (a comparison never quietly
-    // means something else), a value of another type, and a `&Option[T]` parameter.
+    // Never wrapped: a borrowed list (it would need a copy), a value of another type, and a
+    // `&Option[T]` parameter.
     // A wrapped list moves, as it does into a `[i64]` parameter.
     for (source, message) in [
         (
             "fn keep(s: &[i64]) -> Option[[i64]]:\n    s\n\nfn main(): println(keep([1]))\n",
             "cannot move borrowed value s",
-        ),
-        (
-            "fn main():\n    let x: Option[i64] = 5\n    println(x == 5)\n",
-            "== compares two values of the same type",
         ),
         (
             "fn main():\n    let x: Option[i64] = \"a\"\n    println(x)\n",

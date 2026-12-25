@@ -173,7 +173,57 @@ Guido is missing
 
 因为结果是 `Option[i64]` 而不是 `i64`，你不会不小心把它当数字用。`match` 迫使你决定值不存在时该怎么办。
 
-`None` 是 `Option.None` 的简写。判断有没有值，写 `x is None` 或 `x is not None`。对 `Option` 直接写 `if x:` 会报错，因为它分不清“没有值”和 `0`。
+### 判断 None
+
+`None` 是 `Option.None` 的简写。判断有没有值，写 `x is None` 或 `x is not None`，同 Python。判断过之后，变量或字段就能直接当里面的值用：
+
+```zamak
+struct User:
+    name: string
+    email: Option[string]
+
+fn describe(user: &User) -> string:
+    if user.email is None:
+        return user.name + " has no email"
+    return user.name + " <" + user.email.lower() + ">"
+
+fn main():
+    println(describe(User("Ada", "ADA@example.com")))
+    println(describe(User("Lin", None)))
+    let stock = {"apple": 3, "pear": 0}
+    for name in ["apple", "fig"]:
+        let count = stock.get(name)
+        if count is not None:
+            println(name, count + 1)
+        else:
+            println(name, "is not sold here")
+```
+
+```text
+Ada <ada@example.com>
+Lin has no email
+apple 4
+fig is not sold here
+```
+
+`if`、`elif`、`while`、`and`、`or`、`not`、`a if c else b`、`assert`，以及提前的 `return`、`break`、`continue`，Zamak 都看得懂。给变量重新赋值，或者调用了会改它的方法之后，它可能又是 `None`，这时要重新判断：
+
+```zamak,ignore
+fn main():
+    let stock = {"apple": 3}
+    let count = stock.get("apple")
+    println(count + 1)
+```
+
+```text
+错误[ZM200]：类型不匹配：count 在这里可能是 None；先用 if count is not None: 判断，或者写 count.unwrap_or(默认值)
+ --> main.zm:4:5
+  |
+4 |     println(count + 1)
+  |     ^^^^^^^^^^^^^^^^^^
+```
+
+直接写 `if x:` 也同 Python：`None`、`0`、`""` 和空列表都是假。`0` 也算有值时，写 `x is not None`。`x or 5` 在 `x` 为真时是 `x` 里面的值，否则是 `5`。`x == 5` 比较的是里面的值，`None` 不等于任何数字。
 
 只需要简单判空或给出回退值时，`Option[T]` 还提供 `is_some()`、`is_none()`、`unwrap()`（遇到 `None` 时终止）以及 `unwrap_or(fallback)` 方法：
 
@@ -225,7 +275,7 @@ Lin: no email
 1
 ```
 
-有两种情况不会自动包：借来的列表、字典和结构体（比如 `&[i64]` 参数）要复制才能放进去，所以仍然报错；比较也不会自动包，要写 `x == Option.Some(5)`，不能写 `x == 5`。
+借来的列表、字典和结构体（比如 `&[i64]` 参数）不会自动包：要复制才能放进去，所以仍然报错。
 
 ## 泛型枚举
 

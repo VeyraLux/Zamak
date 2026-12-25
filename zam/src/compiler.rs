@@ -318,13 +318,24 @@ pub fn option_inner(ty: Type) -> Option<Type> {
 /// 改不了的值会复制一份；`Option[f64]` 收整数，同 f64 的位置。if 与 match 整体不改：期望的类型传进各个分支，
 /// 由分支各自决定（它们的类型只看第一个分支，`if c: 5 else: Option.None` 整体包一层就错了）。
 /// 检查器与生成器共用，两边的判断一致。
-pub fn auto_some(expr: &Expr, found: Type, expected: Type) -> Option<Expr> {
+pub fn auto_some(expr: &Expr, found: impl Fn() -> Option<Type>, expected: Type) -> Option<Expr> {
     if matches!(expr, Expr::If(..) | Expr::Match(..)) {
         return None;
     }
     let inner = option_inner(expected)?;
-    let found = found.borrowable().map_or(found, |(owned, _)| owned);
-    let fits = found == inner || (inner == Type::Float && found == Type::Int);
+    // 字面量按要的类型定元素：`[]`、`{}`、`[1, 2]` 放进 `Option[[f64]]`。
+    let literal = match expr {
+        Expr::Array(_) => matches!(inner, Type::List(_)),
+        Expr::MapLit(_) => matches!(inner, Type::Map(_, value) if value != SET),
+        Expr::SetLit(_) => matches!(inner, Type::Map(_, SET)),
+        Expr::Tuple(_) => tuple_id(inner).is_some(),
+        _ => false,
+    };
+    let fits = literal || {
+        let found = found()?;
+        let found = found.borrowable().map_or(found, |(owned, _)| owned);
+        found == inner || (inner == Type::Float && found == Type::Int)
+    };
     fits.then(|| Expr::Variant(OPTION.into(), "Some".into(), vec![expr.clone()]))
 }
 /// `x in xs`、`x not in xs`：改写成 `xs.contains(x)`（字符串、列表、字典都有 contains）。
@@ -1257,6 +1268,14 @@ pub fn is_bytes(ty: Type) -> bool {
     matches!(ty, Type::List(Elem::Byte) | Type::ListRef(Elem::Byte, _))
 }
 
+/// Option 没判断就当里面的值用了。`path` 是变量或字段的写法，没有名字时是 None。
+fn maybe_none(path: Option<String>) -> String {
+    match path.filter(|path| !path.contains('$')) {
+        Some(v) => format!("type mismatch: {v} may be None here; check it first with if {v} is not None:, or write {v}.unwrap_or(default)"),
+        None => "type mismatch: this value may be None; store it with let v = ..., then check it with if v is not None:, or add .unwrap_or(default)".into(),
+    }
+}
+
 /// 字符串类型（owned 或借用）。
 pub fn is_string(ty: Type) -> bool {
     matches!(ty, Type::Owned | Type::Shared | Type::Mutable)
@@ -1800,6 +1819,7 @@ impl Elem {
 }
 
 use crate::desugar::condition;
+use crate::narrow::{narrow, whole, written, written_place, Facts, PAYLOAD};
 
 #[path = "compiler_spec.rs"]
 pub mod spec;
@@ -2981,9 +3001,19 @@ thread_local! {
     /// 正在检查或改写的函数与语句位置，`instance_full` 生成新副本时记进 `INSTANCE_SITES`。
     static SITE: std::cell::RefCell<Option<(String, SourcePosition)>> =
         const { std::cell::RefCell::new(None) };
+    /// 检查当前函数时新生成的泛型副本。
+    static CREATED: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
     /// 正在改写的外部副本（模板在库里或另一个文件里）嵌套了几层：只有最外层（用户直接调用的
     /// 那个）在报错前写上副本名。
     static FOREIGN_DEPTH: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// 删掉检查当前函数时新生成的泛型副本。
+fn forget_created() {
+    let mut instances = INSTANCES.write().expect("instance table");
+    for name in CREATED.with(|created| created.take()) {
+        instances.remove(&name);
+    }
 }
 
 /// 在 `function` 里做事期间把 `SITE` 设成它，结束（包括出错返回）时恢复原值。
@@ -3069,7 +3099,9 @@ fn function_error(
     error: &str,
     structs: &BTreeMap<String, Struct>,
 ) -> String {
-    let error = &error.replace(DOT_STEP, "[..]");
+    let error = &error
+        .replace(DOT_STEP, "[..]")
+        .replace(&format!(".{PAYLOAD}"), "");
     let instance = |name: &str| {
         INSTANCE_ARGS
             .read()
@@ -3609,6 +3641,7 @@ fn instance_full(
             function.body = body;
         }
     }
+    CREATED.with(|created| created.borrow_mut().push(instance.clone()));
     // 先登记副本再改写函数体：函数体里又要这个副本时（递归的类型）直接用它，不会无限展开。
     INSTANCES
         .write()
@@ -10984,6 +11017,8 @@ struct Checker<'a> {
     // 已经由 `sharing::share` 加上复制的名字，和这一遍新发现要加的。
     shared: std::rc::Rc<crate::sharing::Names>,
     reused: std::rc::Rc<std::cell::RefCell<BTreeSet<String>>>,
+    // 这一遍看到的、`narrow` 要知道的事。
+    facts: std::rc::Rc<std::cell::RefCell<Facts>>,
 }
 impl<'a> Checker<'a> {
     /// `name` 移走之后还要用，或者正借着就要移走。改不了的值记下来，先当它还在：检查完由
@@ -11000,6 +11035,232 @@ impl<'a> Checker<'a> {
             self.reused.borrow_mut().insert(name.to_owned());
         }
         again
+    }
+    /// 条件里直接写着的 Option（`if name:`）记下来：条件为真时它不是 None。
+    fn tested(&self, condition: &Expr) {
+        match condition {
+            Expr::Unary('!', inner) => self.tested(inner),
+            Expr::Unary('b', inner) => match written_place(inner) {
+                Some(path) => {
+                    let ty = crate::desugar::Scope::owned_type(self, inner);
+                    if ty.and_then(option_inner).is_some() {
+                        let at = (self.position, path);
+                        self.facts.borrow_mut().tested.insert(at);
+                    }
+                }
+                None => self.tested(inner),
+            },
+            Expr::Binary(op, left, right) if op == "&&" || op == "||" => {
+                self.tested(left);
+                self.tested(right);
+            }
+            _ => {}
+        }
+    }
+    /// 给 Option 变量或字段赋的值不是 None 时记下来。`at` 是这条语句的位置。
+    fn filled(&self, at: SourcePosition, path: &str, value: &Expr, ty: Type) {
+        fn some(checker: &Checker, value: &Expr, ty: Type) -> bool {
+            if let Expr::If(_, yes, no) = value {
+                return some(checker, yes, ty) && some(checker, no, ty);
+            }
+            whole(checker, value, ty).is_some()
+                || auto_some(value, || checker.ty(value).ok(), ty).is_some()
+        }
+        // 嵌套的 Option 是 Zamak 自己的写法，不自动拆开。
+        let plain = option_inner(ty).is_some_and(|inner| option_inner(inner).is_none());
+        if plain && some(self, value, ty) {
+            let at = (at, written(path));
+            self.facts.borrow_mut().filled.insert(at);
+        }
+    }
+    /// `ty` 的方法的参数类型（不含 self），交给 `each`。
+    fn arguments(
+        &self,
+        ty: Type,
+        method: &str,
+        each: &dyn Fn(&[Type]) -> Option<String>,
+    ) -> Option<String> {
+        let ty = ty.borrowable().map_or(ty, |(owned, _)| owned);
+        if is_string(ty) {
+            return each(&[]);
+        }
+        if ty.container().is_some() {
+            return each(&method_signature(ty, method)?.1);
+        }
+        let owner = self
+            .structs
+            .keys()
+            .find(|name| ty == Type::Record(record_id(name)))?;
+        let function = self.functions.get(&format!("{owner}.{method}"))?;
+        let params: Vec<Type> = function.params.iter().skip(1).map(|(_, ty)| *ty).collect();
+        each(&params)
+    }
+    /// 出错的那条语句里，有没有哪个 Option 还没判断就当里面的值用了：那才是要改的地方。
+    fn unchecked(&self, body: &Block) -> Option<String> {
+        // 一条语句可能改写成了几条，位置都相同。
+        fn find(body: &Block, at: SourcePosition, out: &mut Vec<Instruction>) {
+            for (instruction, position) in body {
+                match instruction {
+                    Instruction::If(_, yes, no) => {
+                        find(yes, at, out);
+                        find(no, at, out);
+                    }
+                    Instruction::While(_, body)
+                    | Instruction::For(.., body)
+                    | Instruction::Each(.., body) => find(body, at, out),
+                    Instruction::Match(_, arms) => {
+                        arms.iter().for_each(|(_, body)| find(body, at, out));
+                    }
+                    _ => {}
+                }
+                if *position != at {
+                    continue;
+                }
+                out.push(match instruction {
+                    Instruction::If(value, ..)
+                    | Instruction::While(value, _)
+                    | Instruction::Match(value, _) => Instruction::Call(value.clone()),
+                    Instruction::For(_, start, end, _) => {
+                        let (start, end) = (Box::new(start.clone()), Box::new(end.clone()));
+                        Instruction::Call(Expr::Binary("-".into(), start, end))
+                    }
+                    // `for x in v:`：同在 v 上调用方法。
+                    Instruction::Each(_, _, path, ..) => {
+                        Instruction::Call(Expr::Method(path.clone(), "$each".into(), Vec::new()))
+                    }
+                    other => other.clone(),
+                });
+            }
+        }
+        let mut statements = Vec::new();
+        find(body, self.position, &mut statements);
+        statements
+            .into_iter()
+            .find_map(|statement| self.unchecked_in(statement))
+    }
+    fn unchecked_in(&self, mut statement: Instruction) -> Option<String> {
+        use crate::desugar::Scope;
+        let report = |path: Option<&str>| maybe_none(path.map(written));
+        let owned = |ty: Type| ty.borrowable().map_or(ty, |(owned, _)| owned);
+        let option = |ty: Option<Type>| ty.map(owned).and_then(option_inner);
+        // `v` 自己，或者 `v.name.first` 里前面的某一段。
+        let place = |path: &str, last: bool| {
+            let ends = path.match_indices('.').map(|(at, _)| at);
+            let ends = ends.chain(last.then_some(path.len()));
+            let bare = |end: usize| !path[end..].starts_with(&format!(".{PAYLOAD}"));
+            let mut ends = ends.filter(|end| bare(*end));
+            ends.find(|end| option(self.place_type(&path[..*end])).is_some())
+                .map(|end| report(Some(&path[..end])))
+        };
+        let held = |value: &Expr| match value {
+            Expr::Variable(path) | Expr::Borrow(path, _) => place(path, true),
+            Expr::Field(root, field) => place(&format!("{root}.{field}"), true),
+            _ => option(self.owned_type(value)).map(|_| report(None)),
+        };
+        // 要 T 的位置给了 `Option[T]`。
+        let given = |value: &Expr, expected: Type| {
+            let inner = option(self.owned_type(value))?;
+            (inner == owned(expected)).then(|| held(value))?
+        };
+        // 没有参数类型（字符串方法）时，任何 Option 都不对。
+        let each = |args: &[Expr], params: &[Type]| {
+            if params.is_empty() {
+                return args.iter().find_map(held);
+            }
+            let mut pairs = args.iter().zip(params);
+            pairs.find_map(|(arg, ty)| given(arg, *ty))
+        };
+        let known = [
+            "is_some",
+            "is_none",
+            "unwrap",
+            "unwrap_or",
+            "$is_some",
+            "$is_none",
+            "copy",
+        ];
+        let expected = match &statement {
+            Instruction::Return(Some(value)) => Some((value, self.result)),
+            Instruction::Let(_, _, Some(ty), value) => Some((value, *ty)),
+            Instruction::Assign(path, value) => self.place_type(path).map(|ty| (value, ty)),
+            Instruction::AssignField(root, field, value) => self
+                .place_type(&format!("{root}.{field}"))
+                .map(|ty| (value, ty)),
+            Instruction::AssignIndex(path, _, value) => {
+                self.element_type(path, "").map(|ty| (value, ty))
+            }
+            _ => None,
+        };
+        if let Some(found) = expected.and_then(|(value, ty)| given(value, ty)) {
+            return Some(found);
+        }
+        let mut visit = |expr: &mut Expr| {
+            let found = match &*expr {
+                Expr::Binary(op, left, right) if op == "in" || op == "not in" => held(right)
+                    .or_else(|| {
+                        given(
+                            left,
+                            match self.owned_type(right)? {
+                                Type::List(item) | Type::Map(item, _) => item.ty(),
+                                _ => Type::Owned,
+                            },
+                        )
+                    }),
+                Expr::Binary(op, left, right)
+                    if !matches!(op.as_str(), "&&" | "||" | "==" | "!=") =>
+                {
+                    held(left).or_else(|| held(right))
+                }
+                Expr::Unary('-' | '~', value) | Expr::ByteLen(value) | Expr::CharLen(value) => {
+                    held(value)
+                }
+                Expr::Field(root, field) => place(&format!("{root}.{field}"), false),
+                Expr::Index(path, index)
+                | Expr::IndexField(path, index, _)
+                | Expr::BorrowIndex(path, index, _, _) => place(path, true).or_else(|| held(index)),
+                // `[1, v]`
+                Expr::Array(items) if items.iter().any(|item| held(item).is_none()) => {
+                    items.iter().find_map(held)
+                }
+                Expr::Method(path, method, args) => {
+                    let ty = self.place_type(path);
+                    place(path, !known.contains(&method.as_str()))
+                        .or_else(|| self.arguments(ty?, method, &|params| each(args, params)))
+                }
+                Expr::Chain(value, method, args) => {
+                    let ty = self.owned_type(value);
+                    held(value)
+                        .filter(|_| !known.contains(&method.as_str()))
+                        .or_else(|| self.arguments(ty?, method, &|params| each(args, params)))
+                }
+                Expr::Apply(path, args) => match self.place_type(path) {
+                    Some(Type::Func(id) | Type::FuncRef(id)) => each(args, &func_sig(id).0),
+                    _ => None,
+                },
+                // `f"{v:>5}"`：Python 里 None 不能带格式。
+                Expr::Formatted(value, _) => held(value),
+                Expr::Call(name, args) => self.functions.get(name).and_then(|function| {
+                    // `int(v)`、`s.find(v)`：内建函数的参数不会是 Option。
+                    let plain = |ty: Type| matches!(ty, Type::Int | Type::Float | Type::Shared);
+                    let mut pairs = args.iter().zip(&function.params);
+                    pairs.find_map(|(arg, (_, ty))| match function.builtin && plain(*ty) {
+                        true => held(arg),
+                        false => given(arg, *ty),
+                    })
+                }),
+                Expr::Record(name, fields) => self.structs.get(name).and_then(|declared| {
+                    fields.iter().find_map(|(field, value)| {
+                        let (_, ty) = declared.fields.iter().find(|(name, _)| name == field)?;
+                        given(value, *ty)
+                    })
+                }),
+                _ => None,
+            };
+            found.map_or(Ok(()), Err)
+        };
+        let found = visit_instruction_mut(&mut statement, &mut visit).err()?;
+        // 匿名函数体里的语句会加上自己的位置，外面还要再加一次。
+        Some(found[found.find("type mismatch")?..].to_owned())
     }
     /// 就地改 `place` 上的值、独占借用它或移走它之前调用。
     fn thawed(&self, place: &str) -> Result<(), String> {
@@ -11084,6 +11345,10 @@ impl<'a> Checker<'a> {
     /// 返回值的类型（只用来判断哪些说明合法）。
     fn format_type(&self, inner: &Expr, spec: &str) -> Result<Type, String> {
         let ty = self.value_type(inner)?;
+        // None 不能带格式，同 Python；数字和字符串的对齐也不同，要先知道是哪种。
+        if option_inner(ty).is_some() {
+            return Err(maybe_none(None));
+        }
         spec::check(spec, ty)?;
         Ok(ty)
     }
@@ -11887,6 +12152,7 @@ impl<'a> Checker<'a> {
             links: self.links.handed(),
             shared: self.shared.clone(),
             reused: self.reused.clone(),
+            facts: self.facts.clone(),
         }
     }
     /// 具名函数当值用时的类型。泛型函数、会失败的函数暂时不能当值。
@@ -12399,6 +12665,7 @@ impl<'a> Checker<'a> {
             links: self.links.handed(),
             shared: self.shared.clone(),
             reused: self.reused.clone(),
+            facts: self.facts.clone(),
                 }
                 .value_type(value)
             }
@@ -12552,7 +12819,10 @@ impl<'a> Checker<'a> {
                 Ok(numeric(ty))
             }
             Expr::Binary(op, left, right) => self.binary_ty(op, left, right),
-            Expr::If(_, yes, _) => self.value_type(yes),
+            Expr::If(condition, yes, _) => {
+                self.tested(condition);
+                self.value_type(yes)
+            }
         }
     }
     /// 列表的 `xs + ys` 和 `xs * n`：两边只读，得到新的列表。不是列表运算时是 None。
@@ -12739,9 +13009,13 @@ impl<'a> Checker<'a> {
     ) -> Result<(), String> {
         // 条件里已经是 bool 的值照原样检查。
         if let Expr::Unary('b', value) = expr {
+            self.tested(expr);
             if matches!(self.ty(value), Ok(Type::Bool)) {
                 return self.expr(value, expected, loans);
             }
+        }
+        if let Some(whole) = whole(self, expr, expected) {
+            return self.expr(&whole, expected, loans);
         }
         if !expected.is_reference() && crate::collections::inner_borrow(self, expr) {
             return Err(crate::collections::INNER_BORROW.into());
@@ -12762,14 +13036,8 @@ impl<'a> Checker<'a> {
         }
         // 期望 `Option[T]` 的位置给了 `T` 的值（`pick(b=5)`、`Task(due="today")`）：按
         // `Option.Some(值)` 检查，生成器做同样的改写。
-        if option_inner(expected).is_some() {
-            if let Some(wrapped) = self
-                .ty(expr)
-                .ok()
-                .and_then(|found| auto_some(expr, found, expected))
-            {
-                return self.expr(&wrapped, expected, loans);
-            }
+        if let Some(wrapped) = auto_some(expr, || self.ty(expr).ok(), expected) {
+            return self.expr(&wrapped, expected, loans);
         }
         // 期望 f64 的位置给整数（`let x: f64 = 1`、`area(2)`）：与 Python 一样当小数用。
         // C 侧这些位置都是赋值、带原型的参数、return 或字段初始化，int64_t 自动转成 double。
@@ -13855,6 +14123,7 @@ impl<'a> Checker<'a> {
                     other => other,
                 };
                 let discarded = std::mem::take(&mut self.discarded);
+                let at = self.position;
                 let (name, error, success) = match self.value_call(inner, expected, loans)? {
                     Some(found) => found,
                     None => {
@@ -13903,6 +14172,7 @@ impl<'a> Checker<'a> {
                     }
                     let prefix: Block = prefix.to_vec();
                     self.block_tail(&prefix, self.result, Some((value, success, position)))?;
+                    self.position = at;
                     self.locals.remove(binding);
                     if let Some(outer) = shadowed.clone() {
                         self.locals.insert(binding.clone(), outer);
@@ -13927,6 +14197,7 @@ impl<'a> Checker<'a> {
                 }
                 let before = self.locals.clone();
                 let returned = self.block(block, self.result)?;
+                self.position = at;
                 self.locals.remove(binding);
                 if let Some(outer) = shadowed.clone() {
                     self.locals.insert(binding.clone(), outer);
@@ -13986,7 +14257,7 @@ impl<'a> Checker<'a> {
         let left_ty = self.ty(left);
         // `name or "guest"` 是两个值之一，类型同左边；两边都是 bool 时就是 bool。
         if op == "&&" || op == "||" {
-            return left_ty.map(|ty| ty.borrowable().map_or(ty, |(owned, _)| owned));
+            return left_ty.map(|ty| crate::desugar::chosen(op, ty, || self.ty(right).ok()));
         }
         // 两边的类型各算一次：重算会让 `t1 + t2 + t3 + ...` 变成指数级。
         let cell = std::cell::OnceCell::new();
@@ -14256,7 +14527,10 @@ impl<'a> Checker<'a> {
                 },
             );
         };
-        for (instruction, _) in body {
+        for (instruction, position) in body {
+            if *position != NO_POSITION {
+                self.position = *position;
+            }
             match instruction {
                 Instruction::Call(Expr::Call(name, values)) if name == EMIT => {
                     return values.iter().map(|value| self.ty(value)).collect();
@@ -14273,7 +14547,10 @@ impl<'a> Checker<'a> {
                         bind(self, name, ty);
                     }
                 }
-                Instruction::If(_, yes, _) => return self.emitted(yes),
+                Instruction::If(condition, yes, _) => {
+                    self.tested(condition);
+                    return self.emitted(yes);
+                }
                 Instruction::For(name, _, _, nested) => {
                     bind(self, name, Type::Int);
                     return self.emitted(nested);
@@ -14388,6 +14665,7 @@ impl<'a> Checker<'a> {
             if returned || terminated {
                 return Err("unreachable statement after return".into());
             }
+            let at = self.position;
             let rewritten = crate::desugar::statement(self, instruction).transpose()?;
             let instruction = rewritten.as_ref().unwrap_or(instruction);
             let mut loans = BTreeMap::new();
@@ -14758,6 +15036,7 @@ impl<'a> Checker<'a> {
                             _ => "borrow escape: locals require an owned value".into(),
                         });
                     }
+                    self.filled(at, local, expr, ty);
                     self.expr(expr, ty, &mut loans)?;
                     // 循环变量的副本：列表和结构体能就地改，那样的改动副本看不见。
                     if let (true, Expr::Call(_, args)) = (local.starts_with(OWN), expr) {
@@ -14851,6 +15130,7 @@ impl<'a> Checker<'a> {
                     self.write(&format!("{local}.{field}"), true)?;
                     let ty = self.ty(&Expr::Field(local.clone(), field.clone()))?;
                     self.read_only(self.locals[local].ty, field)?;
+                    self.filled(at, &format!("{local}.{field}"), expr, ty);
                     self.expr(expr, ty, &mut loans)?;
                     // Replacing a field cannot reinitialize a moved whole struct.
                     self.binding(local)?;
@@ -14876,6 +15156,7 @@ impl<'a> Checker<'a> {
                     if matches!(ty, Type::ArrayInt(_)) {
                         return Err("array values cannot be moved or copied yet".into());
                     }
+                    self.filled(at, local, expr, ty);
                     self.expr(expr, ty, &mut loans)?;
                     self.locals.get_mut(local).unwrap().live = true;
                 }
@@ -15154,8 +15435,14 @@ pub fn check(module: &mut Module, entry: &str) -> Result<(), String> {
         }
         let _site = SiteGuard::enter(name, function.position);
         let mut shared = crate::sharing::Names::new();
+        let mut facts = Facts::default();
         let mut body = std::borrow::Cow::Borrowed(&function.body);
+        if let Some(narrowed) = narrow(&module.functions, &facts, &function.body) {
+            body = std::borrow::Cow::Owned(narrowed);
+        }
         let (result, position) = loop {
+            let found = std::rc::Rc::<std::cell::RefCell<Facts>>::default();
+            CREATED.with(|created| created.borrow_mut().clear());
             let reused = std::rc::Rc::<std::cell::RefCell<BTreeSet<String>>>::default();
             let mut checker = Checker {
                 structs: &module.structs,
@@ -15175,6 +15462,7 @@ pub fn check(module: &mut Module, entry: &str) -> Result<(), String> {
                 links: Links::default(),
                 shared: std::rc::Rc::new(shared.clone()),
                 reused: reused.clone(),
+                facts: found.clone(),
                 closures: BTreeMap::new(),
                 derived: [TO_JSON, FROM_JSON, SHAPE]
                     .iter()
@@ -15214,15 +15502,22 @@ pub fn check(module: &mut Module, entry: &str) -> Result<(), String> {
                 Ok(())
             })();
             let reused = reused.take();
-            if reused.is_empty() {
+            let known = facts.len();
+            facts.extend(found.take());
+            if facts.len() > known {
+                // 知道了更多，有些值的类型会变：按旧类型生成的泛型副本不要了。
+                forget_created();
+            } else if reused.is_empty() {
+                let result = result.map_err(|error| checker.unchecked(&body).unwrap_or(error));
                 break (result, checker.position);
             }
             // 第一次按“后面还用不用”复制，还不够的名字，下一次每处都复制。
-            for name in reused {
+            for name in reused.into_iter().filter(|_| facts.len() == known) {
                 let again = shared.contains_key(&name);
                 shared.insert(name, again);
             }
-            let mut marked = function.body.clone();
+            let mut marked = narrow(&module.functions, &facts, &function.body)
+                .unwrap_or_else(|| function.body.clone());
             crate::sharing::share(&module.functions, &shared, &mut marked);
             body = std::borrow::Cow::Owned(marked);
         };
@@ -15287,6 +15582,7 @@ pub fn local_type(module: &Module, line: usize, name: &str) -> Option<String> {
         derived: false,
         shared: Default::default(),
         reused: Default::default(),
+        facts: Default::default(),
     };
     for (param, ty) in &function.params {
         checker.locals.insert(

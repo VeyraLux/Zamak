@@ -51,7 +51,6 @@ Three kinds of values are errors in a condition, because the answer would always
 
 - A tuple is never empty.
 - A struct without `__bool__` or `__len__` is always true.
-- An `Option` would mix up `None` and `Some(0)`. Write `x is None` or `x is not None`, or give a default first with `x.unwrap_or(0)`.
 
 Writing `=` where you meant `==` is a common typo. In a condition, Zamak reports it as an error:
 

@@ -51,7 +51,6 @@ guest
 
 - 元组不会是空的。
 - 没有 `__bool__` 和 `__len__` 的结构体永远为真。
-- `Option` 会把 `None` 和 `Some(0)` 混在一起。请写 `x is None`、`x is not None`，或者先用 `x.unwrap_or(0)` 给个默认值。
 
 把 `==` 写成 `=` 是常见的笔误。在条件里，Zamak 会把它报告为错误：
 

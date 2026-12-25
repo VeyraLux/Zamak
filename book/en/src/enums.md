@@ -173,7 +173,57 @@ Guido is missing
 
 Because the result is an `Option[i64]`, not an `i64`, you can't use it as a number by accident. `match` makes you decide what happens when it's missing.
 
-`None` is short for `Option.None`. To test for it, write `x is None` or `x is not None`. A plain `if x:` is an error for an `Option`, because it can't tell a missing number from `0`.
+### Check for None
+
+`None` is short for `Option.None`. Test for it with `x is None` or `x is not None`, as in Python. After the test, you use the variable or field as the value inside:
+
+```zamak
+struct User:
+    name: string
+    email: Option[string]
+
+fn describe(user: &User) -> string:
+    if user.email is None:
+        return user.name + " has no email"
+    return user.name + " <" + user.email.lower() + ">"
+
+fn main():
+    println(describe(User("Ada", "ADA@example.com")))
+    println(describe(User("Lin", None)))
+    let stock = {"apple": 3, "pear": 0}
+    for name in ["apple", "fig"]:
+        let count = stock.get(name)
+        if count is not None:
+            println(name, count + 1)
+        else:
+            println(name, "is not sold here")
+```
+
+```text
+Ada <ada@example.com>
+Lin has no email
+apple 4
+fig is not sold here
+```
+
+Zamak follows `if`, `elif`, `while`, `and`, `or`, `not`, `a if c else b`, `assert`, and an early `return`, `break`, or `continue`. Once the variable might be `None` again, because you assign to it or call a method that changes it, Zamak asks for another test:
+
+```zamak,ignore
+fn main():
+    let stock = {"apple": 3}
+    let count = stock.get("apple")
+    println(count + 1)
+```
+
+```text
+error[ZM200]: type mismatch: count may be None here; check it first with if count is not None:, or write count.unwrap_or(default)
+ --> main.zm:4:5
+  |
+4 |     println(count + 1)
+  |     ^^^^^^^^^^^^^^^^^^
+```
+
+A plain `if x:` follows Python too: `None`, `0`, `""`, and an empty list are all false. When `0` is a real value, write `x is not None`. `x or 5` gives the value of `x`, or `5` when `x` is false. `x == 5` compares the value inside, and `None` doesn't equal any number.
 
 When you only need a quick check or fallback value, `Option[T]` also provides `is_some()`, `is_none()`, `unwrap()` (stops if `None`), and `unwrap_or(fallback)`:
 
@@ -225,7 +275,7 @@ Lin: no email
 1
 ```
 
-Two things aren't wrapped. A borrowed list, map, or struct, such as a `&[i64]` parameter, would have to be copied, so it stays an error. A comparison doesn't wrap either: write `x == Option.Some(5)`, not `x == 5`.
+A borrowed list, map, or struct, such as a `&[i64]` parameter, isn't wrapped. It would have to be copied, so it stays an error.
 
 ## Generic enums
 

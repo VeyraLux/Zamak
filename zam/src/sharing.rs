@@ -12,6 +12,7 @@ use crate::compiler::{
     Instruction, Type, COPY, EMIT,
 };
 use crate::desugar::{kept, Rewritten, Scope};
+use crate::narrow::PAYLOAD;
 
 /// `$shared(name)`：给出 name 的值，name 照样能用。
 pub const SHARED: &str = "$shared";
@@ -253,6 +254,15 @@ impl Share<'_> {
                     *expr = Expr::Call(SHARED.into(), vec![Expr::Variable(name.clone())]);
                 }
                 self.used(&name, live);
+            }
+            // 判断过的 `v` 放进要 Option 的地方：整个 v 都交出去。
+            Expr::Field(root, field) if field == PAYLOAD => {
+                let root = root.clone();
+                if kept && self.shared(&root, live) {
+                    let value = std::mem::replace(expr, Expr::Bool(false));
+                    *expr = Expr::Call(SHARED.into(), vec![value]);
+                }
+                self.used(&root, live);
             }
             Expr::Borrow(path, _) | Expr::Field(path, _) => self.used(path, live),
             Expr::Index(path, index)
