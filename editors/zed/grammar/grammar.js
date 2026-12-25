@@ -398,7 +398,6 @@ module.exports = grammar({
         $.float,
         $.string,
         $.raw_string,
-        $.character,
         $.true,
         $.false,
       ),
@@ -437,7 +436,6 @@ module.exports = grammar({
         $.string,
         $.raw_string,
         $.bytes,
-        $.character,
         $.true,
         $.false,
         $.list,
@@ -477,33 +475,29 @@ module.exports = grammar({
         ),
       ),
 
-    character: (_) => token(/'([^'\\\n]|\\.)'/),
-
     comment: (_) => token(seq('#', /.*/)),
 
-    // "...", f"...": escapes, `{{` and `}}`, and `{expression}` interpolation.
+    // "..." and '...': escapes. f"..." also has `{{`, `}}`, and `{expression}`; rf"..." has no escapes.
     string: ($) =>
       choice(
-        seq(
-          choice('"', 'f"'),
-          repeat(
-            choice(
-              $.string_content,
-              $.escape_sequence,
-              $.brace_escape,
-              $.interpolation,
-            ),
-          ),
-          token.immediate('"'),
-        ),
+        plain($, '"', $._double_content),
+        plain($, "'", $._single_content),
+        format($, 'f"', '"', $._double_format, $.escape_sequence),
+        format($, "f'", "'", $._single_format, $.escape_sequence),
+        format($, choice('rf"', 'fr"'), '"', $._double_raw_format),
+        format($, choice("rf'", "fr'"), "'", $._single_raw_format),
         // """...""" (may span multiple lines and contain `"`).
         $._triple_string,
       ),
 
-    _triple_string: (_) =>
-      token(seq(optional('f'), '"""', repeat(choice(/[^"]/, /"[^"]/, /""[^"]/)), '"""')),
+    _triple_string: (_) => token(seq(optional(choice('f', 'rf', 'fr')), triple())),
 
-    string_content: (_) => token.immediate(prec(2, /[^"\\{}\n]+/)),
+    _double_content: (_) => token.immediate(prec(2, /[^"\\\n]+/)),
+    _single_content: (_) => token.immediate(prec(2, /[^'\\\n]+/)),
+    _double_format: (_) => token.immediate(prec(2, /[^"\\{}\n]+/)),
+    _single_format: (_) => token.immediate(prec(2, /[^'\\{}\n]+/)),
+    _double_raw_format: (_) => token.immediate(prec(2, /([^"\\{}\n]|\\[^{}\n])+/)),
+    _single_raw_format: (_) => token.immediate(prec(2, /([^'\\{}\n]|\\[^{}\n])+/)),
 
     escape_sequence: (_) =>
       token.immediate(
@@ -526,26 +520,20 @@ module.exports = grammar({
     // r"..." and r"""...""": no escapes, no interpolation.
     raw_string: (_) =>
       token(
-        choice(
-          seq('r"""', repeat(choice(/[^"]/, /"[^"]/, /""[^"]/)), '"""'),
-          seq('r"', repeat(choice(/[^"\\\n]/, /\\[^\n]/)), '"'),
+        seq(
+          'r',
+          choice(triple(), /"([^"\\\n]|\\[^\n])*"/, /'([^'\\\n]|\\[^\n])*'/),
         ),
       ),
 
-    // b"..." and b"""...""": ASCII and escapes, no interpolation.
+    // b"..." and b"""...""": ASCII and escapes, no interpolation. rb"..." has no escapes.
     bytes: ($) =>
       choice(
-        $._triple_bytes,
-        seq(
-          'b"',
-          repeat(choice(alias($._bytes_content, $.string_content), $.escape_sequence)),
-          token.immediate('"'),
-        ),
+        token(seq(choice('b', 'rb', 'br'), triple())),
+        token(seq(choice('rb', 'br'), choice(/"([^"\\\n]|\\[^\n])*"/, /'([^'\\\n]|\\[^\n])*'/))),
+        plain($, 'b"', $._double_content, '"'),
+        plain($, "b'", $._single_content, "'"),
       ),
-
-    _triple_bytes: (_) => token(seq('b"""', repeat(choice(/[^"]/, /"[^"]/, /""[^"]/)), '"""')),
-
-    _bytes_content: (_) => token.immediate(prec(2, /[^"\\\n]+/)),
 
     list: ($) => seq('[', commaSep($._expression), ']'),
 
@@ -722,3 +710,31 @@ module.exports = grammar({
       ),
   },
 });
+
+/** A one-line string whose braces are plain text. */
+function plain($, open, content, close = open) {
+  return seq(
+    open,
+    repeat(choice(alias(content, $.string_content), $.escape_sequence)),
+    token.immediate(close),
+  );
+}
+
+/** A one-line string that interpolates `{expression}`. */
+function format($, open, close, content, ...escapes) {
+  return seq(
+    open,
+    repeat(
+      choice(alias(content, $.string_content), ...escapes, $.brace_escape, $.interpolation),
+    ),
+    token.immediate(close),
+  );
+}
+
+/** The quotes and text of a triple-quoted string. */
+function triple() {
+  return choice(
+    seq('"""', repeat(choice(/[^"\\]/, /\\[\s\S]/, /"[^"\\]/, /""[^"\\]/, /""?\\[\s\S]/)), '"""'),
+    seq("\'\'\'", repeat(choice(/[^'\\]/, /\\[\s\S]/, /'[^'\\]/, /''[^'\\]/, /''?\\[\s\S]/)), "\'\'\'"),
+  );
+}

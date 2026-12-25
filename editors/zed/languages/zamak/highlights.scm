@@ -137,7 +137,6 @@
   (false)
 ] @boolean
 
-(character) @string.special
 
 (string) @string
 (raw_string) @string

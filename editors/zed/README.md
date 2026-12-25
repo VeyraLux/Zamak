@@ -2,7 +2,7 @@
 
 Language support for [Zamak](https://zamak.veyralux.org) in the [Zed](https://zed.dev) editor.
 
-- **Syntax highlighting** for `.zm` files from a tree-sitter grammar, including string interpolation such as `"{name:>8}"`, escapes, raw and bytes strings, and error types such as `i64!string`.
+- **Syntax highlighting** for `.zm` files from a tree-sitter grammar, including string interpolation such as `f"{name:>8}"`, escapes, raw and bytes strings, and error types such as `i64!string`.
 - **Brackets and quotes in pairs.** Typing `(`, `[`, `{`, `"`, or `'` inserts the closing one, except `"` and `'` inside a string or a comment. Matching brackets are highlighted.
 - **Indentation.** After a line that ends with `:`, the next line is indented 4 spaces. `elif` and `else` move back to line up with their `if`.
 - **Outline and folding.** The outline panel and breadcrumbs list functions, structs, enums, interfaces, constants, fields, and variants. Every block folds.
@@ -35,7 +35,7 @@ Diagnostics follow your system language. Set the `ZAMAK_LANG` environment variab
 
 ## 中文说明
 
-Zamak 语言的 Zed 扩展：基于 tree-sitter 语法的高亮（包括字符串插值 `"{name:>8}"`、转义、原始字符串与 bytes 字面量、`i64!string` 这样的错误类型）；输入 `(`、`[`、`{`、`"`、`'` 时自动补上另一半（字符串和注释里的引号除外），高亮配对的括号；以 `:` 结尾的行之后自动缩进 4 格，`elif`、`else` 自动回到对应 `if` 的位置；大纲面板列出函数、结构体、枚举、接口、常量、字段与变体，每个块都能折叠；并启动 `zam lsp`，提供边写边报错、补全、参数提示、悬停、跳到定义、重命名、查找引用，以及与 `zam fmt` 相同的格式化。
+Zamak 语言的 Zed 扩展：基于 tree-sitter 语法的高亮（包括字符串插值 `f"{name:>8}"`、转义、原始字符串与 bytes 字面量、`i64!string` 这样的错误类型）；输入 `(`、`[`、`{`、`"`、`'` 时自动补上另一半（字符串和注释里的引号除外），高亮配对的括号；以 `:` 结尾的行之后自动缩进 4 格，`elif`、`else` 自动回到对应 `if` 的位置；大纲面板列出函数、结构体、枚举、接口、常量、字段与变体，每个块都能折叠；并启动 `zam lsp`，提供边写边报错、补全、参数提示、悬停、跳到定义、重命名、查找引用，以及与 `zam fmt` 相同的格式化。
 
 需要先安装 Zamak，例如 `npm install -g @veyralux/zamak`。扩展在登录 shell 的 `PATH`（与终端里相同）上找 `zam`。找不到时，在终端里运行 `which zam`（Linux、macOS）或 `where zam`（Windows），把路径填进 Zed 设置里的 `lsp.zam.binary.path`，同时写上 `"arguments": ["lsp"]`（见上面的例子）。报错语言跟随系统语言；想自己指定，在 shell 配置里设 `ZAMAK_LANG=zh` 或 `ZAMAK_LANG=en`。
 

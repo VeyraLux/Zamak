@@ -261,7 +261,7 @@ Literals
 
 a = 0xFF + 0b1010 + 0o17 + 1_000
 b = 1.5 + 2e-3 + 1_000.5
-c = 'a' + '\n'
+c = 'a' + '\n' + 'say "{n}"'
 d = true and True and false and False
 e = Option.None
 f = b"GIF\x89"
@@ -291,8 +291,13 @@ i = """say "hi" {n}"""
   (assignment
     (identifier)
     (binary_expression
-      (character)
-      (character)))
+      (binary_expression
+        (string
+          (string_content))
+        (string
+          (escape_sequence)))
+      (string
+        (string_content))))
   (assignment
     (identifier)
     (boolean_operator
@@ -326,7 +331,7 @@ i = """say "hi" {n}"""
 String interpolation, escapes, and format specs
 ===============================================
 
-s = "a\tb {{x}} {name} {p.age:>8} {xs[i]:03} # not a comment"
+s = f"a\tb {{x}} {name} {p.age:>8} {xs[i]:03} # not a comment"
 t = f"{d["key"]}"
 
 ---
