@@ -443,6 +443,39 @@ fn tuples_and_multiple_returns() {
         .contains("tuples hold owned values; copy borrowed values first, such as copy(p)"));
 }
 
+/// `t[0]`、`t[-1]`、`rows[i][0]`、`len(t)`，以及 `x in (1, 2)`、`for x in (1, 2)`，同 Python；每一项的
+/// 类型可以不同，所以变量下标、改写和切片都要报错。
+#[test]
+fn tuples_take_an_index() {
+    let case = Case::new("expressions", "tuple-index");
+    let output = case.run("fn best(p: &(string, i64)) -> string: f\"{p[0]}={p[1]:03}\"\nfn pair() -> (i64, i64): (4, 9)\nfn main():\n    let t = ((1, 2), [3, 4, 5], \"word\")\n    println(t[0][1], t[1][2], t[1], t[2].upper(), t[-1][0], len(t), len(t[1]))\n    let rows = [(\"x\", 3), (\"y\", 1)]\n    println(rows[0][0], rows[-1][1], best(rows[0]), pair()[1])\n    println(sorted(rows, key=fn(p): p[1]), [p[0] for p in rows])\n    let mut names: [string] = []\n    for row in &rows:\n        names.append(row[0])\n    println(names, rows)\n    println(3 in (1, 2, 3), \"b\" not in (\"a\", \"b\"))\n    for n in (7, 8):\n        println(n)\n");
+    assert_eq!(
+        stdout(&output),
+        "2 5 [3, 4, 5] WORD w 3 3\nx 1 x=003 9\n[('y', 1), ('x', 3)] ['x', 'y']\n['x', 'y'] [('x', 3), ('y', 1)]\nTrue False\n7\n8\n"
+    );
+    for (body, message) in [
+        (
+            "println(t[i])",
+            "a tuple index must be a plain number such as t[0]",
+        ),
+        (
+            "println(t[2])",
+            "tuple index 2 is out of range: the tuple has 2 items",
+        ),
+        ("println(t[-3])", "tuple index -3 is out of range"),
+        ("t[0] = 5", "a tuple cannot be changed"),
+        ("println(t[1:])", "a tuple cannot be sliced"),
+        ("let s = t[1]\n    println(t)", "use after move: t"),
+    ] {
+        let source =
+            format!("fn main():\n    let i = 0\n    let mut t = (1, [\"b\"])\n    {body}\n");
+        let output = case.run(&source);
+        assert!(!output.status.success(), "accepted {source}");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(stderr.contains(message), "{source}: {stderr}");
+    }
+}
+
 /// 泛型函数：按实参类型生成副本，`&T` 遇到数字按值传，跨模块调用，推断失败与副本里的类型错误。
 #[test]
 fn generic_functions() {

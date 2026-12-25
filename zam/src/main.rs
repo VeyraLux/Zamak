@@ -1,4 +1,5 @@
 mod compiler;
+mod desugar;
 mod doc;
 mod lsp;
 mod mcp;

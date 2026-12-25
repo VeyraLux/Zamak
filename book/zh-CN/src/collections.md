@@ -358,7 +358,7 @@ set()
 
 ## 元组
 
-元组把固定数量的值组合在一起。类型写作 `(i64, string)`，用 `.0`、`.1` 等读取各项：
+元组把固定数量的值组合在一起。类型写作 `(i64, string)`，用下标读取各项，同 Python：
 
 ```zamak
 fn min_max(xs: &[i64]) -> (i64, i64):
@@ -366,8 +366,8 @@ fn min_max(xs: &[i64]) -> (i64, i64):
 
 fn main():
     let pair = (3, "three")
-    println(pair.0)
-    println(pair.1)
+    println(pair[0])
+    println(pair[-1])
     let (low, high) = min_max([4, 9, 1])
     println(f"{low}..{high}")
     let mut scores: [(string, i64)] = []
@@ -381,6 +381,8 @@ three
 1..9
 [('Ada', 90)]
 ```
+
+下标要直接写数字，因为每一项的类型可以不同。`pair.0` 是 `pair[0]` 的另一种写法。元组不能修改，也不能切片，需要这些时用列表。
 
 同一种类型的元组可以用 `==`、`<`、`<=`、`>`、`>=` 逐项比较，规则同 Python：第一处不同的项决定结果。元组列表不用 key 也能排序：
 

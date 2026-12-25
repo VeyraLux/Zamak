@@ -358,7 +358,7 @@ set()
 
 ## Tuples
 
-A tuple groups a fixed number of values. Write its type as `(i64, string)` and read items with `.0`, `.1`, and so on:
+A tuple groups a fixed number of values. Write its type as `(i64, string)` and read items with an index, as in Python:
 
 ```zamak
 fn min_max(xs: &[i64]) -> (i64, i64):
@@ -366,8 +366,8 @@ fn min_max(xs: &[i64]) -> (i64, i64):
 
 fn main():
     let pair = (3, "three")
-    println(pair.0)
-    println(pair.1)
+    println(pair[0])
+    println(pair[-1])
     let (low, high) = min_max([4, 9, 1])
     println(f"{low}..{high}")
     let mut scores: [(string, i64)] = []
@@ -381,6 +381,8 @@ three
 1..9
 [('Ada', 90)]
 ```
+
+The index has to be a plain number, because each item can have its own type. `pair.0` is another way to write `pair[0]`. A tuple can't be changed or sliced; use a list for that.
 
 Tuples of the same type compare with `==`, `<`, `<=`, `>`, and `>=` item by item, as in Python: the first item that differs decides, and a list of tuples sorts without a key:
 

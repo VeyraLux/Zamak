@@ -5828,6 +5828,20 @@ fn is_plain_c_local(value: &str) -> bool {
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || b == b'_')
 }
+impl crate::desugar::Scope for Generator<'_> {
+    fn place_type(&self, path: &str) -> Option<Type> {
+        let root = path.split('.').next().unwrap_or(path);
+        self.locals.contains_key(root).then(|| self.place_ty(path))
+    }
+    fn element_type(&self, path: &str, field: &str) -> Option<Type> {
+        self.place_type(path)?.container()?;
+        Some(self.element_ty(path, field))
+    }
+    fn owned_type(&self, expr: &Expr) -> Option<Type> {
+        self.known_type(expr)
+    }
+}
+
 impl<'a> Generator<'a> {
     /// 同一个模块与符号表上的空白生成器：求匿名函数体的类型、生成提出去的函数。
     fn sub(&self, locals: BTreeMap<String, (String, Type)>, result: Type) -> Generator<'a> {
@@ -6251,6 +6265,7 @@ impl<'a> Generator<'a> {
     }
     /// `let local = expr` 里值的类型，同检查器的 `let_type`。
     fn let_type(&self, local: &str, expr: &Expr) -> Type {
+        let expr = &*self.placed(expr);
         let borrowed = |owned: Type| {
             let owned = owned.borrowable().map_or(owned, |(owned, _)| owned);
             borrow_of(owned, false).unwrap_or(owned)
@@ -6445,7 +6460,23 @@ impl<'a> Generator<'a> {
         call.and_then(Result::ok)
     }
 
+    /// 与检查器的 `placed` 相同：`pair[0]` 换成 `pair.0`。
+    fn placed<'e>(&self, expr: &'e Expr) -> std::borrow::Cow<'e, Expr> {
+        use std::borrow::Cow;
+        match expr {
+            Expr::Index(..) | Expr::IndexField(..) | Expr::BorrowIndex(..) => {
+                match crate::desugar::rewrite(self, expr) {
+                    Some(place) => Cow::Owned(place.expect("checked place")),
+                    None => Cow::Borrowed(expr),
+                }
+            }
+            _ => Cow::Borrowed(expr),
+        }
+    }
     fn string_call(&self, expr: &Expr) -> Option<Expr> {
+        if let Some(rewritten) = crate::desugar::rewrite(self, expr) {
+            return Some(rewritten.expect("checked rewrite"));
+        }
         if let Expr::Index(path, index) = expr {
             let root = path.split('.').next().unwrap_or(path);
             if self.locals.contains_key(root) && is_string(self.place_ty(path)) {
@@ -6842,9 +6873,12 @@ impl<'a> Generator<'a> {
     fn borrowed(&mut self, expr: &Expr) -> String {
         // `show(s[i])`、`int(s[i])`：s 是字符串时 s[i] 是第 i 个字符，先算成临时字符串再借出去，
         // 不能当成列表元素借用（检查器那边 s[i] 早已改写成 char_at）。
-        if let Some(call) = matches!(expr, Expr::Index(..))
-            .then(|| self.string_call(expr))
-            .flatten()
+        if let Some(call) = matches!(
+            expr,
+            Expr::Index(..) | Expr::IndexField(..) | Expr::BorrowIndex(..)
+        )
+        .then(|| self.string_call(expr))
+        .flatten()
         {
             return self.borrowed(&call);
         }
@@ -7925,6 +7959,7 @@ impl<'a> Generator<'a> {
     }
     /// match 被匹配值的枚举 id。
     fn scrutinee_id(&self, expr: &Expr) -> u64 {
+        let expr = &*self.placed(expr);
         let ty = match expr {
             Expr::Variable(name) => self.locals[name].1,
             Expr::Field(local, field) => self.place_ty(&format!("{local}.{field}")),
@@ -7971,7 +8006,7 @@ impl<'a> Generator<'a> {
     }
     /// 被匹配的是不是位置（变量、字段、容器元素）；不是位置的是临时值。与检查器的 `scrutinee` 一致。
     fn place_scrutinee(&self, expr: &Expr) -> bool {
-        match expr {
+        match &*self.placed(expr) {
             Expr::Variable(_) | Expr::Field(_, _) => true,
             Expr::Index(path, _) | Expr::IndexField(path, _, _) => {
                 self.place_ty(path).container().is_some()
@@ -7981,6 +8016,7 @@ impl<'a> Generator<'a> {
     }
     /// 求出被匹配值，返回指向它的 C 变量：位置直接取地址，其他表达式先求值成临时值。
     fn scrutinee(&mut self, expr: &Expr, id: u64) -> String {
+        let expr = &*self.placed(expr);
         let pointer = match expr {
             Expr::Variable(name) => self.pointer(name),
             Expr::Field(local, field) => format!("&{}", self.field(local, field)),
@@ -8109,6 +8145,7 @@ impl<'a> Generator<'a> {
     }
     /// 只读使用一个值时它的 owned 类型：借用换成被借用的类型。
     fn value_type(&self, expr: &Expr) -> Type {
+        let expr = &*self.placed(expr);
         let ty = match expr {
             Expr::Borrow(path, _) => self.place_ty(path),
             Expr::BorrowIndex(path, _, field, _) => self.element_ty(path, field),
@@ -8142,6 +8179,7 @@ impl<'a> Generator<'a> {
     }
     /// 只读使用一个值的指针：变量、字段、元素直接取地址，其他表达式先求值成临时值。
     fn operand(&mut self, expr: &Expr) -> String {
+        let expr = &*self.placed(expr);
         match expr {
             Expr::Variable(name) | Expr::Borrow(name, _) => self.pointer(name),
             Expr::Field(local, field) => format!("&{}", self.field(local, field)),
@@ -8418,6 +8456,14 @@ impl<'a> Generator<'a> {
             if std::mem::take(&mut skip) {
                 continue;
             }
+            // `let x = &pair[0]`：借用的是元组的一项。
+            let borrowed = match instruction {
+                Instruction::Let(name, mutable, ty, expr @ Expr::BorrowIndex(..)) => Some(
+                    Instruction::Let(name.clone(), *mutable, *ty, self.placed(expr).into_owned()),
+                ),
+                _ => None,
+            };
+            let instruction = borrowed.as_ref().unwrap_or(instruction);
             if let Some((name, source, kind, nested)) = self.streamed(body, at) {
                 self.stream(name, &source, kind, nested, result_type);
                 skip = true;
@@ -8864,6 +8910,7 @@ impl<'a> Generator<'a> {
                     self.code.push_str(&format!("print(&{text});\n"));
                 }
                 Instruction::Print(expr) => {
+                    let expr = &*self.placed(expr);
                     let ty = self.ty(expr);
                     if by_value(ty) {
                         let value = self.expr(expr);

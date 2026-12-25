@@ -1,4 +1,4 @@
-# 元组：(i64, string) 这样的类型、(a, b) 字面量、t.0 取项、let (a, b) = ... 拆开，函数可以返回多个值。
+# 元组：(i64, string) 这样的类型、(a, b) 字面量、t[0] 取项、let (a, b) = ... 拆开，函数可以返回多个值。
 use std/string
 
 fn divmod(a: i64, b: i64) -> (i64, i64):
@@ -24,8 +24,8 @@ fn main():
     println(f"{word} has {size} letters")
 
     let point = (3, 4.5)
-    println(point.0)
-    println(point.1)
+    println(point[0])
+    println(point[-1])
     println(point)
 
     let mut scores: [(string, i64)] = [("amy", 90), ("bob", 72)]
@@ -33,7 +33,7 @@ fn main():
     scores[1].1 += 10
 
     for entry in &scores:
-        println(f"{entry.0}: {entry.1}")
+        println(f"{entry[0]}: {entry[1]}")
 
     println(scores)
     println(scores[0] == ("amy", 90))

@@ -249,7 +249,7 @@ Any struct or enum with these methods (same parameters and results) satisfies `S
 
 ## Tuples
 
-- Type `(i64, string)`, value `(3, "three")`, items `t.0`, `t.1`. A function returns several values as a tuple: `fn divmod(a: i64, b: i64) -> (i64, i64): (a // b, a % b)`.
+- Type `(i64, string)`, value `(3, "three")`, items `t[0]`, `t[-1]` (or `t.0`). The index is a plain number, because items can have different types; a tuple can't be sliced or changed. `x in (1, 2)` and `for x in (1, 2):` work. A function returns several values as a tuple: `fn divmod(a: i64, b: i64) -> (i64, i64): (a // b, a % b)`.
 - `let (q, r) = divmod(17, 5)` unpacks a tuple (`_` skips an item); the tuple is moved. Tuples can be stored in lists (`[(string, i64)]`) and printed. Tuples of the same type compare with `==`, `<`, `<=`, `>`, `>=` item by item, as in Python (`(1, "b") < (1, "c")`), so a list of tuples takes `sorted(xs)`, `xs.sort()`, `min(xs)`, `max(xs)` without a key; each item needs an order (numbers, `bool`, `string`, tuples, or structs with `__lt__`).
 
 ## Enums and match

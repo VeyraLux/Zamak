@@ -243,7 +243,7 @@ pub fn membership(expr: &Expr, item_text: bool) -> Option<Expr> {
     };
     // `x in [1, 2, 3]`：字面量列表不必建出来，写成 `x == 1 or x == 2 or x == 3`。
     // x 要求没有副作用（变量、字段、字面量），重复求值才与求一次相同。
-    if let Expr::Array(values) = &**container {
+    if let Expr::Array(values) | Expr::Tuple(values) = &**container {
         let pure = matches!(
             &**item,
             Expr::Variable(_)
@@ -285,6 +285,11 @@ pub fn membership(expr: &Expr, item_text: bool) -> Option<Expr> {
             path.clone(),
             index.clone(),
             field.clone(),
+            "contains".into(),
+            vec![argument],
+        ),
+        Expr::Tuple(values) => Expr::Chain(
+            Box::new(Expr::Array(values.clone())),
             "contains".into(),
             vec![argument],
         ),
@@ -1774,6 +1779,18 @@ pub fn collect_type(kind: Collect, types: &[Type]) -> Result<Type, String> {
         ),
         _ => Type::Bool,
     })
+}
+
+impl crate::desugar::Scope for Checker<'_> {
+    fn place_type(&self, path: &str) -> Option<Type> {
+        self.place(path).ok().map(|(_, ty)| ty)
+    }
+    fn element_type(&self, path: &str, field: &str) -> Option<Type> {
+        self.element(path, field).ok().map(|(_, ty)| ty)
+    }
+    fn owned_type(&self, expr: &Expr) -> Option<Type> {
+        self.value_type(expr).ok()
+    }
 }
 
 /// 期望的类型能不能直接当推导式结果的类型：`let xs: [f64] = [i for i in range(3)]`。
@@ -7060,6 +7077,8 @@ impl Parser {
             return Ok(Source::Range(start, self.binary(0)?, None));
         }
         let start = match start {
+            // `for x in (1, 2, 3):`：同列表。
+            Expr::Tuple(items) => Expr::Array(items),
             Expr::Call(call, args) if pair && args.is_empty() && call.ends_with(".items") => {
                 let path = call.trim_end_matches(".items").to_owned();
                 return Ok(Source::Items(Box::new(Source::Path(path, false))));
@@ -9661,7 +9680,7 @@ impl<'a> Checker<'a> {
     }
     /// match 被匹配值的类型，不求值（位置按位置取类型）。
     fn scrutinee_ty(&self, expr: &Expr) -> Result<Type, String> {
-        match expr {
+        match &*self.placed(expr)? {
             Expr::Variable(name) => Ok(self.place(name)?.1),
             Expr::Field(local, field) => Ok(self.place(&format!("{local}.{field}"))?.1),
             Expr::Index(path, _) if self.place(path)?.1.container().is_some() => {
@@ -9678,6 +9697,7 @@ impl<'a> Checker<'a> {
         expr: &Expr,
         loans: &mut BTreeMap<String, Type>,
     ) -> Result<(u64, Option<String>), String> {
+        let expr = &*self.placed(expr)?;
         let ty = self.scrutinee_ty(expr)?;
         let Some((name, _)) = self.enumeration(ty) else {
             return Err("type mismatch: match requires an enum value, or literal patterns such as 1, \"a\" or true".into());
@@ -10044,6 +10064,7 @@ impl<'a> Checker<'a> {
     }
     /// 只读使用一个值时它的 owned 类型：`&x`、`&xs[i]` 与借用参数都换成被借用的类型。
     fn value_type(&self, expr: &Expr) -> Result<Type, String> {
+        let expr = &*self.placed(expr)?;
         let ty = match expr {
             Expr::Borrow(path, _) => self.place(path)?.1,
             Expr::BorrowIndex(path, _, field, _) => self.element(path, field)?.1,
@@ -10060,6 +10081,7 @@ impl<'a> Checker<'a> {
         loans: &mut BTreeMap<String, Type>,
     ) -> Result<(), String> {
         let shared = borrow_of(ty, false).unwrap_or(ty);
+        let expr = &*self.placed(expr)?;
         match expr {
             Expr::Variable(name) => self.binding(name).map(|_| ()),
             Expr::Field(_, _) => self.ty(expr).map(|_| ()),
@@ -10501,7 +10523,24 @@ impl<'a> Checker<'a> {
         }
     }
 
+    /// `pair[0]` 换成 `pair.0`；其他表达式原样返回。直接按 `Index`、`BorrowIndex` 的写法处理
+    /// 位置的地方（不经过 `string_call`）先调用它。
+    fn placed<'e>(&self, expr: &'e Expr) -> Result<std::borrow::Cow<'e, Expr>, String> {
+        use std::borrow::Cow;
+        match expr {
+            Expr::Index(..) | Expr::IndexField(..) | Expr::BorrowIndex(..) => {
+                match crate::desugar::rewrite(self, expr) {
+                    Some(place) => place.map(Cow::Owned),
+                    None => Ok(Cow::Borrowed(expr)),
+                }
+            }
+            _ => Ok(Cow::Borrowed(expr)),
+        }
+    }
     fn string_call(&self, expr: &Expr) -> Result<Option<Expr>, String> {
+        if let Some(rewritten) = crate::desugar::rewrite(self, expr) {
+            return rewritten.map(Some);
+        }
         // `s[i]`：第 i 个字符（与 Python 相同，负数从末尾数）。
         if let Expr::Index(path, index) = expr {
             if self.place(path).is_ok_and(|(_, ty)| is_string(ty)) {
@@ -10858,6 +10897,7 @@ impl<'a> Checker<'a> {
         expr: &Expr,
         loans: &mut BTreeMap<String, Type>,
     ) -> Result<(), String> {
+        let expr = &*self.placed(expr)?;
         match expr {
             Expr::Variable(name) if is_text(self.binding(name)?.ty) => Ok(()),
             Expr::Field(_, _) if self.ty(expr)? == Type::Owned => Ok(()),
@@ -12270,7 +12310,7 @@ impl<'a> Checker<'a> {
     }
     /// `let x = &place` 的类型：被借用的值的只读借用；数字与布尔按值读，类型就是它自己。
     fn local_borrow(&self, expr: &Expr) -> Result<Type, String> {
-        let owned = match expr {
+        let owned = match &*self.placed(expr)? {
             Expr::Borrow(path, _) => self.place(path)?.1,
             Expr::BorrowIndex(path, index, field, _) => {
                 self.stepped(path, index)?;
@@ -12666,6 +12706,7 @@ impl<'a> Checker<'a> {
                     if self.locals.contains_key(local) {
                         return Err(format!("duplicate binding {local}"));
                     }
+                    let expr = &*self.placed(expr)?;
                     self.closures.remove(local);
                     // `let entry = &entries[i]`、`let name = &p.name`：只读借用存进局部变量。从这里到代码块
                     // 结束，被借用的根冻结（不能改、不能移走，与 for 遍历相同）；借用不能返回或存进别处。
@@ -12810,6 +12851,11 @@ impl<'a> Checker<'a> {
                     self.place(local)?;
                 }
                 Instruction::AssignIndex(local, index, expr) => {
+                    // `t[0] = 1`：元组不能改，报错由改写给出。
+                    self.placed(&Expr::Index(local.clone(), Box::new(index.clone())))?;
+                    if tuple_id(self.value_type(&crate::desugar::place(local))?).is_some() {
+                        return Err(crate::desugar::FIXED_TUPLE.into());
+                    }
                     if !self.binding(local)?.mutable {
                         return Err(format!("cannot assign immutable value {local}"));
                     }
@@ -12887,6 +12933,7 @@ impl<'a> Checker<'a> {
                         }
                         return Err("cannot print void or a fixed array".into());
                     }
+                    let expr = &*self.placed(expr)?;
                     if let Expr::Variable(local) = expr {
                         self.binding(local)?;
                     } else if let Expr::Field(_, _) = expr {
