@@ -329,7 +329,7 @@ fn main() -> !string:
 1000000
 ```
 
-As in Python, whitespace around the number and single underscores between digits are allowed. Anything else, such as `"4 2"` or `"1__0"`, fails with `invalid integer`.
+As in Python, whitespace around the number and single underscores between digits are allowed. `float` also reads `"inf"` and `"nan"`. Anything else, such as `"4 2"` or `"1__0"`, fails with `invalid integer` or `invalid float`.
 
 ## Bytes
 

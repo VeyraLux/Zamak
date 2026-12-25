@@ -4446,13 +4446,27 @@ return s;"#,
         result: Type::Float,
         fallible: true,
         // 同 Python 的 float()：去掉前后的空白，数字之间可以有单个下划线。只认十进制：可选符号、
-        // 数字（可带小数点）、可选指数；不接受 inf、nan 与十六进制。去掉下划线后再交给 strtod。
+        // 数字（可带小数点）、可选指数，或者 inf、infinity、nan（不分大小写）；不收十六进制。去掉
+        // 下划线后再交给 strtod。写出来的数字太大时报错，不悄悄变成 inf。
         body: r#"size_t a = 0, b = p0->len, i, k = 0, digits, exponent; char *text; double value;
 zam_strip_range(p0->data, &a, &b);
 text = (char*)malloc(b - a + 1);
 if (!text) zam_alloc_failed();
 i = a;
 if (i < b && (p0->data[i] == '-' || p0->data[i] == '+')) text[k++] = (char)p0->data[i++];
+{
+    static const char *const words[] = {"inf", "infinity", "nan"};
+    int w;
+    for (w = 0; w < 3; w++) {
+        size_t n = strlen(words[w]), j = 0;
+        if (b - i != n) continue;
+        while (j < n && (p0->data[i + j] | 32) == words[w][j]) j++;
+        if (j < n) continue;
+        value = w == 2 ? HUGE_VAL - HUGE_VAL : k && text[0] == '-' ? -HUGE_VAL : HUGE_VAL;
+        free(text);
+        return F_double_ok(value);
+    }
+}
 digits = zam_digit_run(p0->data, &i, b, text, &k);
 if (i < b && p0->data[i] == '.') { text[k++] = '.'; i++; digits += zam_digit_run(p0->data, &i, b, text, &k); }
 if (digits && i < b && (p0->data[i] == 'e' || p0->data[i] == 'E')) {

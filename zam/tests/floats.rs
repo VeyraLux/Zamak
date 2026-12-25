@@ -248,7 +248,7 @@ fn fixed_formats_with_digits() {
         .contains("zam: fmt.fixed digits must be between 0 and 30"));
 }
 
-/// string.parse_f64 只认十进制写法；i64(x) 遇到 NaN 或超出范围的值在运行时报错。
+/// string.parse_f64 认十进制写法和 inf、nan；i64(x) 遇到 NaN 或超出范围的值在运行时报错。
 #[test]
 fn parsing_and_conversions_check_their_input() {
     let case = Case::new("floats", "parse");
@@ -258,7 +258,7 @@ fn parsing_and_conversions_check_their_input() {
     assert!(!output.status.success());
     assert_eq!(
         String::from_utf8_lossy(&output.stdout).replace("\r\n", "\n"),
-        "42.0\n-0.5\n0.5\n5.0\n1000.0\n0.0025\ninvalid float: \ninvalid float: -\ninvalid float: .\ninvalid float: 1e\ninvalid float: 1 x\ninvalid float: inf\ninvalid float: nan\ninvalid float: 0x10\nfloat out of range: 1e999\n-7\n9200000000000000000\n9007199254740992.0\n"
+        "42.0\n-0.5\n0.5\n5.0\n1000.0\n0.0025\ninvalid float: \ninvalid float: -\ninvalid float: .\ninvalid float: 1e\ninvalid float: 1 x\ninf\nnan\ninvalid float: 0x10\nfloat out of range: 1e999\n-7\n9200000000000000000\n9007199254740992.0\n"
     );
     assert!(String::from_utf8_lossy(&output.stderr).contains("zam: f64 value out of i64 range"));
 }

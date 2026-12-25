@@ -329,7 +329,7 @@ fn main() -> !string:
 1000000
 ```
 
-和 Python 一样，数字两头可以有空白，数字之间可以有单个下划线。其他写法，比如 `"4 2"`、`"1__0"`，会报 `invalid integer`。
+和 Python 一样，数字两头可以有空白，数字之间可以有单个下划线。`float` 还认 `"inf"` 和 `"nan"`。其他写法，比如 `"4 2"`、`"1__0"`，会报 `invalid integer` 或 `invalid float`。
 
 ## 字节：bytes
 
