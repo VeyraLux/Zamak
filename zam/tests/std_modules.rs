@@ -22,7 +22,7 @@ fn standard_modules_need_no_import() {
     let output = case.run(include_str!("../../examples/values/standard_modules.zm"));
     assert_eq!(
         stdout(&output),
-        "1.414 2.0\n[1, true, null]\n2026-02-01\nnotes/today.txt has 15 characters\n"
+        "1.414 2\n[1, true, null]\n2026-02-01\nnotes/today.txt has 15 characters\n"
     );
     // 名字当局部变量、循环变量、匿名函数参数用时，是那个值上的方法。
     let output = case.run(

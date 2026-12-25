@@ -51,6 +51,10 @@ fn called(name: &str) -> String {
                 None => name["std/".len()..].replace(':', "."),
             }
         }
+        _ if name.starts_with("std/math:$") => {
+            let helper = &name["std/math:".len()..];
+            format!("math.{}", crate::math::written_as(helper).unwrap_or(helper))
+        }
         // `sorted(xs, key=f)` 改写成的 `std/_sort:sorted_key`：用户写的是 sorted。
         _ if name.starts_with("std/_sort:") => {
             let helper = name.rsplit(':').next().unwrap_or(name);
@@ -157,6 +161,8 @@ pub fn overload(name: &str, first: Option<Type>) -> &str {
         ("std/core:int", Some(ty)) if is_text(ty) => "std/string:parse_i64",
         ("std/core:float", Some(Type::Int)) => "std/core:f64",
         ("std/core:float", Some(ty)) if is_text(ty) => "std/string:parse_f64",
+        // 整数取整还是它自己，不经过 f64，大整数也不变。
+        ("std/math:floor" | "std/math:ceil" | "std/math:trunc", Some(Type::Int)) => "std/core:int",
         _ => name,
     }
 }
@@ -10823,7 +10829,7 @@ pub fn encode(module: &Module) -> Vec<u8> {
         .map(|(name, constant)| (name, constant.public, &constant.value))
         .collect();
     format!(
-        "ZAM-IR-51\n{declarations:?}\n{constants:?}\n{:?}\n{:?}\n{:?}\n",
+        "ZAM-IR-52\n{declarations:?}\n{constants:?}\n{:?}\n{:?}\n{:?}\n",
         module.type_names, module.imports, module.functions
     )
     .into_bytes()

@@ -12,7 +12,7 @@ use std::time::Instant;
 
 pub type Result<T> = std::result::Result<T, String>;
 static TEMP_ID: AtomicU64 = AtomicU64::new(0);
-const VERSION: &str = concat!("zam-", env!("CARGO_PKG_VERSION"), "-native-c-114");
+const VERSION: &str = concat!("zam-", env!("CARGO_PKG_VERSION"), "-native-c-115");
 
 pub fn hash(parts: &[&[u8]]) -> String {
     let mut digest = Sha256::new();
@@ -2038,18 +2038,13 @@ impl Project {
                         .iter()
                         .any(|path| path == "std/math" && root == "math") =>
             {
-                *expr = Expr::Float(match name.as_str() {
-                    "pi" => std::f64::consts::PI,
-                    "e" => std::f64::consts::E,
-                    "tau" => std::f64::consts::TAU,
-                    "inf" => f64::INFINITY,
-                    "nan" => f64::NAN,
-                    _ => {
-                        return Err(format!(
-                            "unknown variable math.{name}; std/math has the constants pi, e, tau, inf and nan"
-                        ))
-                    }
-                });
+                let known = crate::math::CONSTANTS.iter().find(|(known, _)| known == name);
+                let (_, value) = known.ok_or_else(|| {
+                    format!(
+                        "unknown variable math.{name}; std/math has the constants pi, e, tau, inf and nan"
+                    )
+                })?;
+                *expr = Expr::Float(*value);
             }
             // `string.digits` 这类常量，同 Python 的 string 模块。
             Expr::Field(root, name)
@@ -2352,6 +2347,10 @@ impl Project {
                 }
                 *name = self.resolve(module, name)?;
                 self.resolve_args(module, locals, args)?;
+                if let Some(call) = crate::math::arranged(name, args)? {
+                    *expr = call;
+                    return Ok(());
+                }
                 self.bind_call(name, args)?;
             }
             Expr::Method(_, _, args) => self.resolve_args(module, locals, args)?,

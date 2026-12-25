@@ -18,7 +18,7 @@ fn floats_example_runs() {
     let output = case.run(include_str!("../../examples/values/floats.zm"));
     assert_eq!(
         stdout(&output),
-        "0.30000000000000004\n3.5\n1e+16\n2.5e-07\n-1.5\n3.5\nTrue\narea 12.566\nmean 5.0 stddev 2.0 min 2.0\ntotal 8.00\n9\n10\n0.75\n1024.0\n-2.0\n6.02e+23\ninvalid float: 1.2.3\n"
+        "0.30000000000000004\n3.5\n1e+16\n2.5e-07\n-1.5\n3.5\nTrue\narea 12.566\nmean 5.0 stddev 2.0 min 2.0\ntotal 8.00\n9\n10\n0.75\n1024.0\n-2\n6.02e+23\ninvalid float: 1.2.3\n"
     );
 }
 
@@ -77,7 +77,7 @@ fn float_operators_follow_ieee() {
     );
     assert_eq!(
         stdout(&output),
-        "False\nTrue\nTrue\nTrue\nTrue\nTrue\nTrue\n-2.5\n1.5\n5.0\n1.0\n3.0\n-2.0\n3.0\n3.141592653589793\n1.0\n3.0\n1.0\n"
+        "False\nTrue\nTrue\nTrue\nTrue\nTrue\nTrue\n-2.5\n1.5\n5.0\n1.0\n3.0\n-2\n3\n3.141592653589793\n1.0\n3.0\n1.0\n"
     );
 }
 
@@ -89,6 +89,147 @@ fn every_operation_rounds_on_its_own() {
         "fn main() -> !string:\n    let a = float(\"0.1\")?\n    let c = float(\"0.01\")?\n    print(a * a - c)\n",
     );
     assert_eq!(stdout(&output), "1.734723475976807e-18\n");
+}
+
+/// 期望值是 Python 3 的 math 模块对同样程序的输出。超越函数的末位随 C 库而变，只比 12 位小数。
+#[test]
+fn math_module_matches_python() {
+    let case = Case::new("floats", "math");
+    let output = case.run(include_str!("../../examples/values/math_functions.zm"));
+    assert_eq!(
+        stdout(&output),
+        "16:9 60\n5 -3 -2\n11.0 3.0\n1.0 True\n13983816 120 42 9\n10.0 -3.0 30.0\n"
+    );
+    let output = case.run(
+        r#"fn cell(n: i64) -> (i64, i64):
+    return (n, n + 1)
+
+fn main():
+    print(math.floor(-2.5), math.ceil(-2.5), math.trunc(-2.5), math.floor(9007199254740993), math.ceil(7), -math.floor(0.5))
+    print(math.gcd(), math.gcd(-7), math.gcd(12, -18), math.gcd(12, 18, 27), math.lcm(), math.lcm(4, 6, 10), math.lcm(0, 3))
+    print(math.factorial(0), math.factorial(20), math.comb(66, 33), math.comb(3, 5), math.perm(5, 2), math.perm(5), math.perm(3, 5))
+    print(math.isqrt(0), math.isqrt(15), math.isqrt(9223372030926249000), math.isqrt(9223372030926249001), math.isqrt(9223372036854775807))
+    let xs = [2, 3, 7]
+    let p = (3, 4.5)
+    print(math.prod(xs), math.prod(xs, start=10), math.prod([0.5, 3]), math.prod({2, 5}), math.prod(cell(4)), math.prod(x + 1 for x in xs))
+    print(math.fsum([1e16, 1, -1e16]), math.fsum(xs), math.fsum(p), math.fsum(x / 10 for x in range(10)), math.fsum([1e308, 1e292, -1e308]))
+    print(math.hypot(), math.hypot(-5), math.hypot(1, 1), math.hypot(1, 2, 3), math.hypot(3e-320, 4e-320), math.hypot(1e308, 1e308))
+    print(math.dist(p, (0, 0.5)), math.dist(cell(2), cell(5)), math.dist(xs, [1, 1, 1]), xs, p)
+    print(math.isclose(1, 1 + 1e-10), math.isclose(1, 1.1), math.isclose(1, 1.1, rel_tol=0.2), math.isclose(0, 1e-9, abs_tol=1e-8), math.isclose(math.inf, 1))
+    print(math.fabs(-3), math.copysign(3, -0.0), math.fmod(-7, 3), math.remainder(7, 4), math.ulp(1.0), math.nextafter(1, 2), math.ldexp(0.5, 3))
+    print(math.sqrt(-0.0), math.sqrt(math.inf), math.exp(-math.inf), math.log(math.inf), math.pow(0, 0), math.pow(-2, 3), math.isfinite(1), math.isinf(-math.inf))
+    print(list(map(math.sqrt, [1, 4, 9])), max([1.0, -4.0], key=math.fabs), any(math.isnan(x) for x in [1.0, math.nan]))
+"#,
+    );
+    assert_eq!(
+        stdout(&output),
+        "-3 -2 -2 9007199254740993 7 0\n0 7 6 3 1 60 0\n1 2432902008176640000 7219428434016265740 0 20 120 0\n0 3 3037000498 3037000499 3037000499\n42 420 1.5 10 20 96\n1.0 12.0 7.5 4.5 1e+292\n0.0 5.0 1.4142135623730951 3.7416573867739413 5e-320 1.4142135623730951e+308\n5.0 4.242640687119285 6.4031242374328485 [2, 3, 7] (3, 4.5)\nTrue False True True False\n3.0 -3.0 -1.0 -1.0 2.220446049250313e-16 1.0000000000000002 4.0\n-0.0 inf 0.0 inf 1.0 -8.0 True True\n[1.0, 2.0, 3.0] -4.0 True\n"
+    );
+    let output = case.run(
+        r#"fn main():
+    print(f"{math.exp(1):.12f}")
+    print(f"{math.exp2(0.5):.12f}")
+    print(f"{math.expm1(1e-5):.12f}")
+    print(f"{math.log(10):.12f}")
+    print(f"{math.log(8, 2):.12f}")
+    print(f"{math.log2(10):.12f}")
+    print(f"{math.log10(2):.12f}")
+    print(f"{math.log1p(1e-5):.12f}")
+    print(f"{math.cbrt(-27):.12f}")
+    print(f"{math.sin(1):.12f}")
+    print(f"{math.cos(1):.12f}")
+    print(f"{math.tan(1):.12f}")
+    print(f"{math.asin(0.5):.12f}")
+    print(f"{math.acos(0.5):.12f}")
+    print(f"{math.atan(2):.12f}")
+    print(f"{math.atan2(1, -2):.12f}")
+    print(f"{math.sinh(1):.12f}")
+    print(f"{math.cosh(1):.12f}")
+    print(f"{math.tanh(1):.12f}")
+    print(f"{math.asinh(1):.12f}")
+    print(f"{math.acosh(2):.12f}")
+    print(f"{math.atanh(0.5):.12f}")
+    print(f"{math.erf(0.5):.12f}")
+    print(f"{math.erfc(0.5):.12f}")
+    print(f"{math.degrees(1):.12f}")
+    print(f"{math.radians(90):.12f}")
+    print(f"{math.pow(2, 0.5):.12f}")
+"#,
+    );
+    assert_eq!(
+        stdout(&output),
+        "2.718281828459\n1.414213562373\n0.000010000050\n2.302585092994\n3.000000000000\n3.321928094887\n0.301029995664\n0.000009999950\n-3.000000000000\n0.841470984808\n0.540302305868\n1.557407724655\n0.523598775598\n1.047197551197\n1.107148717794\n2.677945044589\n1.175201193644\n1.543080634815\n0.761594155956\n0.881373587020\n1.316957896925\n0.549306144334\n0.520499877813\n0.479500122187\n57.295779513082\n1.570796326795\n1.414213562373\n"
+    );
+}
+
+/// Python 抛 ValueError、OverflowError 的地方，程序停下并说明原因，不给 nan 或 inf。
+#[test]
+fn math_stops_where_python_raises() {
+    let case = Case::new("floats", "math-stops");
+    for (call, message) in [
+        ("math.sqrt(-1)", "math.sqrt(x): x is negative"),
+        ("math.log(0)", "math.log(x): x must be greater than 0"),
+        (
+            "math.log(8, 1)",
+            "math.log(x, base): base must be greater than 0 and not 1",
+        ),
+        ("math.asin(1.5)", "math.asin(x): x must be from -1 to 1"),
+        ("math.sin(math.inf)", "math.sin(x): x is infinite"),
+        (
+            "math.exp(1000)",
+            "math.exp(x): the result does not fit in f64",
+        ),
+        (
+            "math.pow(-8, 0.5)",
+            "math.pow(x, y): x is negative and y is not a whole number",
+        ),
+        (
+            "math.pow(0, -1)",
+            "math.pow(x, y): x is 0 and y is negative",
+        ),
+        (
+            "math.fmod(1, 0)",
+            "math.fmod(x, y): x is infinite or y is 0",
+        ),
+        ("math.floor(math.nan)", "f64 value out of i64 range"),
+        (
+            "math.factorial(21)",
+            "math.factorial(n): the result fits in i64 only up to n = 20",
+        ),
+        (
+            "math.comb(-1, 2)",
+            "math.comb(n, k): n and k must not be negative",
+        ),
+        ("math.comb(70, 35)", "integer arithmetic error"),
+        ("math.isqrt(-1)", "math.isqrt(n): n is negative"),
+        (
+            "math.dist([1], [1, 2])",
+            "math.dist(p, q): p and q must have the same number of items",
+        ),
+    ] {
+        let output = case.run(&format!("fn main():\n    print({call})\n"));
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(!output.status.success(), "{call}");
+        assert!(stderr.contains(message), "{call}\n{stderr}");
+    }
+}
+
+#[test]
+fn math_misuse_says_what_to_write() {
+    let case = Case::new("floats", "math-misuse");
+    for (call, message) in [
+        ("math.log(8, 2, 1)", "argument count mismatch: math.log is called as math.log(x), math.log(x, base)"),
+        ("math.log(8, base=2)", "math.log takes no keyword arguments; it is called as math.log(x), math.log(x, base)"),
+        ("math.isclose(1, 2, 0.1)", "math.isclose is called as math.isclose(a, b), math.isclose(a, b, rel_tol=1e-9, abs_tol=0.0)"),
+        ("math.isclose(1, 2, tol=1)", "math.isclose got an unexpected keyword argument tol; it takes only rel_tol=, abs_tol="),
+        ("math.prod([1, 2], start=1.5)", "math.prod multiplies i64 items, but the start is an f64; write math.prod(float(x) for x in xs)"),
+        ("math.gcd(1.5, 2)", "found an f64 literal; convert with i64(x)"),
+    ] {
+        let output = case.run(&format!("fn main():\n    print({call})\n"));
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(!output.status.success(), "{call}");
+        assert!(stderr.contains(message), "{call}\n{stderr}");
+    }
 }
 
 /// fmt.fixed 按位数四舍五入（作用在二进制值上），NaN 与无穷照常打印。

@@ -786,6 +786,8 @@ static TABLE: &[(&str, &str)] = &[
     ("methods are only available on lists and maps", "只有列表和字典有方法"),
     ("parameter % of this fn has a different type than the expected function type", "这个 fn 的参数 {0} 与期望的函数类型不一致"),
     ("this fn returns a different type than the expected function type", "这个 fn 的返回类型与期望的函数类型不一致"),
+    ("math.prod multiplies i64 items, but the start is an f64", "math.prod 在乘 i64 的各项，start 却是 f64"),
+    ("write math.prod(float(x) for x in xs) to multiply them as f64", "想按 f64 相乘就写 math.prod(float(x) for x in xs)"),
     ("this fn has a different function type", "这个 fn 的函数类型不一致"),
     ("% has a different function type", "{0} 的函数类型不一致"),
     ("println has no value, but the function type returns one", "println 没有值，但函数类型需要返回值"),
@@ -1473,6 +1475,9 @@ mod tests {
             include_str!("compiler.rs"),
             include_str!("compiler_spec.rs"),
             include_str!("desugar.rs"),
+            include_str!("collections.rs"),
+            include_str!("strings.rs"),
+            include_str!("math.rs"),
             include_str!("project.rs"),
             include_str!("package.rs"),
             include_str!("registry.rs"),
@@ -1677,6 +1682,10 @@ mod tests {
 
     /// 内部断言或调试用、不会显示给用户的句子。
     static INTERNAL: &[(&str, &str)] = &[
+        (
+            "type mismatch: update takes a dict; write d.update(x), or d[\"name\"] = value",
+            "花括号是字典字面量，不是占位符；译文在 TABLE 里",
+        ),
         ("not reached", "match 分支的内部兜底"),
         ("expected an array or list", "生成器的内部断言"),
         (

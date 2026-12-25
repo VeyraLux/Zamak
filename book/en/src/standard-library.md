@@ -124,22 +124,43 @@ Every function that touches the file system can fail, so it returns an error you
 
 ## Math and formatting: std/math and std/fmt
 
-`std/math` has `sqrt`, `pow`, `exp`, `log`, `log10`, the trigonometric functions, `floor`, `ceil`, `round`, `trunc`, `isnan`, `isinf`, `isfinite`, and the constants `math.pi`, `math.e`, `math.tau`, `math.inf`, and `math.nan`. As in Python, NaN prints as `nan` and infinity as `inf`. `std/fmt` has `fmt.fixed(x, digits)`:
+`std/math` has the functions of Python's `math` module, with the same names, arguments, and results:
+
+| Function | What it does |
+| --- | --- |
+| `floor(x)`, `ceil(x)`, `trunc(x)` | Round to an `i64`: down, up, or toward zero. |
+| `sqrt`, `cbrt`, `pow(x, y)`, `exp`, `exp2`, `expm1` | Roots and powers. |
+| `log(x)`, `log(x, base)`, `log2`, `log10`, `log1p` | Logarithms. |
+| `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `atan2(y, x)`, `sinh`, `cosh`, `tanh`, `asinh`, `acosh`, `atanh`, `degrees`, `radians` | Trigonometry, in radians. |
+| `hypot(x, y, ...)`, `dist(p, q)` | Length of a vector, and the distance between two points given as tuples or lists. |
+| `fsum(xs)`, `prod(xs)`, `prod(xs, start=1)` | A sum that rounds only once, and a product. |
+| `gcd(a, b, ...)`, `lcm(a, b, ...)`, `factorial(n)`, `comb(n, k)`, `perm(n, k)`, `isqrt(n)` | Whole-number functions. They return an `i64`. |
+| `isclose(a, b)`, `isnan(x)`, `isinf(x)`, `isfinite(x)` | Checks. `isclose` also takes `rel_tol=` and `abs_tol=`. |
+| `fabs`, `fmod`, `remainder`, `copysign`, `ldexp`, `nextafter`, `ulp`, `erf`, `erfc` | The rest of the f64 functions. |
+
+The constants are `math.pi`, `math.e`, `math.tau`, `math.inf`, and `math.nan`. NaN prints as `nan` and infinity as `inf`. `math.round(x)`, `math.abs(x)`, `math.min(a, b)`, and `math.max(a, b)` are Zamak's own and return an `f64`.
+
+A call that has no result stops the program and says why, where Python raises `ValueError` or `OverflowError`. For example, `math.sqrt(-1)` stops with `math.sqrt(x): x is negative`.
+
+`std/fmt` has `fmt.fixed(x, digits)`:
 
 ```zamak
 
 fn main():
     let r = 2.5
     println(fmt.fixed(math.pi * r * r, 2))
-    println(math.floor(-2.5))
-    println(math.ceil(-2.5))
+    print(math.floor(-2.5), math.ceil(-2.5), math.hypot(3, 4))
+    print(math.gcd(1920, 1080), math.comb(49, 6), math.isclose(0.1 + 0.2, 0.3))
 ```
 
 ```text
 19.63
--3.0
--2.0
+-3 -2 5.0
+120 13983816 True
 ```
+
+`examples/values/math_functions.zm` uses more of them.
+
 ## Time and random numbers: std/time and std/random
 
 ```zamak

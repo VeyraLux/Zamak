@@ -3,6 +3,7 @@ mod compiler;
 mod desugar;
 mod doc;
 mod lsp;
+mod math;
 mod mcp;
 mod native;
 mod package;
@@ -723,6 +724,7 @@ fn classify(message: &str) -> (&'static str, &'static str, Option<&'static str>)
         "does not work on dicts",
         "is called as",
         "it takes only sep=, maxsplit=",
+        "it takes only rel_tol=, abs_tol=",
         "a string or a tuple of strings",
         "strings are UTF-8, so encode",
         "std/string has the constants",

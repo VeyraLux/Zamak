@@ -497,7 +497,7 @@ fn days_from_civil(year: i64, month: i64, day: i64) -> i64:
 fn moment(t: f64, offset: i64) -> DateTime:
     let whole = math.floor(t)
     let micro = int(math.round((t - whole) * 1000000.0))
-    let mut seconds = int(whole) + offset
+    let mut seconds = whole + offset
     let mut microsecond = micro
 
     if microsecond >= 1000000:

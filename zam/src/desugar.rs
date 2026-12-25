@@ -28,7 +28,7 @@ pub trait Scope {
     fn type_name(&self, ty: Type) -> String;
 }
 
-use crate::{collections, strings};
+use crate::{collections, math, strings};
 
 /// 解析器给 zip、reversed 的每个来源套上的记号：`let $for0 = $seq(来源)`，见 `sequence`。
 pub const SEQUENCE: &str = "$seq";
@@ -68,7 +68,7 @@ fn position(items: &[Type], index: &Expr) -> Result<usize, String> {
 
 /// `list(value)`：字符串的每个字符、字典的每个键、集合的每一项收成一个列表。列表和不能遍历的
 /// 值是 None。
-fn listed(scope: &dyn Scope, value: &Expr) -> Option<Expr> {
+pub fn listed(scope: &dyn Scope, value: &Expr) -> Option<Expr> {
     if !matches!(scope.owned_type(value)?, Type::Owned | Type::Map(..)) {
         return None;
     }
@@ -326,7 +326,7 @@ pub fn rewrite(scope: &dyn Scope, expr: &Expr) -> Rewritten {
         Expr::Call(name, args) => match (name.as_str(), args.as_slice()) {
             ("std/core:min" | "std/core:max", [a, b]) => extreme(scope, name, a, b),
             (DIVMOD, [a, b]) => Some(Ok(quotient(scope, a, b))),
-            _ => None,
+            _ => math::rewrite(scope, name, args),
         },
         Expr::Chain(value, method, args) if method == "$at" => {
             tuple_access(scope, expr).or_else(|| taken_item(scope, value, args).map(Ok))

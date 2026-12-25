@@ -11,16 +11,16 @@ use crate::desugar::{binary, block_value, borrowed_place, Rewritten, Scope};
 
 /// 一个方法：参数名、其中能写成 `name=value` 的、至少要几个、`std/string` 里现成的写法收几个，
 /// 报错里给的用法。
-struct Method {
-    name: &'static str,
+pub struct Method {
+    pub name: &'static str,
     params: &'static [&'static str],
-    keywords: &'static [&'static str],
-    required: usize,
+    pub keywords: &'static [&'static str],
+    pub required: usize,
     plain: &'static [usize],
-    usage: &'static str,
+    pub usage: &'static str,
 }
 
-const fn method(
+pub const fn method(
     name: &'static str,
     params: &'static [&'static str],
     keywords: &'static [&'static str],
@@ -344,7 +344,7 @@ fn decoded(scope: &dyn Scope, expr: &Expr, args: &[Expr]) -> Rewritten {
 }
 
 /// 实参按参数名归位，没写的是 None。
-fn bound(method: &Method, args: &[Expr]) -> Result<Vec<Option<Expr>>, String> {
+pub fn bound(method: &Method, args: &[Expr]) -> Result<Vec<Option<Expr>>, String> {
     let (name, usage) = (method.name, method.usage);
     let count = || format!("argument count mismatch: {name} is called as {usage}");
     let mut slots = vec![None; method.params.len()];
@@ -392,7 +392,7 @@ fn bound(method: &Method, args: &[Expr]) -> Result<Vec<Option<Expr>>, String> {
 }
 
 /// 元组的各项；不是元组时是 None。
-fn tuple_items(scope: &dyn Scope, value: &Expr) -> Option<Vec<Expr>> {
+pub fn tuple_items(scope: &dyn Scope, value: &Expr) -> Option<Vec<Expr>> {
     if let Expr::Tuple(items) = value {
         return Some(items.clone());
     }

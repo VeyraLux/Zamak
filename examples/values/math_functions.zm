@@ -1,0 +1,23 @@
+# 数学函数：名字、参数和结果都同 Python 的 math 模块，不用 import。
+fn ratio(width: i64, height: i64) -> string:
+    let shared = math.gcd(width, height)
+    return f"{width // shared}:{height // shared}"
+
+fn walked(path: &[(f64, f64)]) -> f64:
+    return math.fsum(math.dist(path[i], path[i + 1]) for i in range(len(path) - 1))
+
+fn main():
+    print(ratio(1920, 1080), math.lcm(4, 6, 10))
+
+    # 取整得到 i64，能直接当下标用。
+    let pages = math.ceil(41 / 10)
+    print(pages, math.floor(-2.5), math.trunc(-2.5))
+
+    print(walked([(0.0, 0.0), (3.0, 4.0), (3.0, 10.0)]), math.hypot(1, 2, 2))
+
+    # 0.1 加十次：math.fsum 只在最后舍入一次。
+    print(math.fsum([0.1] * 10), math.isclose(0.1 + 0.2, 0.3))
+
+    # 49 选 6 有多少种，5 个人排队有多少种。
+    print(math.comb(49, 6), math.factorial(5), math.prod([2, 3, 7]), math.isqrt(99))
+    print(f"{math.log(1024, 2):.1f} {math.log10(0.001):.1f} {math.degrees(math.pi / 6):.1f}")

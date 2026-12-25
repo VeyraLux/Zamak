@@ -820,7 +820,7 @@ fn member_items(context: &Context, owner: &str) -> Vec<Value> {
                 items.push(item(&name, FUNCTION, &signature));
             }
             if module == "math" {
-                for constant in ["pi", "e", "tau", "inf", "nan"] {
+                for (constant, _) in crate::math::CONSTANTS {
                     items.push(item(constant, CONSTANT, "f64"));
                 }
             }

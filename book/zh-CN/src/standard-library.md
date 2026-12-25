@@ -124,22 +124,43 @@ False
 
 ## 数学与格式化：std/math 和 std/fmt
 
-`std/math` 提供 `sqrt`、`pow`、`exp`、`log`、`log10`、三角函数、`floor`、`ceil`、`round`、`trunc`、`isnan`、`isinf`、`isfinite`，以及常量 `math.pi`、`math.e`、`math.tau`、`math.inf` 和 `math.nan`。和 Python 一样，NaN 打印成 `nan`，无穷大打印成 `inf`。`std/fmt` 提供 `fmt.fixed(x, digits)`：
+`std/math` 的函数和 Python 的 `math` 模块名字、参数、结果都相同：
+
+| 函数 | 作用 |
+| --- | --- |
+| `floor(x)`、`ceil(x)`、`trunc(x)` | 取整成 `i64`：向下、向上、向零。 |
+| `sqrt`、`cbrt`、`pow(x, y)`、`exp`、`exp2`、`expm1` | 开方与乘幂。 |
+| `log(x)`、`log(x, base)`、`log2`、`log10`、`log1p` | 对数。 |
+| `sin`、`cos`、`tan`、`asin`、`acos`、`atan`、`atan2(y, x)`、`sinh`、`cosh`、`tanh`、`asinh`、`acosh`、`atanh`、`degrees`、`radians` | 三角函数，角度用弧度。 |
+| `hypot(x, y, ...)`、`dist(p, q)` | 向量的长度；两点的距离，点写成元组或列表。 |
+| `fsum(xs)`、`prod(xs)`、`prod(xs, start=1)` | 只舍入一次的求和；连乘。 |
+| `gcd(a, b, ...)`、`lcm(a, b, ...)`、`factorial(n)`、`comb(n, k)`、`perm(n, k)`、`isqrt(n)` | 整数函数，返回 `i64`。 |
+| `isclose(a, b)`、`isnan(x)`、`isinf(x)`、`isfinite(x)` | 判断。`isclose` 还收 `rel_tol=` 和 `abs_tol=`。 |
+| `fabs`、`fmod`、`remainder`、`copysign`、`ldexp`、`nextafter`、`ulp`、`erf`、`erfc` | 其余的 f64 函数。 |
+
+常量有 `math.pi`、`math.e`、`math.tau`、`math.inf` 和 `math.nan`。NaN 打印成 `nan`，无穷大打印成 `inf`。`math.round(x)`、`math.abs(x)`、`math.min(a, b)`、`math.max(a, b)` 是 Zamak 自己的，返回 `f64`。
+
+算不出结果时，程序会停下并说明原因，Python 在这些地方抛 `ValueError` 或 `OverflowError`。例如 `math.sqrt(-1)` 停下时显示 `math.sqrt(x)：x 是负数`。
+
+`std/fmt` 提供 `fmt.fixed(x, digits)`：
 
 ```zamak
 
 fn main():
     let r = 2.5
     println(fmt.fixed(math.pi * r * r, 2))
-    println(math.floor(-2.5))
-    println(math.ceil(-2.5))
+    print(math.floor(-2.5), math.ceil(-2.5), math.hypot(3, 4))
+    print(math.gcd(1920, 1080), math.comb(49, 6), math.isclose(0.1 + 0.2, 0.3))
 ```
 
 ```text
 19.63
--3.0
--2.0
+-3 -2 5.0
+120 13983816 True
 ```
+
+`examples/values/math_functions.zm` 里有更多用法。
+
 ## 时间与随机数：std/time 和 std/random
 
 ```zamak

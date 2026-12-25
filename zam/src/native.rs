@@ -113,6 +113,39 @@ static const char *zam_zh(const char *en) {
         {"byte must be in range(0, 256)", "字节必须在 range(0, 256) 之内"},
         {"negative count", "数量不能为负"},
         {"the fill character must be exactly one character", "填充字符必须正好是一个字符"},
+        {"math.sqrt(x): x is negative", "math.sqrt(x)：x 是负数"},
+        {"math.exp(x): the result does not fit in f64", "math.exp(x) 的结果超出 f64 的范围"},
+        {"math.exp2(x): the result does not fit in f64", "math.exp2(x) 的结果超出 f64 的范围"},
+        {"math.expm1(x): the result does not fit in f64", "math.expm1(x) 的结果超出 f64 的范围"},
+        {"math.sinh(x): the result does not fit in f64", "math.sinh(x) 的结果超出 f64 的范围"},
+        {"math.cosh(x): the result does not fit in f64", "math.cosh(x) 的结果超出 f64 的范围"},
+        {"math.log(x): x must be greater than 0", "math.log(x)：x 必须大于 0"},
+        {"math.log2(x): x must be greater than 0", "math.log2(x)：x 必须大于 0"},
+        {"math.log10(x): x must be greater than 0", "math.log10(x)：x 必须大于 0"},
+        {"math.log1p(x): x must be greater than -1", "math.log1p(x)：x 必须大于 -1"},
+        {"math.log(x, base): base must be greater than 0 and not 1", "math.log(x, base)：base 必须大于 0，并且不能是 1"},
+        {"math.sin(x): x is infinite", "math.sin(x)：x 是无穷大"},
+        {"math.cos(x): x is infinite", "math.cos(x)：x 是无穷大"},
+        {"math.tan(x): x is infinite", "math.tan(x)：x 是无穷大"},
+        {"math.asin(x): x must be from -1 to 1", "math.asin(x)：x 必须在 -1 到 1 之间"},
+        {"math.acos(x): x must be from -1 to 1", "math.acos(x)：x 必须在 -1 到 1 之间"},
+        {"math.acosh(x): x must be at least 1", "math.acosh(x)：x 不能小于 1"},
+        {"math.atanh(x): x must be between -1 and 1", "math.atanh(x)：x 必须大于 -1 且小于 1"},
+        {"math.pow(x, y): x is negative and y is not a whole number", "math.pow(x, y)：x 是负数时，y 必须是整数"},
+        {"math.pow(x, y): x is 0 and y is negative", "math.pow(x, y)：x 是 0 时，y 不能是负数"},
+        {"math.pow(x, y): the result does not fit in f64", "math.pow(x, y) 的结果超出 f64 的范围"},
+        {"math.ldexp(x, i): the result does not fit in f64", "math.ldexp(x, i) 的结果超出 f64 的范围"},
+        {"math.fmod(x, y): x is infinite or y is 0", "math.fmod(x, y)：x 不能是无穷大，y 不能是 0"},
+        {"math.remainder(x, y): x is infinite or y is 0", "math.remainder(x, y)：x 不能是无穷大，y 不能是 0"},
+        {"math.isclose(a, b): rel_tol and abs_tol must not be negative", "math.isclose(a, b)：rel_tol 和 abs_tol 不能是负数"},
+        {"math.dist(p, q): p and q must have the same number of items", "math.dist(p, q)：p 和 q 的项数必须相同"},
+        {"math.fsum(xs): the sum does not fit in f64", "math.fsum(xs) 的结果超出 f64 的范围"},
+        {"math.fsum(xs): inf and -inf cannot be added", "math.fsum(xs)：inf 和 -inf 不能相加"},
+        {"math.isqrt(n): n is negative", "math.isqrt(n)：n 是负数"},
+        {"math.factorial(n): n is negative", "math.factorial(n)：n 是负数"},
+        {"math.factorial(n): the result fits in i64 only up to n = 20", "math.factorial(n) 的结果只有 n 不超过 20 时放得进 i64"},
+        {"math.comb(n, k): n and k must not be negative", "math.comb(n, k)：n 和 k 不能是负数"},
+        {"math.perm(n, k): n and k must not be negative", "math.perm(n, k)：n 和 k 不能是负数"},
         {NULL, NULL},
     };
     int i;
@@ -3756,38 +3789,11 @@ static S zam_arg(int64_t index) {
 /// 参数在 C 里叫 `p0`、`p1`…；可失败函数用 `F_<类型>_ok/err` 构造结果。
 pub struct Builtin {
     pub name: &'static str,
-    params: &'static [Type],
-    result: Type,
-    fallible: bool,
-    body: &'static str,
+    pub params: &'static [Type],
+    pub result: Type,
+    pub fallible: bool,
+    pub body: &'static str,
 }
-/// `std/math` 里 f64 → f64 的单参数函数：(名字, C 表达式)。
-macro_rules! unary_math {
-    ($($name:literal => $body:literal),* $(,)?) => {
-        [$(Builtin {
-            name: concat!("std/math:", $name),
-            params: &[Type::Float],
-            result: Type::Float,
-            fallible: false,
-            body: concat!("return ", $body, ";"),
-        }),*]
-    };
-}
-static MATH: [Builtin; 13] = unary_math! {
-    "sqrt" => "sqrt(p0)",
-    "exp" => "exp(p0)",
-    "log" => "log(p0)",
-    "log10" => "log10(p0)",
-    "sin" => "sin(p0)",
-    "cos" => "cos(p0)",
-    "tan" => "tan(p0)",
-    "floor" => "floor(p0)",
-    "ceil" => "ceil(p0)",
-    "round" => "round(p0)",
-    "trunc" => "trunc(p0)",
-    "abs" => "fabs(p0)",
-    "atan" => "atan(p0)",
-};
 const BUILTINS: &[Builtin] = &[
     Builtin {
         name: "std/core:abs",
@@ -4371,63 +4377,6 @@ exit((int)p0);"#,
         // 向零截断；NaN 与超出 i64 的值没有对应整数，按运行时错误停下。
         body: r#"if (!(p0 >= -9223372036854775808.0 && p0 < 9223372036854775808.0)) { zam_panic_one("f64 value out of i64 range"); exit(1); }
 return (int64_t)p0;"#,
-    },
-    Builtin {
-        name: "std/math:pow",
-        params: &[Type::Float, Type::Float],
-        result: Type::Float,
-        fallible: false,
-        body: "return pow(p0, p1);",
-    },
-    Builtin {
-        name: "std/math:atan2",
-        params: &[Type::Float, Type::Float],
-        result: Type::Float,
-        fallible: false,
-        body: "return atan2(p0, p1);",
-    },
-    Builtin {
-        name: "std/math:min",
-        params: &[Type::Float, Type::Float],
-        result: Type::Float,
-        fallible: false,
-        body: "return fmin(p0, p1);",
-    },
-    Builtin {
-        name: "std/math:max",
-        params: &[Type::Float, Type::Float],
-        result: Type::Float,
-        fallible: false,
-        body: "return fmax(p0, p1);",
-    },
-    Builtin {
-        name: "std/math:is_nan",
-        params: &[Type::Float],
-        result: Type::Bool,
-        fallible: false,
-        body: "return p0 != p0;",
-    },
-    // Python 的名字：math.isnan、math.isinf、math.isfinite。is_nan 是早先的写法，保留。
-    Builtin {
-        name: "std/math:isnan",
-        params: &[Type::Float],
-        result: Type::Bool,
-        fallible: false,
-        body: "return p0 != p0;",
-    },
-    Builtin {
-        name: "std/math:isinf",
-        params: &[Type::Float],
-        result: Type::Bool,
-        fallible: false,
-        body: "return p0 == HUGE_VAL || p0 == -HUGE_VAL;",
-    },
-    Builtin {
-        name: "std/math:isfinite",
-        params: &[Type::Float],
-        result: Type::Bool,
-        fallible: false,
-        body: "return p0 == p0 && p0 != HUGE_VAL && p0 != -HUGE_VAL;",
     },
     Builtin {
         name: "std/fmt:fixed",
@@ -5685,14 +5634,15 @@ for (i = 0; i + p1->len <= p0->len; i++) if (memcmp(p0->data + i, p1->data, p1->
 return -1;"#,
     },
 ];
+fn builtins() -> impl Iterator<Item = &'static Builtin> {
+    let math = crate::math::UNARY.iter().chain(crate::math::FUNCTIONS);
+    BUILTINS.iter().chain(math)
+}
 pub fn builtin(name: &str) -> Option<&'static Builtin> {
-    BUILTINS
-        .iter()
-        .chain(&MATH)
-        .find(|builtin| builtin.name == name)
+    builtins().find(|builtin| builtin.name == name)
 }
 pub fn builtin_functions() -> impl Iterator<Item = (String, crate::compiler::Function)> {
-    BUILTINS.iter().chain(&MATH).map(|builtin| {
+    builtins().map(|builtin| {
         (
             builtin.name.to_owned(),
             crate::compiler::Function {
@@ -10519,6 +10469,7 @@ pub fn generate_with(
                             needed.insert(callee.to_owned());
                         }
                     }
+                    needed.extend(crate::math::helpers(name).iter().map(|name| (*name).into()));
                     // 泛型函数：调用的是按类型生成的副本，同名模板的副本都带上原型。
                     let prefix = format!("{name}[");
                     needed.extend(
@@ -11087,6 +11038,7 @@ pub fn generate_with(
         if let Some(builtin) = builtin(name) {
             if !prelude {
                 source.push_str(STD_PRELUDE);
+                source.push_str(crate::math::PRELUDE);
                 prelude = true;
             }
             for (prefix, code) in MODULE_PRELUDES {
@@ -12325,7 +12277,9 @@ mod tests {
         let source = include_str!("native.rs")
             .split("mod tests {")
             .next()
-            .expect("source");
+            .expect("source")
+            .to_owned()
+            + include_str!("math.rs");
         let mut missing = Vec::new();
         // 原始字符串里写 `zam_panic_one("…")`，普通字符串里写 `zam_panic_one(\"…\")`。
         for (open, close) in [("zam_panic_one(\"", "\""), ("zam_panic_one(\\\"", "\\\"")] {
