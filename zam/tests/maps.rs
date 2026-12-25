@@ -330,7 +330,122 @@ fn lists_swap_in_place() {
     );
 }
 
-/// 嵌套容器：`[[i64]]`、`{string: [string]}`、`[{string: i64}]`，两层下标读写、元素上调方法、遍历、比较与打印。
+/// 下标、字段可以接任意多层：`cube[i][j][k]`、`shelf.items[0].tags[1]`、`sorted(rows)[0][1]`；
+/// 输出和 CPython 逐字核对过。
+#[test]
+fn indexes_and_fields_chain_to_any_depth() {
+    let case = Case::new("maps", "deep");
+    let output = case.run(
+        r#"struct Item:
+    name: string
+    tags: [string]
+
+struct Shelf:
+    items: [Item]
+    grid: [[i64]]
+
+    fn set(&mut self, r: i64, c: i64, v: i64):
+        self.grid[r][c] = v
+
+fn next(log: &mut [i64]) -> i64:
+    log.append(len(log))
+    return len(log) - 1
+
+fn made() -> [Item]:
+    return [Item("b", ["y", "z"]), Item("a", ["x"])]
+
+fn main():
+    let mut cube = [[[1, 2], [3]], [[5]]]
+    print(cube[0][0][1], cube[0][0], len(cube[0][0]), sum(cube[0][0]), cube[-1][-1][-1])
+    cube[0][0][1] = 7
+    cube[0][0][1] += 1
+    cube[0][0].append(cube[0][1].pop())
+    cube[0][0][0], cube[1][0][0] = cube[1][0][0], cube[0][0][0]
+    cube[0][0][0], cube[0][0][2] = cube[0][0][2], cube[0][0][0]
+    print(cube, 8 in cube[0][0], cube[0][0] == [3, 8, 5], cube[0][0][1:])
+    for i, x in enumerate(cube[0][0]):
+        print(i, x)
+    let mut shelf = Shelf([Item("pen", ["ink", "blue"])], [[1, 2], [3, 4]])
+    shelf.items[0].tags[0] = "gel"
+    shelf.items[0].tags.append("new")
+    shelf.set(1, 0, 9)
+    shelf.grid[1][1] *= 2
+    print(shelf.items[0].tags[0], shelf.items[0].tags, shelf.items[0].tags[1][0], shelf.grid)
+    let shelves = [shelf]
+    print(shelves[0].items[0].tags[2].upper(), shelves[0].grid[1][0])
+    let mut index = {"a": {"b": [1, 2]}}
+    index["a"]["b"].append(3)
+    index["a"]["c"] = [4]
+    index["a"]["c"][0] -= 1
+    print(index, "c" in index["a"], index["a"]["b"][-1])
+    let rows = [("a", [1, 2, 3]), ("b", [4])]
+    print(rows[0][1][2], rows[1][0], len(rows[0][1]), [x * 2 for x in rows[0][1]])
+    print(sorted(rows)[0], sorted(rows, reverse=True)[0][1][0], made()[1].name, made()[0].tags[1])
+    let board = ["ab", "cd"]
+    print([(r, c) for r in range(2) for c in range(2) if board[r][c] in "bc"])
+    let mut log: [i64] = []
+    let mut grid = [[0, 0], [0, 0], [0, 0]]
+    grid[next(&mut log)][next(&mut log)] = 5
+    print(grid[next(&mut log)][0], grid, log)
+"#,
+    );
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout).replace("\r\n", "\n"),
+        r#"2 [1, 2] 2 3 5
+[[[3, 8, 5], []], [[1]]] True True [8, 5]
+0 3
+1 8
+2 5
+gel ['gel', 'blue', 'new'] b [[1, 2], [9, 8]]
+NEW 9
+{'a': {'b': [1, 2, 3], 'c': [3]}} True 3
+3 b 3 [2, 4, 6]
+('a', [1, 2, 3]) 4 a z
+[(0, 1), (1, 0)]
+0 [[0, 5], [0, 0], [0, 0]] [0, 1, 2]
+"#
+    );
+    // 内层借着的时候，整个 `cube` 都不能改；越界和缺少的键照常停下。
+    for (body, message) in [
+        (
+            "for x in cube[0][0]:\n        cube.append([[x]])",
+            "borrow conflict: cube is borrowed by an enclosing for loop",
+        ),
+        (
+            "let row = cube[0][0]\n    cube[0][0].append(1)\n    print(row)",
+            "borrow conflict: cube is borrowed by an enclosing for loop",
+        ),
+        ("both(&mut cube, cube[0][0])", "borrow conflict"),
+        (
+            "let mut row = cube[0][0]",
+            "write let mut row = copy(cube[0][0])",
+        ),
+        (
+            "still[0][0][0] = 1",
+            "cannot mutably borrow immutable value still",
+        ),
+        (
+            "still[0][0][0][0] = 1",
+            "still[..][..][..] is not a list or map, so it cannot be indexed again",
+        ),
+        ("pairs[0][0] = 1", "a tuple cannot be changed"),
+        ("print(pairs[0][2])", "tuple index 2 is out of range"),
+        ("print(cube[0][5][0])", "zam: list index out of bounds"),
+        ("print(names[\"a\"][\"z\"])", "zam: key not found"),
+    ] {
+        let source = format!(
+            "fn both(a: &mut [[[i64]]], b: &[i64]): a.append([copy(b)])\n\nfn main():\n    let mut cube = [[[1, 2]]]\n    let still = [[[1]]]\n    let mut pairs = [(1, 2)]\n    let names = {{\"a\": {{\"b\": 1}}}}\n    {body}\n"
+        );
+        rejected(&case.run(&source), message, &source);
+    }
+}
+
+/// 嵌套容器：`[[i64]]`、`{string: [string]}`、`[{string: i64}]`，下标读写、元素上调方法、遍历、比较与打印。
 #[test]
 fn nested_containers() {
     let case = Case::new("maps", "nested");
@@ -342,7 +457,7 @@ fn nested_containers() {
     );
     assert_eq!(
         String::from_utf8_lossy(&output.stdout).replace("\r\n", "\n"),
-        "[[11, 2, 3], [4, 5, 60], [7, 8]]\n60\n2\n100\na: apple,avocado\nb: banana,blueberry\nc: cherry\n[{'a': 1}, {'b': 2, 'c': 3}]\n3\n[['amy', 'bob'], ['solo']]\nTrue\n"
+        "[[11, 2, 3], [4, 5, 60], [7, 8]]\n60\n2\n100\na: apple,avocado\nb: banana,blueberry\nc: cherry\n[{'a': 1}, {'b': 2, 'c': 3}]\n3\n[['amy', 'bob'], ['solo']]\nTrue\nben b\n[1, 42, 5] [42, 5]\n"
     );
     // 三层嵌套、&mut 遍历内层、字符串元素读出副本、弹出整行、结构体字段里的嵌套字典。
     let output = case.run("struct Index:\n    words: {string: [i64]}\nfn main():\n    let mut cube: [[[i64]]] = [[[1, 2], [3]], [[4]]]\n    for plane in &mut cube:\n        for row in &mut plane:\n            row.push(0)\n    println(cube)\n    let mut names: [[string]] = [[\"a\", \"b\"]]\n    let first = names[0][1]\n    names[0][1] = \"z\"\n    println(f\"{first} {names}\")\n    let row = names.pop()\n    println(row.len())\n    let mut ix = Index(words: {})\n    ix.words[\"x\"] = [1]\n    ix.words[\"x\"].push(2)\n    println(ix)\n");
@@ -361,12 +476,8 @@ fn nested_containers() {
             "write let mut r = copy(g[0])",
         ),
         (
-            "let g: [[[i64]]] = []\n    println(g[0][0][0])",
-            "index at most two levels deep",
-        ),
-        (
             "let g: [[i64]] = [[1]]\n    let x = g[0][0][0]",
-            "index at most two levels deep",
+            "g[..][..] is not a list or map, so it cannot be indexed again",
         ),
         (
             "let xs: [i64] = [1]\n    println(xs[0][0])",

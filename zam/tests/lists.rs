@@ -1243,7 +1243,6 @@ fn main():
     }
 }
 
-/// `print(*xs)`、`[*a, x]`、`{*xs}`、`{**a}`；输出和 CPython 逐字核对过。
 /// 切片赋值会改长度，Zamak 不做；报错给出两种改法，不能落到“= 左边要是变量”。
 #[test]
 fn slices_and_strings_are_not_assigned() {
@@ -1266,6 +1265,7 @@ fn slices_and_strings_are_not_assigned() {
     assert_eq!(stdout(&output), "[1, 7, 8, 9, 4] axc\n");
 }
 
+/// `print(*xs)`、`[*a, x]`、`{*xs}`、`{**a}`；输出和 CPython 逐字核对过。
 #[test]
 fn a_star_unpacks_into_print_and_literals() {
     let case = Case::new("lists", "unpack");

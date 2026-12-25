@@ -217,12 +217,62 @@ pub fn joined_type(
         _ => None,
     }
 }
+/// 路径里的一层下标。`c[i].items[j][k]` 是 `Index("c.[].items.[]", (i, j, k))`：外面几层写进路径，
+/// 各层的下标按顺序放在一个元组里，最后一个是当前这一层的。借用检查按路径的根看，所以改的、借的
+/// 都算在 `c` 上。路径里没有这一段时，下标就是它自己（元组是字典的键）。
+pub const STEP: &str = "[]";
+/// 路径里的 `STEP` 连同前面的点，拆路径用。
+pub const DOT_STEP: &str = ".[]";
+
+pub fn stepped(path: &str) -> bool {
+    path.contains(STEP)
+}
+/// 拆开 `STEP` 说的元组：外面几层的下标，和当前这一层的下标。
+pub fn index_steps<'e>(path: &str, index: &'e Expr) -> (&'e [Expr], &'e Expr) {
+    match index {
+        Expr::Tuple(items) if stepped(path) => {
+            let (last, outer) = items.split_last().expect("one index for each step");
+            (outer, last)
+        }
+        index => (&[], index),
+    }
+}
+fn joined_steps(mut steps: Vec<Expr>) -> Box<Expr> {
+    Box::new(match steps.len() {
+        1 => steps.remove(0),
+        _ => Expr::Tuple(steps),
+    })
+}
+/// 在元素 `path[index].field` 上再取一层下标。
+fn deeper(path: &str, index: Expr, field: &str, next: Expr) -> (String, Box<Expr>) {
+    let mut steps = match index {
+        Expr::Tuple(items) if stepped(path) => items,
+        index => vec![index],
+    };
+    steps.push(next);
+    let dot = if field.is_empty() { "" } else { "." };
+    (format!("{path}.{STEP}{dot}{field}"), joined_steps(steps))
+}
+/// 路径写成表达式：`p` 是变量，`p.a.b` 是字段，`p.[].a` 是元素（`steps` 是各层的下标）。
+pub fn place_at(path: &str, steps: &[Expr]) -> Expr {
+    if let Some(at) = path.rfind(STEP) {
+        let (outer, field) = (path[..at - 1].to_owned(), &path[at + STEP.len()..]);
+        let index = joined_steps(steps.to_vec());
+        return match field.strip_prefix('.') {
+            Some(field) => Expr::IndexField(outer, index, field.to_owned()),
+            None => Expr::Index(outer, index),
+        };
+    }
+    match path.split_once('.') {
+        Some((root, field)) => Expr::Field(root.into(), field.into()),
+        None => Expr::Variable(path.to_owned()),
+    }
+}
 /// `s[i]` 改写成 `string.char_at(&s, i)`。检查器与生成器共用。
 pub fn char_at(path: &str, index: &Expr) -> Expr {
-    Expr::Call(
-        "std/string:char_at".into(),
-        vec![Expr::Borrow(path.to_owned(), false), index.clone()],
-    )
+    let (outer, index) = index_steps(path, index);
+    let text = auto_borrow(&place_at(path, outer)).expect("a place");
+    Expr::Call("std/string:char_at".into(), vec![text, index.clone()])
 }
 /// 只读借用参数自动借用：`show(name)`、`show(p.name)`、`show(xs[i])` 等于写了 `&`。
 /// 只改写变量、字段与元素；`&mut` 仍要显式写。检查器与生成器共用。
@@ -822,6 +872,14 @@ pub fn method_args(
         },
         (Receiver::Element(path, index, field), Type::RecordRef(_, mutable)) => {
             Expr::BorrowIndex(path.into(), Box::new(index.clone()), field.into(), mutable)
+        }
+        // 按值复制的（数字的 Option、只有数字的结构体）直接取出来。
+        (Receiver::Element(path, index, field), ty) if copied(ty) => {
+            let index = Box::new(index.clone());
+            match field {
+                "" => Expr::Index(path.into(), index),
+                field => Expr::IndexField(path.into(), index, field.into()),
+            }
         }
         (Receiver::Element(path, _, _), _) => {
             return Err(format!(
@@ -1480,11 +1538,9 @@ pub fn method_signature(receiver: Type, method: &str) -> Option<(bool, Vec<Type>
         // 结构体不能复制，`get` 的默认值语义对它不成立。
         // `grid[i][j]` 的读写：内层元素按值读（字符串得到副本），写入时替换。
         (Type::List(elem), "$at") if elem.comparable() => (false, vec![Type::Int], elem.ty()),
-        (Type::List(elem), "$put") => (true, vec![Type::Int, elem.ty()], Type::Unit),
         (Type::Map(key, value), "$at") if value.comparable() => {
             (false, vec![key.key_arg()], value.ty())
         }
-        (Type::Map(key, value), "$put") => (true, vec![key.key_arg(), value.ty()], Type::Unit),
         (Type::Map(key, value), "get") if value.copyable() => {
             (false, vec![key.key_arg(), value.ty()], value.ty())
         }
@@ -1911,6 +1967,9 @@ impl crate::desugar::Scope for Checker<'_> {
     }
     fn element_type(&self, path: &str, field: &str) -> Option<Type> {
         self.element(path, field).ok().map(|(_, ty)| ty)
+    }
+    fn field_type(&self, ty: Type, field: &str) -> Option<Type> {
+        self.field(ty, field).ok()
     }
     fn owned_type(&self, expr: &Expr) -> Option<Type> {
         self.value_type(expr).ok()
@@ -2681,6 +2740,7 @@ fn function_error(
     error: &str,
     structs: &BTreeMap<String, Struct>,
 ) -> String {
+    let error = &error.replace(DOT_STEP, "[..]");
     let instance = |name: &str| {
         INSTANCE_ARGS
             .read()
@@ -5867,16 +5927,6 @@ fn assignment(target: Expr, value: Expr) -> Result<Instruction, String> {
         Expr::IndexField(local, index, field) => {
             Instruction::AssignIndexField(local, *index, field, value)
         }
-        Expr::ElementMethod(local, index, _, method, mut args) if method == "$at" => {
-            args.push(value);
-            Instruction::Call(Expr::ElementMethod(
-                local,
-                index,
-                String::new(),
-                "$put".into(),
-                args,
-            ))
-        }
         _ => return Err("expected a variable, field or index before =".into()),
     })
 }
@@ -7038,15 +7088,21 @@ impl Parser {
             }
             if self.symbol('[') {
                 let index = self.expr()?;
-                let index = self.index_end(index)?;
-                let field = self.field_path()?;
+                let mut index = Box::new(self.index_end(index)?);
+                let mut field = self.field_path()?;
+                while self.symbol('[') {
+                    let next = self.expr()?;
+                    let next = self.index_end(next)?;
+                    (name, index) = deeper(&name, *index, &field, next);
+                    field = self.field_path()?;
+                }
                 if self.peek() == Some(&Token::Symbol('(')) {
                     return Err(
                         "expected a field after &xs[..]; references cannot point at call results"
                             .into(),
                     );
                 }
-                return Ok(Expr::BorrowIndex(name, Box::new(index), field, mutable));
+                return Ok(Expr::BorrowIndex(name, index, field, mutable));
             }
             return Ok(Expr::Borrow(name, mutable));
         }
@@ -7071,69 +7127,7 @@ impl Parser {
                 }
             }
             if self.symbol('[') {
-                let (method, mut args) = self.subscript()?;
-                if method != "$at" {
-                    return self.after_call(Expr::Method(name, method.into(), args));
-                }
-                let index = args.remove(0);
-                // `grid[i][j]`：嵌套容器的第二层下标，读写由内层容器的 `$at`/`$put` 完成。
-                if self.symbol('[') {
-                    let (method, args) = self.subscript()?;
-                    let inner = Expr::ElementMethod(
-                        name,
-                        Box::new(index),
-                        String::new(),
-                        method.into(),
-                        args,
-                    );
-                    if method != "$at" {
-                        return self.after_call(inner);
-                    }
-                    if matches!(self.peek(), Some(Token::Symbol('[' | '.'))) {
-                        return Err("index at most two levels deep, such as grid[i][j]; borrow a row with for row in &grid".into());
-                    }
-                    return Ok(inner);
-                }
-                let field = self.field_path()?;
-                if !field.is_empty() {
-                    if let Some(types) = self.try_call_type_args() {
-                        self.expect('(')?;
-                        let args = self.arguments()?;
-                        let (field, method) = field.rsplit_once('.').unwrap_or(("", &field));
-                        return self.after_call(Expr::WithTypes(
-                            types,
-                            Box::new(Expr::ElementMethod(
-                                name,
-                                Box::new(index),
-                                field.to_owned(),
-                                method.to_owned(),
-                                args,
-                            )),
-                        ));
-                    }
-                    if self.symbol('(') {
-                        let (field, method) = field.rsplit_once('.').unwrap_or(("", &field));
-                        let args = self.arguments()?;
-                        // 和普通调用一样，后面可以接 `?`、`catch` 与链式方法：`args[1].parse_i64()?`。
-                        return self.after_call(Expr::ElementMethod(
-                            name,
-                            Box::new(index),
-                            field.to_owned(),
-                            method.to_owned(),
-                            args,
-                        ));
-                    }
-                }
-                if !field.is_empty() {
-                    return Ok(Expr::IndexField(name, Box::new(index), field));
-                }
-                let element = Expr::Index(name, Box::new(index));
-                // `steps[0](x)`：元素是函数时直接调用。
-                if self.symbol('(') {
-                    let args = self.arguments()?;
-                    return self.after_call(Expr::Invoke(Box::new(element), args));
-                }
-                return Ok(element);
+                return self.element(name);
             }
             if let Some((local, field)) = name.split_once('.') {
                 return Ok(Expr::Field(local.into(), field.into()));
@@ -7863,6 +7857,58 @@ impl Parser {
             self.position = saved_pos;
             self.type_names = saved_names;
             None
+        }
+    }
+    /// `name[` 后面的部分：几层下标、字段都行（`c[0].items[1][2].tag`），最后可以是切片或方法调用。
+    fn element(&mut self, mut name: String) -> Result<Expr, String> {
+        let (mut index, mut field) = (None, String::new());
+        loop {
+            let (method, mut args) = self.subscript()?;
+            if method != "$at" {
+                return self.after_call(match index {
+                    None => Expr::Method(name, method.into(), args),
+                    Some(index) => Expr::ElementMethod(name, index, field, method.into(), args),
+                });
+            }
+            let next = args.remove(0);
+            let place = match index {
+                None => Box::new(next),
+                Some(outer) => {
+                    let (path, index) = deeper(&name, *outer, &field, next);
+                    name = path;
+                    index
+                }
+            };
+            field = self.field_path()?;
+            if !field.is_empty() {
+                let types = self.try_call_type_args();
+                if types.is_some() || self.peek() == Some(&Token::Symbol('(')) {
+                    self.expect('(')?;
+                    let args = self.arguments()?;
+                    let (field, method) = field.rsplit_once('.').unwrap_or(("", &field));
+                    let call =
+                        Expr::ElementMethod(name, place, field.to_owned(), method.to_owned(), args);
+                    // 和普通调用一样，后面可以接 `?`、`catch` 与链式方法：`args[1].parse_i64()?`。
+                    return self.after_call(match types {
+                        Some(types) => Expr::WithTypes(types, Box::new(call)),
+                        None => call,
+                    });
+                }
+            }
+            if self.symbol('[') {
+                index = Some(place);
+                continue;
+            }
+            if !field.is_empty() {
+                return Ok(Expr::IndexField(name, place, field));
+            }
+            let element = Expr::Index(name, place);
+            // `steps[0](x)`：元素是函数时直接调用。
+            if self.symbol('(') {
+                let args = self.arguments()?;
+                return self.after_call(Expr::Invoke(Box::new(element), args));
+            }
+            return Ok(element);
         }
     }
     /// 调用后面可以接 `?`、`catch e:`，或在结果上接着调用方法。
@@ -8937,18 +8983,6 @@ impl Parser {
                             Expr::IndexField(local, index, field) if pure(&index) => {
                                 Instruction::AssignIndexField(local, *index, field, combined)
                             }
-                            Expr::ElementMethod(local, index, _, method, mut args)
-                                if method == "$at" && pure(&index) && args.iter().all(pure) =>
-                            {
-                                args.push(combined);
-                                Instruction::Call(Expr::ElementMethod(
-                                    local,
-                                    index,
-                                    String::new(),
-                                    "$put".into(),
-                                    args,
-                                ))
-                            }
                             Expr::Index(_, _) | Expr::IndexField(_, _, _) => return Err(
                                 "unsupported compound assignment index: it must not call functions; bind it with let first"
                                     .into(),
@@ -9044,7 +9078,18 @@ impl Parser {
                 ) = (targets.as_slice(), values.as_slice())
                 {
                     let same = |x: &Expr, y: &Expr| pure(x) && format!("{x:?}") == format!("{y:?}");
-                    if [b, c, d].iter().all(|path| *path == a) && same(i, l) && same(j, k) {
+                    let whole = [b, c, d].iter().all(|path| *path == a) && same(i, l) && same(j, k);
+                    // `grid[r][i], grid[r][j] = grid[r][j], grid[r][i]`：同一行里的两项。
+                    let (row, first) = index_steps(a, i);
+                    let (other, second) = index_steps(a, j);
+                    if whole && !row.is_empty() && format!("{row:?}") == format!("{other:?}") {
+                        let row = place_at(a, row);
+                        let args = vec![first.clone(), second.clone()];
+                        return Ok(Some(Instruction::Call(crate::desugar::call_on(
+                            &row, SWAP, args,
+                        ))));
+                    }
+                    if whole && row.is_empty() {
                         let args = vec![(**i).clone(), (**j).clone()];
                         return Ok(Some(Instruction::Call(Expr::Call(
                             format!("{a}.{SWAP}"),
@@ -10039,7 +10084,7 @@ pub fn encode(module: &Module) -> Vec<u8> {
         .map(|(name, constant)| (name, constant.public, &constant.value))
         .collect();
     format!(
-        "ZAM-IR-47\n{declarations:?}\n{constants:?}\n{:?}\n{:?}\n{:?}\n",
+        "ZAM-IR-48\n{declarations:?}\n{constants:?}\n{:?}\n{:?}\n{:?}\n",
         module.type_names, module.imports, module.functions
     )
     .into_bytes()
@@ -10075,6 +10120,22 @@ thread_local! {
     static RECORD_IDS: std::cell::RefCell<RecordIds> = Default::default();
 }
 
+/// 要取下标的不是列表或字典；`path` 以 `STEP` 结尾时，它自己就是下标取出来的。
+fn not_indexable(path: &str) -> String {
+    let again = match path.ends_with(DOT_STEP) {
+        true => ", so it cannot be indexed again",
+        false => "",
+    };
+    format!("type mismatch: {path} is not a list or map{again}")
+}
+/// 列表元素、字典值的类型。
+pub fn item_type(ty: Type) -> Option<Type> {
+    match ty.container()? {
+        Type::Map(_, SET) => None,
+        Type::List(elem) | Type::Map(_, elem) => Some(elem.ty()),
+        _ => None,
+    }
+}
 pub fn field_path(
     structs: &BTreeMap<String, Struct>,
     mut ty: Type,
@@ -10086,6 +10147,10 @@ pub fn field_path(
     }
     let mut indices = Vec::new();
     for field in path.split('.') {
+        if field == STEP {
+            ty = item_type(ty).ok_or("this value is not a list or map, so it cannot be indexed")?;
+            continue;
+        }
         let structure = structs
             .iter()
             .find(|(name, _)| ty == Type::Record(record_id(name)))
@@ -10181,6 +10246,13 @@ impl<'a> Checker<'a> {
             if let Type::RecordRef(id, _) = ty {
                 ty = Type::Record(id);
             }
+            if field == STEP {
+                let Some(item) = item_type(ty) else {
+                    return Ok(());
+                };
+                ty = item;
+                continue;
+            }
             let Some((name, structure)) = self
                 .structs
                 .iter()
@@ -10221,6 +10293,13 @@ impl<'a> Checker<'a> {
         for field in path.split('.') {
             if let Type::RecordRef(id, _) = ty {
                 ty = Type::Record(id);
+            }
+            if field == STEP {
+                let Some(item) = item_type(ty) else {
+                    return Ok(());
+                };
+                ty = item;
+                continue;
             }
             let Some((name, structure)) = self
                 .structs
@@ -10298,11 +10377,12 @@ impl<'a> Checker<'a> {
     ) -> Result<Type, String> {
         let (root, ty) = self.place(path)?;
         let (Some(base), Some((_, by_ref))) = (ty.container(), ty.borrowable()) else {
-            return Err(format!("type mismatch: {path} is not a list or map"));
+            return Err(not_indexable(path));
         };
         if mutable {
             if !by_ref.unwrap_or(self.writable(&root)) {
-                return Err(format!("cannot mutably borrow immutable value {path}"));
+                let name = if stepped(path) { &root } else { path };
+                return Err(format!("cannot mutably borrow immutable value {name}"));
             }
             self.writable_path(path)?;
             self.thawed(&root)?;
@@ -10314,6 +10394,21 @@ impl<'a> Checker<'a> {
             return Err(format!("borrow conflict: {path}"));
         }
         Ok(base)
+    }
+    /// 检查 `path[index]` 的下标；路径里还有外层下标时（见 `STEP`）从外到里逐个检查。
+    fn index(
+        &mut self,
+        path: &str,
+        index: &Expr,
+        loans: &mut BTreeMap<String, Type>,
+    ) -> Result<(), String> {
+        let (outer, last) = index_steps(path, index);
+        for ((at, _), step) in path.match_indices(STEP).zip(outer) {
+            let (key, _) = self.element(&path[..at - 1], "")?;
+            self.expr(step, key, loans)?;
+        }
+        let (key, _) = self.element(path, "")?;
+        self.expr(last, key, loans)
     }
     /// 容器下标的（键类型, 元素类型）：列表用 i64 下标，字典用键。
     fn subscript(container: Type) -> (Type, Elem) {
@@ -10364,9 +10459,8 @@ impl<'a> Checker<'a> {
             Expr::Index(path, index) | Expr::IndexField(path, index, _)
                 if self.place(path)?.1.container().is_some() =>
             {
-                let (key, _) = self.element(path, "")?;
                 self.container(path, false, loans)?;
-                self.expr(index, key, loans)?;
+                self.index(path, index, loans)?;
                 Some(path.split('.').next().unwrap_or(path).to_owned())
             }
             _ => {
@@ -10462,16 +10556,20 @@ impl<'a> Checker<'a> {
         }
         Ok(())
     }
-    /// 根绑定能否经由它写：`let mut` 局部，或 `&mut T` 结构体借用。
+    /// 根绑定能否经由它写：`let mut` 局部，或 `&mut` 借用。
     fn writable(&self, root: &str) -> bool {
+        let borrowed = |ty: Type| {
+            ty.borrowable()
+                .is_some_and(|(_, by_ref)| by_ref == Some(true))
+        };
         self.locals
             .get(root)
-            .is_some_and(|b| b.mutable || matches!(b.ty, Type::RecordRef(_, true)))
+            .is_some_and(|b| b.mutable || borrowed(b.ty))
     }
     /// `path[..]` 的元素，或元素里 `field` 路径上的值：（键类型, 目标类型）。
     fn element(&self, path: &str, field: &str) -> Result<(Type, Type), String> {
         let Some(container) = self.place(path)?.1.container() else {
-            return Err(format!("type mismatch: {path} is not a list or map"));
+            return Err(not_indexable(path));
         };
         let (key, elem) = Self::subscript(container);
         let target = if field.is_empty() {
@@ -10481,15 +10579,16 @@ impl<'a> Checker<'a> {
         };
         Ok((key, target))
     }
-    /// `path[..].field.method(...)` 的（下标类型, 是否独占借用接收者, 参数类型, 结果类型）。
+    /// `path[..].field.method(...)` 的（是否独占借用接收者, 参数类型, 结果类型）。
     fn element_method(
         &self,
         path: &str,
         field: &str,
         method: &str,
-    ) -> Result<(Type, bool, Vec<Type>, Type), String> {
-        let (key, target) = self.element(path, field)?;
-        let receiver = format!("{path}[..].{field}");
+    ) -> Result<(bool, Vec<Type>, Type), String> {
+        let (_, target) = self.element(path, field)?;
+        let dot = if field.is_empty() { "" } else { "." };
+        let receiver = format!("{path}[..]{dot}{field}");
         if method.starts_with('$') && target.container().is_none() {
             return Err(format!(
                 "type mismatch: {path}[..] is not a list or map, so it cannot be indexed again"
@@ -10511,7 +10610,7 @@ impl<'a> Checker<'a> {
                 self.read_only(Self::subscript(outer).1.ty(), field)?;
             }
         }
-        Ok((key, mutable, params, result))
+        Ok((mutable, params, result))
     }
     /// 被调函数的实际名字：`abs`/`min`/`max` 按第一个参数的类型选版本，泛型函数按实参类型
     /// 与显式类型实参选（并生成）专门的副本。推断失败时返回原名，由调用处报错。
@@ -11207,11 +11306,7 @@ impl<'a> Checker<'a> {
         if let Some(rewritten) = crate::desugar::rewrite(self, expr) {
             return rewritten.map(Some);
         }
-        // `s[i]`：第 i 个字符（与 Python 相同，负数从末尾数）。
-        if let Expr::Index(path, index) = expr {
-            if self.place(path).is_ok_and(|(_, ty)| is_string(ty)) {
-                return Ok(Some(char_at(path, index)));
-            }
+        if matches!(expr, Expr::Index(..)) {
             return Ok(None);
         }
         if let Expr::Binary(op, item, other) = expr {
@@ -11415,6 +11510,7 @@ impl<'a> Checker<'a> {
                     "index requires an array, list or map; take one character of a string with s.slice(i, i + 1)"
                         .into(),
                 ),
+                _ if stepped(local) => Err(not_indexable(local)),
                 _ => Err("index requires an array, list or map".into()),
             },
             Expr::Collect(kind, _, body) => {
@@ -11471,7 +11567,7 @@ impl<'a> Checker<'a> {
             }
             Expr::ElementMethod(path, _, field, method, _) => self
                 .element_method(path, field, method)
-                .map(|(_, _, _, ty)| ty),
+                .map(|(_, _, ty)| ty),
             Expr::Text(_) => Ok(Type::Owned),
             Expr::Format(_) => Ok(Type::Owned),
             // `f"{x:.2f}"` 里的带格式段本身是字符串：拼进 f-string 时按字符串处理。
@@ -12064,14 +12160,14 @@ impl<'a> Checker<'a> {
                 Ok(())
             }
             Expr::Index(local, index) if self.place(local)?.1.container().is_some() => {
-                let (key, elem) = Self::subscript(self.container(local, false, loans)?);
+                let (_, elem) = Self::subscript(self.container(local, false, loans)?);
                 // 读出一个字符串元素（`let arg = args[i]`）得到它的副本，列表不变；纯数据的结构体
                 // 元素同样按值复制。
                 if (elem == Elem::Str && expected == Type::Owned) || copied(elem.ty()) {
                     if elem.ty() != expected {
                         return Err("type mismatch: element type differs".into());
                     }
-                    return self.expr(index, key, loans);
+                    return self.index(local, index, loans);
                 }
                 if elem == Elem::Str {
                     return Err(format!(
@@ -12091,10 +12187,10 @@ impl<'a> Checker<'a> {
                 if elem.ty() != expected {
                     return Err("type mismatch: element type differs".into());
                 }
-                self.expr(index, key, loans)
+                self.index(local, index, loans)
             }
             Expr::IndexField(path, index, field) => {
-                let (key, target) = self.element(path, field)?;
+                let (_, target) = self.element(path, field)?;
                 if target != expected {
                     return Err("field type mismatch".into());
                 }
@@ -12105,7 +12201,7 @@ impl<'a> Checker<'a> {
                     ));
                 }
                 self.container(path, false, loans)?;
-                self.expr(index, key, loans)
+                self.index(path, index, loans)
             }
             Expr::Index(local, index) => {
                 if expected != Type::Int {
@@ -12546,7 +12642,7 @@ impl<'a> Checker<'a> {
                     return Err("borrow escape: references only belong in call arguments".into());
                 }
                 self.stepped(path, index)?;
-                let (key, target) = self.element(path, field)?;
+                let (_, target) = self.element(path, field)?;
                 let Some(borrowed) = borrow_of(target, *mutable) else {
                     return Err("scalar references are not supported".into());
                 };
@@ -12554,7 +12650,7 @@ impl<'a> Checker<'a> {
                     return Err(format!("borrow type mismatch for {path}[..]"));
                 }
                 self.container(path, *mutable, loans)?;
-                self.expr(index, key, loans)?;
+                self.index(path, index, loans)?;
                 let root = path.split('.').next().unwrap_or(path).to_owned();
                 loans.insert(
                     root,
@@ -12656,7 +12752,7 @@ impl<'a> Checker<'a> {
                 Ok(())
             }
             Expr::ElementMethod(path, index, field, method, args) => {
-                let (key, mutable, params, result) = self.element_method(path, field, method)?;
+                let (mutable, params, result) = self.element_method(path, field, method)?;
                 if result != expected {
                     return Err(format!(
                         "return type mismatch for {path}[..].{field}.{method}"
@@ -12672,7 +12768,7 @@ impl<'a> Checker<'a> {
                 for (arg, ty) in args.iter().zip(&params) {
                     self.expr(arg, *ty, &mut frame)?;
                 }
-                self.expr(index, key, loans)?;
+                self.index(path, index, loans)?;
                 self.container(path, mutable, loans)?;
                 Ok(())
             }
@@ -13682,18 +13778,18 @@ impl<'a> Checker<'a> {
                     if is_set(container) {
                         return Err("a set has no index; test membership with x in s, and add values with s.add(x)".into());
                     }
-                    let (key, elem) = Self::subscript(container);
-                    self.expr(index, key, &mut loans)?;
+                    let (_, elem) = Self::subscript(container);
+                    self.index(local, index, &mut loans)?;
                     self.container(local, true, &loans)?;
                     self.expr(expr, elem.ty(), &mut loans)?;
                     self.place(local)?;
                 }
                 Instruction::AssignIndexField(local, index, field, expr) => {
-                    let (key, target) = self.element(local, field)?;
+                    let (_, target) = self.element(local, field)?;
                     if let Some(container) = self.place(local)?.1.container() {
                         self.read_only(Self::subscript(container).1.ty(), field)?;
                     }
-                    self.expr(index, key, &mut loans)?;
+                    self.index(local, index, &mut loans)?;
                     self.container(local, true, &loans)?;
                     self.expr(expr, target, &mut loans)?;
                     self.place(local)?;
@@ -13701,10 +13797,14 @@ impl<'a> Checker<'a> {
                 Instruction::AssignIndex(local, index, expr) => {
                     // `t[0] = 1`：元组不能改，报错由改写给出。
                     self.placed(&Expr::Index(local.clone(), Box::new(index.clone())))?;
-                    if tuple_id(self.value_type(&crate::desugar::place(local))?).is_some() {
+                    let (_, ty) = self.place(local)?;
+                    if tuple_id(ty.borrowable().map_or(ty, |(owned, _)| owned)).is_some() {
                         return Err(crate::desugar::FIXED_TUPLE.into());
                     }
-                    if is_string(self.place(local)?.1) {
+                    if stepped(local) && !is_string(ty) {
+                        return Err(not_indexable(local));
+                    }
+                    if is_string(ty) {
                         return Err(format!("a string cannot be changed in place; build a new one, such as {local} = {local}[:i] + \"x\" + {local}[i + 1:]"));
                     }
                     if !self.binding(local)?.mutable {

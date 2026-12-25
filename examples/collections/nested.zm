@@ -1,4 +1,4 @@
-# 嵌套容器：列表的列表、值是列表的字典、字典的列表。grid[i][j] 读写内层元素。
+# 嵌套容器：列表的列表、值是列表的字典、字典的列表。grid[i][j] 读写内层元素，下标和字段可以一直接下去。
 use std/string
 
 struct Team:
@@ -52,3 +52,11 @@ fn main():
     println(names)
     let expected: [[string]] = [["amy", "bob"], ["solo"]]
     println(names == expected)
+
+    teams[0].members[1] = "ben"
+    println(teams[0].members[1], teams[0].members[1][0])
+
+    let mut cube = [[[1, 2], [3]], [[4]]]
+    cube[0][0][1] += 40
+    cube[0][0].append(5)
+    println(cube[0][0], cube[0][0][1:])

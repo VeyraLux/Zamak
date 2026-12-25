@@ -2,13 +2,13 @@ use crate::compiler::{
     auto_borrow, auto_some, bitwise, block_roots, borrow_of, bytes_method, captured_view, char_at,
     collect_fits, collect_type, collected, compared_by_items, compound, constructed, copied,
     copied_item, copy_of, each_bindings, elem_from, empty_literal, field_function, field_path,
-    func_error, func_sig, func_type, func_type_full, generic_value, instance_explicit, instance_of,
-    is_bytes, is_string, items_call, items_of, key_elem, keyed_call, keyed_method_call,
-    keyed_receiver, lambda_body, lambda_prints, lent_item, linked_tuple, loop_list, map_items,
-    membership, method_args, method_signature, nest, nested, numeric, option_inner, overload,
-    promote, record_id, record_method_explicit, record_method_with, record_order, sort_by_type,
-    splits_keys, string_method, terminates, tuple_fields, Block, Elem, Expr, Instruction, Module,
-    Pattern, Receiver, Type, Walk, COPY, EMIT, SET,
+    func_error, func_sig, func_type, func_type_full, generic_value, index_steps, instance_explicit,
+    instance_of, is_bytes, is_string, item_type, items_call, items_of, key_elem, keyed_call,
+    keyed_method_call, keyed_receiver, lambda_body, lambda_prints, lent_item, linked_tuple,
+    loop_list, map_items, membership, method_args, method_signature, nest, nested, numeric,
+    option_inner, overload, promote, record_id, record_method_explicit, record_method_with,
+    record_order, sort_by_type, splits_keys, string_method, terminates, tuple_fields, Block, Elem,
+    Expr, Instruction, Module, Pattern, Receiver, Type, Walk, COPY, DOT_STEP, EMIT, SET, STEP,
 };
 use crate::project::Result;
 use std::collections::BTreeMap;
@@ -5525,17 +5525,17 @@ static int del$M($M *m, $KP) { int64_t at = find$M(m, k, $HASH); E$M *e; if (at 
 static $L keys$M($M *m) { $L out = {0}; size_t i; for (i = 0; i < m->len; i++) { E$M *e = &m->entries[i]; if (e->live) push$L(&out, $KEYOUT); } return out; }
 static void clear$M($M *m) { size_t i; for (i = 0; i < m->len; i++) { E$M *e = &m->entries[i]; if (e->live) { $DROPKEY $DROPVAL } } m->len = 0; m->count = 0; for (i = 0; i < m->nslots; i++) m->slots[i] = -1; }
 "#;
-/// `grid[k][j]` 的读写落到内层字典上：`valat` 读（字符串得到副本），`put` 写入或替换。
+/// 临时字典的 `load()[k]`：`valat` 取出值，字符串得到副本。
 fn map_slots(key: Elem, value: Elem) -> String {
     let m = map_name(key, value);
     let t = ctype(value.ty());
     let param = key_param(key, "k");
     let read = match value {
-        Elem::Str => "copy(at{m}(m, k))".replace("{m}", &m),
+        Elem::Str => format!("copy(at{m}(m, k))"),
         _ if value.comparable() => format!("*at{m}(m, k)"),
-        _ => return format!("static void put{m}({m} *m, {param}, {t} v) {{ set{m}(m, k, v); }}\n"),
+        _ => return String::new(),
     };
-    format!("static void put{m}({m} *m, {param}, {t} v) {{ set{m}(m, k, v); }}\nstatic {t} valat{m}({m} *m, {param}) {{ return {read}; }}\n")
+    format!("static {t} valat{m}({m} *m, {param}) {{ return {read}; }}\n")
 }
 /// 字典的 `values()`：值的列表，字符串值复制；结构体值不能复制，没有这个方法。
 fn map_values(key: Elem, value: Elem) -> String {
@@ -5745,8 +5745,7 @@ fn list_helpers(elem: Elem) -> String {
         drop => format!("for (size_t i = 0; i < l->len; i++) {drop} "),
     };
     let comparable = comparable_list_helpers(elem);
-    let drop_slot = drop_elem(elem, "slot");
-    // `grid[i][j]` 读内层元素：标量按值，字符串得到副本。
+    // 临时列表的 `load()[i]`：标量按值，字符串得到副本。
     let valat = match elem {
         Elem::Str => {
             format!("static S valat{l}({l} *l, int64_t i) {{ return copy(at{l}(l, i)); }}\n")
@@ -5786,7 +5785,6 @@ static {t} removeat{l}({l} *l, int64_t i) {{ {t} v; if (i < 0) i += (int64_t)l->
 static void reverse{l}({l} *l) {{ size_t i, j; for (i = 0, j = l->len; i + 1 < j; i++, j--) {{ {t} tmp = l->data[i]; l->data[i] = l->data[j - 1]; l->data[j - 1] = tmp; }} }}
 static void clear{l}({l} *l) {{ {drop_items}l->len = 0; }}
 static void extend{l}({l} *l, {l} o) {{ size_t i; for (i = 0; i < o.len; i++) push{l}(l, o.data[i]); free(o.data); }}
-static void put{l}({l} *l, int64_t i, {a} v) {{ {t} *slot = at{l}(l, i); {drop_slot} *slot = {store}; }}
 {valat}{comparable}"
     )
 }
@@ -6000,6 +5998,11 @@ impl crate::desugar::Scope for Generator<'_> {
     fn element_type(&self, path: &str, field: &str) -> Option<Type> {
         self.place_type(path)?.container()?;
         Some(self.element_ty(path, field))
+    }
+    fn field_type(&self, ty: Type, field: &str) -> Option<Type> {
+        field_path(&self.module.structs, ty, field)
+            .ok()
+            .map(|(_, ty)| ty)
     }
     fn owned_type(&self, expr: &Expr) -> Option<Type> {
         self.known_type(expr)
@@ -6669,11 +6672,7 @@ impl<'a> Generator<'a> {
         if let Some(rewritten) = crate::desugar::rewrite(self, expr) {
             return Some(rewritten.expect("checked rewrite"));
         }
-        if let Expr::Index(path, index) = expr {
-            let root = path.split('.').next().unwrap_or(path);
-            if self.locals.contains_key(root) && is_string(self.place_ty(path)) {
-                return Some(char_at(path, index));
-            }
+        if matches!(expr, Expr::Index(..)) {
             return None;
         }
         if let Expr::Binary(op, item, other) = expr {
@@ -7429,18 +7428,45 @@ impl<'a> Generator<'a> {
             format!("at{}({pointer}, {key})", ctype(container))
         }
     }
+    /// 求出 `path[index]` 的下标，从外到里：（外面各层的, 当前这一层的），见 `compiler::STEP`。
+    fn keys(&mut self, path: &str, index: &Expr) -> (Vec<String>, String) {
+        let (outer, last) = index_steps(path, index);
+        let mut keys = Vec::new();
+        for ((at, _), step) in path.match_indices(STEP).zip(outer) {
+            let container = self.place_ty(&path[..at - 1]).container();
+            keys.push(self.key(step, container.expect("checked element")));
+        }
+        let container = self.place_ty(path).container().expect("checked element");
+        (keys, self.key(last, container))
+    }
+    /// 路径指着的容器的指针；`keys` 是外面各层已经求好的下标。取指针要在所有下标、参数都求完以后：
+    /// 它们可能改动容器，之前取的指针会失效。
+    fn reached(&self, path: &str, index: &Expr, keys: &[String]) -> String {
+        let (outer, _) = index_steps(path, index);
+        let mut parts = path.split(DOT_STEP);
+        let mut prefix = parts.next().expect("a root").to_owned();
+        let mut pointer = self.pointer(&prefix);
+        for ((field, step), key) in parts.zip(outer).zip(keys) {
+            let container = self.place_ty(&prefix).container().expect("checked element");
+            let elem = item_type(container).expect("checked element");
+            pointer = self.slot(container, &pointer, key, step);
+            if let Some(field) = field.strip_prefix('.') {
+                pointer = format!("&(*{pointer}){}", self.members(elem, field));
+            }
+            prefix = format!("{prefix}.{STEP}{field}");
+        }
+        pointer
+    }
     /// 容器元素（或元素里的字段）的 C 左值：先求下标，再取容器指针。
     fn element(&mut self, path: &str, index: &Expr, field: &str) -> String {
         let container = self.place_ty(path).container().expect("checked element");
-        let elem = match container {
-            Type::List(elem) | Type::Map(_, elem) => elem.ty(),
-            _ => unreachable!("container type"),
-        };
-        let key = self.key(index, container);
-        let pointer = self.pointer(path);
+        let elem = item_type(container).expect("checked element");
+        let (outer, key) = self.keys(path, index);
+        let pointer = self.reached(path, index, &outer);
+        let (_, last) = index_steps(path, index);
         format!(
             "(*{}){}",
-            self.slot(container, &pointer, &key, index),
+            self.slot(container, &pointer, &key, last),
             self.members(elem, field)
         )
     }
@@ -7575,15 +7601,12 @@ impl<'a> Generator<'a> {
                 name
             }
             Expr::Index(local, index) if self.place_ty(local).container().is_some() => {
-                let container = self.place_ty(local).container().expect("guarded");
-                let key = self.key(index, container);
-                let pointer = self.pointer(local);
-                let slot = self.slot(container, &pointer, &key, index);
+                let target = self.element(local, index, "");
                 // 字符串元素读出来是副本，列表里的那份不动。
                 if self.ty(expr) == Type::Owned {
-                    return self.temporary(&format!("copy({slot})"));
+                    return self.temporary(&format!("copy(&{target})"));
                 }
-                self.scalar(&format!("*{slot}"), self.ty(expr))
+                self.scalar(&target, self.ty(expr))
             }
             Expr::BorrowIndex(path, index, field, mutable) => {
                 let ty = self.ty(expr);
@@ -8416,7 +8439,6 @@ impl<'a> Generator<'a> {
             "index" => "indexval",
             "sort_by" => "sortby",
             "$at" => "valat",
-            "$put" => "put",
             "$stride" => "stride",
             crate::desugar::EXTEND => "extendby",
             crate::compiler::SWAP => "swap",
@@ -9065,10 +9087,10 @@ impl<'a> Generator<'a> {
                         self.map_update(local, index, expr).expect("guarded");
                     let container = self.place_ty(local).container().expect("guarded");
                     let ty = self.ty(right);
-                    let key = self.key(index, container);
+                    let (outer, key) = self.keys(local, index);
                     let default = self.expr(default);
                     let right = self.expr(right);
-                    let pointer = self.pointer(local);
+                    let pointer = self.reached(local, index, &outer);
                     let slot = format!("v{}", self.next);
                     self.next += 1;
                     let current = format!("(*{slot})");
@@ -9094,14 +9116,15 @@ impl<'a> Generator<'a> {
                     if self.place_ty(local).container().is_some() =>
                 {
                     let container = self.place_ty(local).container().expect("guarded");
-                    let key = self.key(index, container);
+                    let (outer, key) = self.keys(local, index);
                     let (Type::List(elem) | Type::Map(_, elem)) = container else {
                         unreachable!("container type")
                     };
                     let value = self.expr_as(expr, elem.ty());
-                    let pointer = self.pointer(local);
+                    let pointer = self.reached(local, index, &outer);
                     let c = ctype(container);
-                    let slot = self.slot(container, &pointer, &key, index);
+                    let (_, last) = index_steps(local, index);
+                    let slot = self.slot(container, &pointer, &key, last);
                     let mut taken_arg: Option<String> = None;
                     let store = match container {
                         Type::Map(_, elem) => format!(
@@ -9131,7 +9154,7 @@ impl<'a> Generator<'a> {
                     if let Some(arg) = taken_arg {
                         self.mark_moved(&arg);
                     }
-                    self.clear_moved_local(local);
+                    self.clear_moved_path(local);
                 }
                 Instruction::AssignIndexField(local, index, field, expr) => {
                     // 下标、新值、容器指针依次求值，与检查器的借用顺序一致。
@@ -9141,12 +9164,13 @@ impl<'a> Generator<'a> {
                         _ => unreachable!("container type"),
                     };
                     let ty = self.element_ty(local, field);
-                    let key = self.key(index, container);
+                    let (outer, key) = self.keys(local, index);
                     let value = self.expr_as(expr, ty);
-                    let pointer = self.pointer(local);
+                    let pointer = self.reached(local, index, &outer);
+                    let (_, last) = index_steps(local, index);
                     let target = format!(
                         "(*{}){}",
-                        self.slot(container, &pointer, &key, index),
+                        self.slot(container, &pointer, &key, last),
                         self.members(elem, field)
                     );
                     self.code.push_str(&if owned(ty) {
@@ -9162,7 +9186,7 @@ impl<'a> Generator<'a> {
                     if owned(ty) && !by_value(ty) {
                         self.mark_moved(&value);
                     }
-                    self.clear_moved_local(local);
+                    self.clear_moved_path(local);
                 }
                 Instruction::AssignIndex(local, index, expr) => {
                     let index = self.expr(index);

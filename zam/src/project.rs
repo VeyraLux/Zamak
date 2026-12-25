@@ -12,7 +12,7 @@ use std::time::Instant;
 
 pub type Result<T> = std::result::Result<T, String>;
 static TEMP_ID: AtomicU64 = AtomicU64::new(0);
-const VERSION: &str = concat!("zam-", env!("CARGO_PKG_VERSION"), "-native-c-105");
+const VERSION: &str = concat!("zam-", env!("CARGO_PKG_VERSION"), "-native-c-106");
 
 pub fn hash(parts: &[&[u8]]) -> String {
     let mut digest = Sha256::new();
@@ -1840,24 +1840,37 @@ impl Project {
             );
             let root = path.split('.').next().unwrap_or(&path);
             if plain && !locals.contains(root) {
-                let target = match path.split_once('.') {
-                    Some((root, field)) => Expr::Field(root.into(), field.into()),
-                    None => Expr::Variable(path.clone()),
-                };
+                let mut parts = path.split(compiler::DOT_STEP);
+                let target = compiler::place_at(parts.next().expect("a name"), &[]);
                 if let Some(value @ (Expr::Array(_) | Expr::MapLit(_))) =
                     self.constant_use(module, locals, &target)?
                 {
+                    // `GRID[1][0]`：先取第 1 项，再从它里面取第 0 项。
+                    let at = |value: Expr, index: &Expr| {
+                        Expr::Chain(Box::new(value), "$at".into(), vec![index.clone()])
+                    };
+                    let element = |index: &Expr| {
+                        let (outer, last) = compiler::index_steps(&path, index);
+                        let mut value = value.clone();
+                        for (step, field) in outer.iter().zip(parts) {
+                            value = at(value, step);
+                            if !field.is_empty() {
+                                let field = format!("$field{field}");
+                                value = Expr::Chain(Box::new(value), field, Vec::new());
+                            }
+                        }
+                        at(value, last)
+                    };
                     *expr = match std::mem::replace(expr, Expr::Bool(false)) {
                         Expr::Index(_, index) | Expr::BorrowIndex(_, index, _, _) => {
-                            Expr::Chain(Box::new(value), "$at".into(), vec![*index])
+                            element(&index)
                         }
-                        Expr::Method(_, method, args) => Expr::Chain(Box::new(value), method, args),
-                        // `GRID[1][0]`：先取第 1 项，再对它调 `$at`。
-                        Expr::ElementMethod(_, index, _, method, args) => Expr::Chain(
-                            Box::new(Expr::Chain(Box::new(value), "$at".into(), vec![*index])),
-                            method,
-                            args,
-                        ),
+                        Expr::Method(_, method, args) => {
+                            Expr::Chain(Box::new(value.clone()), method, args)
+                        }
+                        Expr::ElementMethod(_, index, _, method, args) => {
+                            Expr::Chain(Box::new(element(&index)), method, args)
+                        }
                         _ => unreachable!("matched above"),
                     };
                     return self.resolve_expr(module, locals, expr);

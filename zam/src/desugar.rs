@@ -2,8 +2,9 @@
 //! 元素，要等类型知道了才分得清。检查器与生成器都从 `rewrite` 拿改写结果，规则只写这一份。
 
 use crate::compiler::{
-    auto_borrow, copied, copy_of, literal_sequence, option_inner, tuple_fields, Collect, Expr,
-    Instruction, Type, EMIT, NO_POSITION, SWAP,
+    auto_borrow, call_field, char_at, copied, copy_of, hidden_step, index_steps, is_string,
+    item_type, literal_sequence, option_inner, place_at, stepped, tuple_fields, Collect, Expr,
+    Instruction, Type, EMIT, NO_POSITION, STEP, SWAP,
 };
 
 /// 改写时要问的类型。检查器与生成器各自实现；答不上来（没有这个变量、类型不对）时是 None，
@@ -13,6 +14,8 @@ pub trait Scope {
     fn place_type(&self, path: &str) -> Option<Type>;
     /// `path[..].field` 的类型，字段路径可以为空。
     fn element_type(&self, path: &str, field: &str) -> Option<Type>;
+    /// 结构体、元组的字段（可以是 `a.b`）的类型。
+    fn field_type(&self, ty: Type, field: &str) -> Option<Type>;
     /// 表达式的类型，借用换成被借用的类型。
     fn owned_type(&self, expr: &Expr) -> Option<Type>;
     /// 有没有叫这个名字的局部变量。
@@ -68,9 +71,56 @@ fn join(path: &str, field: &str) -> String {
 
 /// 路径写成表达式：`p` 是变量，`p.a.b` 是字段。
 pub fn place(path: &str) -> Expr {
-    match path.split_once('.') {
-        Some((root, field)) => Expr::Field(root.into(), field.into()),
-        None => Expr::Variable(path.to_owned()),
+    place_at(path, &[])
+}
+
+/// `rows[0][1][2]`，rows[0] 是元组时，中间的 `[1]` 是它的第 1 项：写成路径里的字段
+/// （`rows.[].1`）。中间没有元组时是 None。
+fn settled(scope: &dyn Scope, path: &str, index: &Expr) -> Option<Result<(String, Expr), String>> {
+    if !stepped(path) {
+        return None;
+    }
+    let (outer, last) = index_steps(path, index);
+    let mut outer = outer.iter();
+    let (mut found, mut kept) = (String::new(), Vec::new());
+    for segment in path.split('.') {
+        let mut segment = segment.to_owned();
+        if segment == STEP {
+            let step = outer.next()?;
+            match scope.place_type(&found).and_then(items) {
+                Some(items) => match position(&items, step) {
+                    Ok(at) => segment = at.to_string(),
+                    Err(error) => return Some(Err(error)),
+                },
+                None => kept.push(step.clone()),
+            }
+        }
+        found = match found.as_str() {
+            "" => segment,
+            found => format!("{found}.{segment}"),
+        };
+    }
+    if found == path {
+        return None;
+    }
+    let index = match kept.is_empty() {
+        true => last.clone(),
+        false => {
+            kept.push(last.clone());
+            Expr::Tuple(kept)
+        }
+    };
+    Some(Ok((found, index)))
+}
+
+/// 位置写成借用。
+fn lent(place: Expr, mutable: bool) -> Expr {
+    match auto_borrow(&place) {
+        Some(Expr::Borrow(path, _)) => Expr::Borrow(path, mutable),
+        Some(Expr::BorrowIndex(path, index, field, _)) => {
+            Expr::BorrowIndex(path, index, field, mutable)
+        }
+        _ => unreachable!("a place"),
     }
 }
 
@@ -105,8 +155,57 @@ pub fn rewrite(scope: &dyn Scope, expr: &Expr) -> Rewritten {
         {
             tuple_access(scope, expr).or_else(|| unsliced(scope, expr, method).map(Err))
         }
+        Expr::Chain(value, method, args) if method == "$at" => {
+            tuple_access(scope, expr).or_else(|| taken_item(scope, value, args).map(Ok))
+        }
+        Expr::Chain(value, method, _) if call_field(method).is_some() => {
+            tuple_access(scope, expr).or_else(|| taken_field(scope, value, method).map(Ok))
+        }
         _ => tuple_access(scope, expr),
     }
+}
+
+/// 没人用的隐藏变量名。
+fn hidden(scope: &dyn Scope, kind: &str) -> String {
+    (0..)
+        .map(|i| format!("${kind}{i}"))
+        .find(|name| !scope.bound(name))
+        .expect("a free name")
+}
+
+/// `sorted(pairs)[0]`、`load()[-1].name`：调用结果里的结构体、元组、列表。结果先存进隐藏变量，
+/// 再复制那一项；数字和字符串直接用 `$at` 取。
+fn taken_item(scope: &dyn Scope, value: &Expr, args: &[Expr]) -> Option<Expr> {
+    let [index] = args else {
+        return None;
+    };
+    if !compound(item_type(scope.owned_type(value)?)?) {
+        return None;
+    }
+    let kept = hidden(scope, "got");
+    let place = Expr::BorrowIndex(kept.clone(), Box::new(index.clone()), String::new(), false);
+    Some(block_value(
+        vec![Instruction::Let(kept, false, None, value.clone())],
+        copy_of(place),
+    ))
+}
+
+/// `load().items`、`made()[0].tags`：从调用结果里移出结构体、列表、字典字段，其余的照常释放。
+fn taken_field(scope: &dyn Scope, value: &Expr, method: &str) -> Option<Expr> {
+    let field = call_field(method)?;
+    if !compound(scope.field_type(scope.owned_type(value)?, field)?) {
+        return None;
+    }
+    let kept = hidden(scope, "got");
+    Some(block_value(
+        vec![Instruction::Let(kept.clone(), false, None, value.clone())],
+        Expr::Field(kept, field.to_owned()),
+    ))
+}
+
+/// 不是数字、字符串：结构体（含元组、枚举）、列表、字典。
+fn compound(ty: Type) -> bool {
+    matches!(ty, Type::Record(_) | Type::List(_) | Type::Map(..))
 }
 
 /// 变量、字段、元素写成只读借用；别的表达式是 None。
@@ -374,10 +473,7 @@ fn choice(scope: &dyn Scope, or: bool, left: &Expr, right: &Expr) -> Rewritten {
     {
         return Some(Ok(pick(left)));
     }
-    let hidden = (0..)
-        .map(|i| format!("$or{i}"))
-        .find(|name| !scope.bound(name))
-        .expect("a free name");
+    let hidden = hidden(scope, "or");
     // 隐藏变量用完就没了：直接移出来，不用再复制。
     let kept = Expr::Variable(hidden.clone());
     let test = Expr::Unary('b', Box::new(kept.clone()));
@@ -488,6 +584,27 @@ pub fn statement(
                 Vec::new(),
             )))
         }
+        Instruction::AssignIndex(path, index, value) => match settled(scope, path, index) {
+            Some(place) => Some(
+                place.map(|(path, index)| Instruction::AssignIndex(path, index, value.clone())),
+            ),
+            None => added_in_place(scope, instruction).map(Ok),
+        },
+        Instruction::AssignIndexField(path, index, field, value) => {
+            let place = Expr::IndexField(path.clone(), Box::new(index.clone()), field.clone());
+            match tuple_access(scope, &place) {
+                Some(place) => Some(place.map(|place| match place {
+                    Expr::Field(local, field) => {
+                        Instruction::AssignField(local, field, value.clone())
+                    }
+                    Expr::IndexField(path, index, field) => {
+                        Instruction::AssignIndexField(path, *index, field, value.clone())
+                    }
+                    _ => unreachable!("a field"),
+                })),
+                None => added_in_place(scope, instruction).map(Ok),
+            }
+        }
         _ => added_in_place(scope, instruction).map(Ok),
     }
 }
@@ -557,28 +674,76 @@ fn place_text(expr: &Expr) -> String {
         Expr::Variable(name) => format!("[{name}]"),
         _ => "[...]".into(),
     };
+    let element = |path: &str, at: &Expr| {
+        let (outer, last) = index_steps(path, at);
+        let mut outer = outer.iter();
+        let mut text = String::new();
+        for segment in path.split('.') {
+            match segment {
+                STEP => text += &outer.next().map_or("[...]".into(), index),
+                _ if text.is_empty() => text += segment,
+                field => text += &format!(".{field}"),
+            }
+        }
+        text + &index(last)
+    };
     match expr {
         Expr::Variable(name) => name.clone(),
         Expr::Field(root, field) => format!("{root}.{field}"),
-        Expr::Index(path, at) => format!("{path}{}", index(at)),
-        Expr::IndexField(path, at, field) => format!("{path}{}.{field}", index(at)),
+        Expr::Index(path, at) => element(path, at),
+        Expr::IndexField(path, at, field) => format!("{}.{field}", element(path, at)),
         _ => "it".into(),
     }
 }
 
 /// `pair[0]` 就是 `pair.0`：读、借用、在上面调方法，以及 `pairs[i][0]`、`f()[0]`。
 fn tuple_access(scope: &dyn Scope, expr: &Expr) -> Rewritten {
+    if let Expr::Index(path, index)
+    | Expr::IndexField(path, index, _)
+    | Expr::BorrowIndex(path, index, _, _)
+    | Expr::ElementMethod(path, index, _, _, _) = expr
+    {
+        if let Some(place) = settled(scope, path, index) {
+            let (path, index) = match place {
+                Ok((path, index)) => (path, Box::new(index)),
+                Err(error) => return Some(Err(error)),
+            };
+            let expr = match expr.clone() {
+                Expr::Index(..) => Expr::Index(path, index),
+                Expr::IndexField(_, _, field) => Expr::IndexField(path, index, field),
+                Expr::BorrowIndex(_, _, field, mutable) => {
+                    Expr::BorrowIndex(path, index, field, mutable)
+                }
+                Expr::ElementMethod(_, _, field, method, args) => {
+                    Expr::ElementMethod(path, index, field, method, args)
+                }
+                _ => unreachable!("matched above"),
+            };
+            return Some(tuple_access(scope, &expr).unwrap_or(Ok(expr)));
+        }
+    }
+    // `s[i]`：第 i 个字符（与 Python 相同，负数从末尾数），是临时的字符串。
+    let character = match expr {
+        Expr::Index(path, index) => Some((path, index)),
+        Expr::BorrowIndex(path, index, field, false) if field.is_empty() => Some((path, index)),
+        _ => None,
+    };
+    if let Some((path, index)) = character {
+        if !hidden_step(index) && scope.place_type(path).is_some_and(is_string) {
+            return Some(Ok(char_at(path, index)));
+        }
+    }
     let tuple = |path: &str| scope.place_type(path).and_then(items);
     let at = |path: &str, items: &[Type], index: &Expr, field: &str| {
-        position(items, index).map(|i| join(&join(path, &i.to_string()), field))
+        let (outer, index) = index_steps(path, index);
+        let path = position(items, index).map(|i| join(&join(path, &i.to_string()), field))?;
+        Ok(place_at(&path, outer))
     };
     Some(match expr {
-        Expr::Index(path, index) => at(path, &tuple(path)?, index, "").map(|path| place(&path)),
-        Expr::IndexField(path, index, field) => {
-            at(path, &tuple(path)?, index, field).map(|path| place(&path))
-        }
+        Expr::Index(path, index) => at(path, &tuple(path)?, index, ""),
+        Expr::IndexField(path, index, field) => at(path, &tuple(path)?, index, field),
         Expr::BorrowIndex(path, index, field, mutable) => {
-            at(path, &tuple(path)?, index, field).map(|path| Expr::Borrow(path, *mutable))
+            at(path, &tuple(path)?, index, field).map(|place| lent(place, *mutable))
         }
         Expr::Method(path, method, args) => {
             let items = tuple(path)?;
@@ -596,26 +761,11 @@ fn tuple_access(scope: &dyn Scope, expr: &Expr) -> Rewritten {
         }
         Expr::ElementMethod(path, index, field, method, args) => {
             if let Some(items) = tuple(path) {
-                // `pair[0].upper()`、`pair[1][2]`。
-                match at(path, &items, index, field) {
-                    Err(error) => Err(error),
-                    Ok(path) => match (method.as_str(), args.as_slice()) {
-                        ("$at", [index]) => Ok(Expr::Index(path, Box::new(index.clone()))),
-                        ("$put", _) => Err(FIXED_TUPLE.into()),
-                        _ => Ok(Expr::Method(path, method.clone(), args.clone())),
-                    },
-                }
+                // `pair[0].upper()`。
+                at(path, &items, index, field).map(|place| call_on(&place, method, args.clone()))
             } else {
-                // `pairs[i][0]`。
-                let items = items(scope.element_type(path, field)?)?;
-                match (method.as_str(), args.as_slice()) {
-                    ("$at", [inner]) => at(field, &items, inner, "").map(|field| {
-                        let field = field.trim_start_matches('.').to_owned();
-                        Expr::IndexField(path.clone(), index.clone(), field)
-                    }),
-                    ("$put", _) => Err(FIXED_TUPLE.into()),
-                    _ => tuple_method(&items, method, args)?,
-                }
+                // `len(pairs[i])`。
+                tuple_method(&items(scope.element_type(path, field)?)?, method, args)?
             }
         }
         _ => return None,

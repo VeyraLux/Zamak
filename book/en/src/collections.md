@@ -302,6 +302,29 @@ True
 
 As in Python, `len(grid[0])`, `sum(grid[1])`, and `7 in grid[1]` read an inner list where it is. `let row = grid[0]` gives the row a name without copying it, and `grid` can't change while `row` is in use. For a row of your own that you can change, write `let mut row = copy(grid[0])`.
 
+Indexes and fields can follow each other as far as the data goes:
+
+```zamak
+struct Shelf:
+    name: string
+    books: [string]
+
+fn main():
+    let mut shelves = [Shelf("maths", ["Elements", "Conics"])]
+    shelves[0].books[1] = "Optics"
+    shelves[0].books.append("Data")
+    print(shelves[0].books[1], shelves[0].books[1][0])
+
+    let mut cube = [[[1, 2], [3]], [[4]]]
+    cube[0][0][1] += 40
+    print(cube[0][0], len(cube[0]))
+```
+
+```text
+Optics O
+[1, 42] 2
+```
+
 ## Maps
 
 A map `{K: V}` stores values by key. A key is a string, a number, a boolean, or a tuple of them, and maps remember the order in which keys were inserted:

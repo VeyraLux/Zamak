@@ -302,6 +302,29 @@ True
 
 和 Python 一样，`len(grid[0])`、`sum(grid[1])`、`7 in grid[1]` 直接读内层的列表。`let row = grid[0]` 给这一行起个名字，不复制；用着 `row` 的时候 `grid` 不能改。想要一份自己能改的，写 `let mut row = copy(grid[0])`。
 
+下标和字段可以一直接下去，数据有几层就写几层：
+
+```zamak
+struct Shelf:
+    name: string
+    books: [string]
+
+fn main():
+    let mut shelves = [Shelf("maths", ["Elements", "Conics"])]
+    shelves[0].books[1] = "Optics"
+    shelves[0].books.append("Data")
+    print(shelves[0].books[1], shelves[0].books[1][0])
+
+    let mut cube = [[[1, 2], [3]], [[4]]]
+    cube[0][0][1] += 40
+    print(cube[0][0], len(cube[0]))
+```
+
+```text
+Optics O
+[1, 42] 2
+```
+
 ## 字典
 
 字典 `{K: V}` 按键保存值。键可以是字符串、数字、布尔值，或者它们组成的元组，字典会记住键插入的顺序：

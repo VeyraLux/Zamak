@@ -742,7 +742,7 @@ static TABLE: &[(&str, &str)] = &[
     ("index requires an array, list or map", "只有数组、列表或字典能取下标"),
     ("take one character of a string with s.slice(i, i + 1)", "取字符串里的一个字符用 s.slice(i, i + 1)"),
     ("index requires i64 array", "这里需要 i64 数组"),
-    ("index at most two levels deep, such as grid[i][j]", "下标最多两层，例如 grid[i][j]"),
+    ("this value is not a list or map, so it cannot be indexed", "这个值不是列表或字典，不能取下标"),
     ("borrow a row with for row in &grid", "用 for row in &grid 借出一行"),
     ("indexing twice, such as grid[i][j], reads i64, f64, bool and string elements", "两层下标（例如 grid[i][j]）只能读 i64、f64、bool 和 string 元素"),
     ("borrow deeper levels with for row in &grid", "更深的层用 for row in &grid 借出来"),

@@ -1,6 +1,6 @@
 //! Conservative interval proofs for the native backend. Keys refer to the original AST;
 //! callers must not clone or move its nodes between analysis and code generation.
-use crate::compiler::{Block, Expr, Function, Instruction, Type};
+use crate::compiler::{index_steps, Block, Expr, Function, Instruction, Type, STEP};
 use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Default)]
@@ -269,6 +269,11 @@ impl Analysis {
     }
     /// 列表下标：下标变量已知 >= 0 且小于这个列表的长度时，记为不必检查。
     fn list_proof(&mut self, list: &str, index: &Expr, env: &Env, collect: bool) {
+        // 多层下标：每一层各自判断（见 `compiler::STEP`）。
+        let (outer, index) = index_steps(list, index);
+        for ((at, _), step) in list.match_indices(STEP).zip(outer) {
+            self.list_proof(&list[..at - 1], step, env, collect);
+        }
         let safe = match (self.stable.get(list), index) {
             (Some(id), Expr::Variable(name)) => env
                 .get(name)

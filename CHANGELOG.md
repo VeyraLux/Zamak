@@ -25,6 +25,8 @@ and this file is the source for the text of each GitHub release.
 
 ### New
 
+- **Indexes and fields chain to any depth**, for reading and writing: `cube[i][j][k] += 1`, `boxes[0].items[1].tags[2]`, `d["a"]["b"].append(x)`, `len(cube[0][0])`, and `for x in cube[0][0]:`. Two levels used to be the limit, and `xs[i].tags[j]` didn't parse.
+- **A call result can be taken apart in place:** `sorted(pairs)[0]`, `load().items[1].name`, and `for x in load().items:`. When the item or field was a struct, a tuple, a list, or a map, you had to give the result a name first.
 - **Tuples, floats, and booleans can be map keys and set items:** `grid[(r, c)]`, `grid[r, c]`, `(name, day) in seen`, `{(x, y) for ...}`, and `for (r, c), v in grid.items()`, as in Python. Keys used to be `i64` or `string` only. A list or a struct is still an error that asks for a tuple.
 - **Looking something up no longer takes a variable away.** `(name, 1) in seen`, `m[(name, 1)] = 2`, and `{name: 1}` leave `name` usable; a string inside a tuple or a map literal used to be moved.
 - **`*` and `**` unpack** in `print(*xs, sep=", ")`, `[*a, *b, x]`, `{*xs, y}`, and `{**defaults, "size": 3}`, as in Python. Other functions take a fixed number of arguments, so `f(*xs)`, `zip(*rows)`, and `a, *rest = xs` are errors that show what to write.
@@ -492,6 +494,8 @@ this preview.
 
 ### 新增
 
+- **下标和字段可以接任意多层**，读写都行：`cube[i][j][k] += 1`、`boxes[0].items[1].tags[2]`、`d["a"]["b"].append(x)`、`len(cube[0][0])`、`for x in cube[0][0]:`。以前最多两层，`xs[i].tags[j]` 连语法都不认。
+- **调用结果可以直接往下取**：`sorted(pairs)[0]`、`load().items[1].name`、`for x in load().items:`。以前取出来的是结构体、元组、列表或字典时，要先给结果起个名字。
 - **元组、小数和布尔值能当字典的键，也能放进集合：**`grid[(r, c)]`、`grid[r, c]`、`(name, day) in seen`、`{(x, y) for ...}`、`for (r, c), v in grid.items()`，同 Python。以前键只能是 `i64` 或 `string`。列表和结构体仍然报错，并提示改用元组。
 - **查找不再把变量拿走。** `(name, 1) in seen`、`m[(name, 1)] = 2`、`{name: 1}` 之后 `name` 照样能用；以前写进元组或字典字面量的字符串会被移走。
 - **`*` 和 `**` 可以拆开容器：** `print(*xs, sep=", ")`、`[*a, *b, x]`、`{*xs, y}`、`{**defaults, "size": 3}`，同 Python。其他函数的参数个数是固定的，所以 `f(*xs)`、`zip(*rows)`、`a, *rest = xs` 会报错，并给出该怎么写。
