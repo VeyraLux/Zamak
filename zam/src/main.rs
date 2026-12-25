@@ -7,6 +7,7 @@ mod math;
 mod mcp;
 mod narrow;
 mod native;
+mod order;
 mod package;
 mod project;
 mod python;

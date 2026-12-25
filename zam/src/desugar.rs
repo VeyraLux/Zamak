@@ -2,10 +2,10 @@
 //! 元素，要等类型知道了才分得清。检查器与生成器都从 `rewrite` 拿改写结果，规则只写这一份。
 
 use crate::compiler::{
-    auto_borrow, call_field, char_at, copied, copy_of, hidden_step, index_steps, is_string,
-    item_type, literal_sequence, option_inner, place_at, stepped, tuple_fields, Collect, Expr,
-    Instruction, Type, Walk, DIVMOD, EMIT, NO_POSITION, OPTION, SET, SORT_MODULE, STEP, SUM_FROM,
-    SUM_WHOLE, SWAP,
+    auto_borrow, borrowed_value, call_field, char_at, copied, copy_of, hidden_step, index_steps,
+    is_string, item_type, literal_sequence, option_inner, place_at, stepped, tuple_fields, Collect,
+    Expr, Instruction, Type, Walk, DIVMOD, EMIT, NO_POSITION, OPTION, SET, SORT_MODULE, STEP,
+    SUM_FROM, SUM_WHOLE, SWAP,
 };
 
 /// 改写时要问的类型。检查器与生成器各自实现；答不上来（没有这个变量、类型不对）时是 None，
@@ -23,6 +23,8 @@ pub trait Scope {
     fn bound(&self, name: &str) -> bool;
     /// 结构体有没有这个不带参数的方法。
     fn has_method(&self, ty: Type, method: &str) -> bool;
+    /// 结构体的这个方法会不会改接收者（`&mut self`）。
+    fn changes(&self, ty: Type, method: &str) -> bool;
     /// Python 里改不了的值：数字、字符串、由它们组成的元组和枚举。
     fn immutable(&self, ty: Type) -> bool;
     /// 类型在报错里的写法。
@@ -30,7 +32,7 @@ pub trait Scope {
 }
 
 use crate::narrow::PAYLOAD;
-use crate::{collections, math, sharing, strings};
+use crate::{collections, math, order, sharing, strings};
 
 /// 解析器给 zip、reversed 的每个来源套上的记号：`let $for0 = $seq(来源)`，见 `sequence`。
 pub const SEQUENCE: &str = "$seq";
@@ -314,7 +316,7 @@ pub fn kept(scope: &dyn Scope, value: &Expr) -> Expr {
 
 /// 检查器与生成器在看一个表达式之前先问这里：要改写时返回新的写法，不用改时是 None。
 pub fn rewrite(scope: &dyn Scope, expr: &Expr) -> Rewritten {
-    if let Some(value) = sharing::rewrite(scope, expr) {
+    if let Some(value) = sharing::rewrite(scope, expr).or_else(|| order::rewrite(scope, expr)) {
         return Some(value);
     }
     if let Some(call) = gathered(scope, expr).or_else(|| collections::rewrite(scope, expr)) {
@@ -850,6 +852,14 @@ fn choice(scope: &dyn Scope, or: bool, left: &Expr, right: &Expr) -> Rewritten {
         };
         Expr::If(Box::new(test), Box::new(yes), Box::new(no))
     };
+    // 下标里有调用时先算好下标：`xs[f()] or 0` 里的 f 只调用一次。
+    if let Some(place) = auto_borrow(left) {
+        let mut lets = Vec::new();
+        let place = order::settled(scope, &place, &mut lets);
+        if !lets.is_empty() {
+            return Some(Ok(block_value(lets, pick(&borrowed_value(&place)))));
+        }
+    }
     let ready = match held {
         true => path_of(left).is_some(),
         false => {
@@ -940,7 +950,11 @@ pub fn chained(
         (first, middle)
     } else {
         // 从左到右求值：第一个值也先存下来。
-        (keep(first, &mut lets), keep(middle, &mut lets))
+        let first = match order::untouched(&first, std::slice::from_ref(&middle)) {
+            true => keep(first, &mut lets),
+            false => keep(order::kept(first), &mut lets),
+        };
+        (first, keep(middle, &mut lets))
     };
     let test = binary(&op, left, middle.clone());
     let test = binary("&&", test, chained(middle, rest, simple, hidden));
@@ -955,6 +969,15 @@ pub fn statement(
     scope: &dyn Scope,
     instruction: &Instruction,
 ) -> Option<Result<Instruction, String>> {
+    if let Some(statement) = order::statement(scope, instruction) {
+        return Some(statement);
+    }
+    // `xs += [xs.pop()]` 改写成的方法调用，实参也可能要先求。
+    let statement = rewritten(scope, instruction)?;
+    Some(statement.and_then(|line| order::statement(scope, &line).unwrap_or(Ok(line))))
+}
+
+fn rewritten(scope: &dyn Scope, instruction: &Instruction) -> Option<Result<Instruction, String>> {
     match instruction {
         Instruction::Let(name, mutable, ty, expr) => {
             let value = let_value(scope, name, *mutable, ty.is_some(), expr)?;

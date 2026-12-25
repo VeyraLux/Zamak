@@ -190,10 +190,7 @@ fn checker_rejects_list_misuse() {
             "let xs: [string] = [\"a\"]\n    let r: &string = &xs[0]",
             "borrow escape",
         ),
-        (
-            "let mut xs: [i64] = [1]\n    fill(&mut xs, xs.len())",
-            "borrow conflict",
-        ),
+        ("let mut s = \"a\"\n    join(&s, &mut s)", "borrow conflict"),
         (
             "let s = \"a\"\n    fill(&s, 1)",
             "borrow type mismatch for s",
@@ -204,7 +201,7 @@ fn checker_rejects_list_misuse() {
         ),
     ] {
         let source = format!(
-            "fn take(n: &string): pass\nfn fill(xs: &mut [i64], n: i64): pass\nfn main():\n    {body}\n"
+            "fn take(n: &string): pass\nfn fill(xs: &mut [i64], n: i64): pass\nfn join(a: &string, b: &mut string): pass\nfn main():\n    {body}\n"
         );
         rejected(&case.run(&source), message, &source);
     }

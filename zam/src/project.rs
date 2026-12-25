@@ -1791,7 +1791,8 @@ impl Project {
     }
 
     /// 普通函数调用按参数表排好实参：关键字实参归位，没写的参数用默认值（在被调函数的模块里解析）。
-    fn bind_call(&self, name: &str, args: &mut Vec<Expr>) -> Result<()> {
+    /// 返回调用之前要先求好的值，见 `order::keywords`。
+    fn bind_call(&self, name: &str, args: &mut Vec<Expr>) -> Result<Vec<Instruction>> {
         let keywords = args.iter().any(|arg| compiler::keyword_arg(arg).is_some());
         let callee = name.split_once(':').and_then(|(target, short)| {
             self.modules
@@ -1806,17 +1807,19 @@ impl Project {
                     "{short} takes positional arguments only; keyword arguments work with functions declared with fn"
                 ));
             }
-            return Ok(());
+            return Ok(Vec::new());
         };
         if !keywords && function.defaults.is_empty() {
-            return Ok(());
+            return Ok(Vec::new());
         }
+        let params: Vec<_> = function.params.iter().map(|(name, _)| &name[..]).collect();
+        let before = crate::order::keywords(&params, args);
         let mut defaults = function.defaults.clone();
         for default in defaults.iter_mut().flatten() {
             self.resolve_expr(target, &BTreeSet::new(), default)?;
         }
         *args = compiler::bind_args(name, &function.params, &defaults, std::mem::take(args), 0)?;
-        Ok(())
+        Ok(before)
     }
 
     fn resolve_expr(&self, module: &str, locals: &BTreeSet<String>, expr: &mut Expr) -> Result<()> {
@@ -2003,6 +2006,7 @@ impl Project {
                     self.resolve_type(module, ty)?;
                 }
                 self.resolve_expr(module, locals, inner)?;
+                crate::order::lifted(expr);
             }
             Expr::Record(name, fields) => {
                 let (target, short) = if let Some((alias, short)) = name.split_once('.') {
@@ -2319,7 +2323,9 @@ impl Project {
                 if name == crate::compiler::PRINT_WRITE
                     || name == crate::compiler::EMIT
                     || name == crate::desugar::SEQUENCE
-                    || name == crate::desugar::REBIND =>
+                    || name == crate::desugar::REBIND
+                    || name == crate::order::TOGETHER
+                    || name == crate::order::KEPT =>
             {
                 self.resolve_args(module, locals, args)?;
             }
@@ -2385,7 +2391,11 @@ impl Project {
                     *expr = call;
                     return Ok(());
                 }
-                self.bind_call(name, args)?;
+                let before = self.bind_call(name, args)?;
+                if !before.is_empty() {
+                    let call = std::mem::replace(expr, Expr::Bool(false));
+                    *expr = crate::order::ordered(before, call);
+                }
             }
             Expr::Method(_, _, args) => self.resolve_args(module, locals, args)?,
             Expr::ElementMethod(_, index, _, _, args) | Expr::Chain(index, _, args) => {
@@ -2461,11 +2471,15 @@ impl Project {
             }
             Expr::Unary(_, value)
             | Expr::ByteLen(value)
-            | Expr::CharLen(value)
-            | Expr::Try(value) => self.resolve_expr(module, locals, value)?,
+            | Expr::CharLen(value) => self.resolve_expr(module, locals, value)?,
+            Expr::Try(value) => {
+                self.resolve_expr(module, locals, value)?;
+                crate::order::lifted(expr);
+            }
             Expr::Catch(inner, _, block) => {
                 self.resolve_expr(module, locals, inner)?;
                 self.resolve_body(module, locals, block)?;
+                crate::order::lifted(expr);
             }
             Expr::Collect(_, _, block) => self.resolve_body(module, locals, block)?,
             Expr::Array(values) | Expr::Tuple(values) => {

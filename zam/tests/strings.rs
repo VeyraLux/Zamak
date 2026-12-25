@@ -52,7 +52,6 @@ fn borrowed_byte_length() {
     for source in [
         "use std/string\nfn main():\n    let s = \"x\"\n    string.equal(&s)",
         "use std/string\nfn main():\n    let mut s = \"x\"\n    string.equal(&s, &mut s)",
-        "use std/string\nfn probe(s: &mut string, flag: bool): pass\nfn main():\n    let mut s = \"x\"\n    probe(&mut s, string.equal(&s, &s))",
         "use std/string\nfn main():\n    let s = \"x\"\n    let n: i64 = string.equal(&s, &s)",
     ] {
         fs::write(&path, source).unwrap();

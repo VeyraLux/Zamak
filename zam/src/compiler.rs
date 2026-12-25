@@ -363,18 +363,28 @@ pub fn membership(expr: &Expr, item_text: bool) -> Option<Expr> {
         item => item.clone(),
     };
     // `x in [1, 2, 3]`：字面量列表不必建出来，写成 `x == 1 or x == 2 or x == 3`。
-    // x 要求没有副作用（变量、字段、字面量），重复求值才与求一次相同。
+    // x 要求没有副作用（变量、字段、字面量），重复求值才与求一次相同。列表里的值也一样：Python 先
+    // 求完所有的值，`x in [x, f()]` 也会调用 f。
     if let Expr::Array(values) | Expr::Tuple(values) = &**container {
-        let pure = matches!(
-            &**item,
-            Expr::Variable(_)
+        fn plain(value: &Expr) -> bool {
+            match value {
+                Expr::Unary('-', value) => plain(value),
+                Expr::Binary(op, left, right) => {
+                    matches!(op.as_str(), "+" | "-" | "*") && plain(left) && plain(right)
+                }
+                Expr::Variable(_)
                 | Expr::Field(..)
                 | Expr::Int(_)
                 | Expr::Float(_)
                 | Expr::Bool(_)
-                | Expr::Text(_)
-        );
-        if pure {
+                | Expr::Text(_) => true,
+                _ => false,
+            }
+        }
+        if !matches!(**item, Expr::Unary(..) | Expr::Binary(..))
+            && plain(item)
+            && values.iter().all(plain)
+        {
             let test = values
                 .iter()
                 .map(|value| Expr::Binary("==".into(), item.clone(), Box::new(value.clone())))
@@ -2127,6 +2137,14 @@ impl crate::desugar::Scope for Checker<'_> {
         record_method_with(self.structs, self.functions, ty, method, &[])
             .is_ok_and(|found| found.is_some())
     }
+    fn changes(&self, ty: Type, method: &str) -> bool {
+        record_method_with(self.structs, self.functions, ty, method, &[]).is_ok_and(|found| {
+            found.is_some_and(|(_, function)| {
+                let first = function.params.first();
+                first.is_some_and(|(_, ty)| matches!(ty, Type::RecordRef(_, true)))
+            })
+        })
+    }
     fn immutable(&self, ty: Type) -> bool {
         immutable(ty, self.structs)
     }
@@ -2760,12 +2778,17 @@ pub fn print_instruction(callee: &str, args: Vec<Expr>) -> Result<Instruction, S
         parts
     };
     if end.is_some() || flush.is_some() {
+        let several = values.len() > 1;
         let mut parts = joined(values, sep);
         parts.push(end.unwrap_or_else(|| Expr::Text("\n".into())));
+        let text = match several {
+            true => crate::order::shown(parts),
+            false => Expr::Format(parts),
+        };
         let flush = flush.unwrap_or(Expr::Bool(false));
         return Ok(Instruction::Call(Expr::Call(
             PRINT_WRITE.into(),
-            vec![Expr::Format(parts), flush],
+            vec![text, flush],
         )));
     }
     if values.len() <= 1 && sep.is_none() {
@@ -2775,7 +2798,7 @@ pub fn print_instruction(callee: &str, args: Vec<Expr>) -> Result<Instruction, S
     if values.is_empty() {
         return Ok(Instruction::Print(Expr::Text(String::new())));
     }
-    Ok(Instruction::Print(Expr::Format(joined(values, sep))))
+    Ok(Instruction::Print(crate::order::shown(joined(values, sep))))
 }
 
 /// 按参数表把实参排好：位置实参在前，关键字实参按名字归位，没写的参数用默认值。
@@ -4443,7 +4466,7 @@ fn visit_instruction_mut(
     }
 }
 
-fn visit_expr_mut(
+pub fn visit_expr_mut(
     expr: &mut Expr,
     visit: &mut dyn FnMut(&mut Expr) -> Result<(), String>,
 ) -> Result<(), String> {
@@ -8458,6 +8481,25 @@ impl Parser {
         let from = args.pop().unwrap_or(Expr::Int(0));
         Ok((from, to, step))
     }
+    /// `xs[f()] += 1`：下标写两遍以前，要算的部分先存进隐藏变量。`grid[n][f()]` 的 `n` 会被 `f`
+    /// 改到时也先存。
+    fn settle(&mut self, index: &mut Expr) {
+        let items = match index {
+            Expr::Tuple(items) => items.as_mut_slice(),
+            index => std::slice::from_mut(index),
+        };
+        for i in 0..items.len() {
+            let (item, later) = items[i..].split_first_mut().expect("an index");
+            let value = match pure(item) {
+                true if crate::order::untouched(item, later) => continue,
+                _ => crate::order::kept(item.clone()),
+            };
+            let name = self.hidden("at");
+            *item = Expr::Variable(name.clone());
+            self.pending
+                .push(Instruction::Let(name, false, None, value));
+        }
+    }
     /// 见 `collections::hoisted`。
     fn hoisted(
         &mut self,
@@ -10159,13 +10201,16 @@ impl Parser {
                 Vec::new(),
             )
         } else {
-            let expr = self.expr()?;
+            let mut expr = self.expr()?;
             if let Some(statement) = self.assign_several(&expr)? {
                 return Ok(Some(statement));
             }
             if let Some((op, width)) = self.compound() {
                 {
-                    // `x op= e` 等价于 `x = x op e`；下标里不能有调用，保证只求值一次的语义。
+                    if let Expr::Index(_, index) | Expr::IndexField(_, index, _) = &mut expr {
+                        self.settle(index);
+                    }
+                    // `x op= e` 等价于 `x = x op e`；下标里有调用时先存起来，只求一次。
                     self.position += width;
                     self.compound.insert(position);
                     // `xs += range(3)`、`xs += zip(a, b)`：先收成列表。
@@ -10187,26 +10232,20 @@ impl Parser {
                         _ => Expr::Binary(op.clone(), Box::new(expr.clone()), Box::new(value)),
                     };
                     return Ok(Some(match expr {
-                            Expr::Variable(name) => Instruction::Assign(name, combined),
-                            Expr::Field(local, field) => {
-                                Instruction::AssignField(local, field, combined)
-                            }
-                            Expr::Index(local, index) if pure(&index) => {
-                                Instruction::AssignIndex(local, *index, combined)
-                            }
-                            Expr::IndexField(local, index, field) if pure(&index) => {
-                                Instruction::AssignIndexField(local, *index, field, combined)
-                            }
-                            Expr::Index(_, _) | Expr::IndexField(_, _, _) => return Err(
-                                "unsupported compound assignment index: it must not call functions; bind it with let first"
-                                    .into(),
-                            ),
-                            expr if is_slice(&expr) => return Err(SLICE_ASSIGNMENT.into()),
-                            _ => {
-                                return Err(format!(
-                                    "expected a variable, field or index before {op}="
-                                ))
-                            }
+                        Expr::Variable(name) => Instruction::Assign(name, combined),
+                        Expr::Field(local, field) => {
+                            Instruction::AssignField(local, field, combined)
+                        }
+                        Expr::Index(local, index) => {
+                            Instruction::AssignIndex(local, *index, combined)
+                        }
+                        Expr::IndexField(local, index, field) => {
+                            Instruction::AssignIndexField(local, *index, field, combined)
+                        }
+                        expr if is_slice(&expr) => return Err(SLICE_ASSIGNMENT.into()),
+                        _ => {
+                            return Err(format!("expected a variable, field or index before {op}="))
+                        }
                     }));
                 }
             }
@@ -14837,8 +14876,9 @@ impl<'a> Checker<'a> {
         let Some(error) = func_error(id) else {
             return Err(format!("{label} cannot fail, so it needs no ? or catch"));
         };
+        let mut frame = loans.clone();
         if let Some(captures) = self.closures.get(&label).cloned() {
-            self.capture_loans(&label, &captures, loans)?;
+            self.capture_loans(&label, &captures, &mut frame)?;
         }
         let (params, result) = func_sig(id);
         let callee = Function {
@@ -14856,7 +14896,7 @@ impl<'a> Checker<'a> {
             dispatch: false,
             bounds: Vec::new(),
         };
-        self.call(&label, &callee, args, expected, loans)?;
+        self.call(&label, &callee, args, expected, &mut frame)?;
         Ok(Some((label, error, result)))
     }
     /// 调用函数值：参数与返回值按它的函数类型检查。
@@ -14873,8 +14913,10 @@ impl<'a> Checker<'a> {
                 "fallible call {path} must be handled with ? or catch"
             ));
         }
+        // 闭包用到的变量只借到这次调用结束：`bump() + bump()`。
+        let mut frame = loans.clone();
         if let Some(captures) = self.closures.get(path).cloned() {
-            self.capture_loans(path, &captures, loans)?;
+            self.capture_loans(path, &captures, &mut frame)?;
         }
         let callee = Function {
             public: true,
@@ -14891,7 +14933,7 @@ impl<'a> Checker<'a> {
             dispatch: false,
             bounds: Vec::new(),
         };
-        self.call(path, &callee, args, expected, loans)
+        self.call(path, &callee, args, expected, &mut frame)
     }
     fn call(
         &mut self,

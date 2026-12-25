@@ -6596,6 +6596,21 @@ impl crate::desugar::Scope for Generator<'_> {
         )
         .is_ok_and(|found| found.is_some())
     }
+    fn changes(&self, ty: Type, method: &str) -> bool {
+        record_method_with(
+            &self.module.structs,
+            &self.module.functions,
+            ty,
+            method,
+            &[],
+        )
+        .is_ok_and(|found| {
+            found.is_some_and(|(_, function)| {
+                let first = function.params.first();
+                first.is_some_and(|(_, ty)| matches!(ty, Type::RecordRef(_, true)))
+            })
+        })
+    }
     fn immutable(&self, ty: Type) -> bool {
         crate::compiler::immutable(ty, &self.module.structs)
     }

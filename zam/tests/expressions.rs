@@ -102,10 +102,6 @@ fn checker_rejects_expression_misuse() {
         ("let x = 1\n    x += 1", "cannot assign immutable value x"),
         ("let mut b = true\n    b += 1", "mismatch"),
         (
-            "let mut xs: [i64] = [1]\n    xs[pick()] += 1",
-            "unsupported compound assignment index",
-        ),
-        (
             "pick() += 1",
             "expected a variable, field or index before +=",
         ),
@@ -724,6 +720,80 @@ fn comparisons_chain() {
     assert_eq!(
         stdout(&output),
         "True False True True\nTrue True True True\n[6, 7, 8] True\ncall 1\ncall 5\ncall 3\nFalse\ncall 1\ncall 2\ncall 2\nTrue\n"
+    );
+}
+
+/// 求值的先后同 Python：赋值先求右边，再求下标；关键字实参按书写顺序；`print` 求完所有的值才打印；
+/// 复合赋值的下标只求一次。期望的输出来自 CPython 3.13。
+#[test]
+fn values_are_worked_out_in_pythons_order() {
+    let case = Case::new("expressions", "order");
+    assert_eq!(
+        stdout(&case.run(include_str!("../../examples/values/order.zm"))),
+        "value index [9, 2, 4]\n\
+         height width 6\n\
+         [9, 2] 4 [9, 2] 2\n\
+         row column add row item [[0, 0, 7], [5, 0]]\n\
+         second left right True True\n\
+         Stack(items=[1, -17]) 3 [9, 2, 11]\n\
+         1 23 3 True\n\
+         [3, 7, 11] True\n"
+    );
+    let output = case.run(
+        r#"
+struct Tree:
+    names: [string]
+    kids: [[i64]]
+    next: i64
+
+    fn fresh(&mut self) -> i64:
+        self.next += 1
+        return self.next
+
+    fn grow(&mut self):
+        self.kids[self.fresh() % 2].append(self.fresh())
+        self.kids[self.next % 2][self.fresh() - 3] = self.fresh()
+        self.rename(self.names[0] + str(self.fresh()), at=self.next % 2)
+
+    fn rename(&mut self, name: string, at: i64):
+        self.names[at] = name
+
+fn put(d: &mut {string: i64}, k: string, n: i64) -> i64:
+    d[k] = n
+    return len(d)
+
+fn main():
+    let mut t = Tree(["a", "b"], [[], [5, 6]], 0)
+    t.grow()
+    t.names.append(t.names[0])
+    t.names.append(t.names.pop() + t.names.pop())
+    print(t)
+    let mut d = {"a": 1, "b": 2}
+    print(put(&mut d, "c" + str(d.pop("a")), len(d) + d["b"]), d)
+    d["n" + str(len(d))] = d.pop("b")
+    d["x"] = d.setdefault("y", len(d))
+    print(d, d.pop("x"), "x" in d, sorted(d))
+    let mut xs = [1, 2, 3, 4, 5, 6]
+    while put(&mut d, str(xs[-1]), xs.pop()) < 6: print(xs, end=" ")
+    xs += [len(xs), xs.pop()]
+    print(xs, xs[0] in [xs[0], xs.pop()], xs)
+"#,
+    );
+    assert_eq!(
+        stdout(&output),
+        "Tree(names=['a', 'aa5'], kids=[[], [5, 3, 2]], next=5)\n\
+         2 {'b': 2, 'c1': 3}\n\
+         {'c1': 3, 'n1': 2, 'y': 2} 2 False ['c1', 'n1', 'y']\n\
+         [1, 2, 3, 4, 5] [1, 2, 3, 4] [1, 2, 3] True [1, 2, 3]\n"
+    );
+    // Python 在这里打印的是取出来的那一行，Zamak 借不到，也不能悄悄打印别的。
+    let output =
+        case.run("fn main():\n    let mut rows = [[1], [2]]\n    print(rows[0], rows.pop(0))\n");
+    assert!(!output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("print works out every value before it writes the first one"),
+        "{stderr}"
     );
 }
 

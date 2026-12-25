@@ -1,0 +1,59 @@
+# Values are worked out in the order Python uses, so calls that change
+# something give the same result.
+
+struct Stack:
+    items: [i64]
+
+    fn push(&mut self, n: i64):
+        self.items.append(n)
+
+    fn pop(&mut self) -> i64:
+        return self.items.pop()
+
+fn step(name: string, n: i64) -> i64:
+    print(name, end=" ")
+    return n
+
+fn area(width: i64, height: i64) -> i64:
+    return width * height
+
+fn grow(xs: &mut [i64], n: i64) -> i64:
+    xs.append(n)
+    return len(xs)
+
+fn main():
+    # The right side comes first, then the index.
+    let mut xs = [1, 2, 3, 4]
+    xs[step("index", 0)] = step("value", 9)
+    xs[len(xs) - 1] = xs.pop()
+    print(xs)
+
+    # Named arguments run in the order you write them.
+    print(area(height=step("height", 2), width=step("width", 3)))
+
+    # print works out every value before it writes the first one.
+    print(xs, xs.pop(), xs, len(xs))
+
+    # The index of a compound assignment runs once.
+    let mut grid = [[0, 0], [0, 0]]
+    grid[step("row", 1)][step("column", 0)] += step("add", 5)
+    grid[step("row", 0)].append(step("item", 7))
+    print(grid)
+
+    # Every item of the list runs, even when the first one matches.
+    print(1 in [1, step("second", 2)], step("left", 3) in [step("right", 3)])
+
+    # Arguments may use the value that the method or function changes.
+    let mut stack = Stack([1, 2, 3])
+    stack.push(stack.pop() - stack.pop() * 10)
+    print(stack, grow(&mut xs, xs[0] + len(xs)), xs)
+
+    # A function inside this one may change n between two reads of it.
+    let mut n = 1
+    fn bump() -> i64:
+        n += 1
+        return n
+    print(n, bump() * 10 + bump(), n, n < bump() < 5)
+
+    # Counting without building a list.
+    print([i for i in range(20) if i in range(3, 15, 4)], n not in range(4))

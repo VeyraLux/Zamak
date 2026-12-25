@@ -8,6 +8,7 @@ Zamak keeps Python's names and rules wherever it can. This appendix lists what s
 - `if`, `elif`, `else`, `while`, `for x in xs`, `for i in range(n)`, `break`, `continue`, and `pass`. An `else` after a loop runs if there was no `break`.
 - `and`, `or`, `not`, `in`, `not in`, and `a if cond else b`. `0`, `""`, and empty collections are false, and `name or "guest"` gives one of the two values.
 - Chained comparisons, `0 <= i < len(xs)`, and `x in range(a, b, step)`.
+- The order in which values are worked out: left to right, the right side of `=` before an index on the left, and named arguments as you write them.
 - Several assignments at once: `a, b = b, a + b`, `xs[i], xs[j] = xs[j], xs[i]`.
 - `/` always gives a float, `//` is floor division, `%` takes the sign of the divisor, and `**` is a power.
 - `len`, `str`, `int`, `float`, `abs`, `round`, `divmod`, `pow`, `hex`, `oct`, `bin`, `min`, `max`, `sum`, and `sorted`, including `key=`, `reverse=`, and `default=`: `sorted(people, key=fn(p): p.age, reverse=True)`, `sorted(words, key=len)`, `max(xs, default=0)`.

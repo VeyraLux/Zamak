@@ -9,6 +9,7 @@ and this file is the source for the text of each GitHub release.
 
 ### Breaking changes
 
+- **Values are worked out in Python's order.** `xs[f()] = g()` calls `g` first and then `f`, `area(height=f(), width=g())` calls them as written, `print(xs, xs.pop())` works out both values before it writes, and `x in [a, f()]` always calls `f`. They used to run in another order, so a program whose calls depend on each other could give a different result from Python: `xs[len(xs) - 1] = xs.pop()` stopped with `list index out of bounds`. About 1,300 random programs now print the same as under CPython 3.13. See `examples/values/order.zm`.
 - **A power that has no `f64` result stops the program**, as in Python, instead of giving `inf` or `nan`: `0.0 ** -1.0`, `1e200 ** 2`, and `(-8.0) ** 0.5`, which is a complex number in Python.
 - **An `Option` prints as the value inside or `None`**, as in Python: `print(d.get("a"))` shows `1` or `None`, and a list shows `[1, None]`. They used to print as `Option.Some(1)` and `Option.None`. The outer layer of a nested `Option` still shows, as in `Option.Some(None)`.
 - **`math.floor`, `math.ceil`, and `math.trunc` return an `i64`**, as in Python, so `xs[math.floor(x)]` works and `print(math.floor(2.5))` prints `2`. A value outside the `i64` range stops the program. Where you need an `f64`, write `float(math.floor(x))`.
@@ -32,7 +33,9 @@ and this file is the source for the text of each GitHub release.
 
 ### New
 
+- **Arguments can use the value that the call changes**, as in `stack.push(stack.pop() + stack.pop())` and `grow(&mut xs, len(xs))`. The compiler works out the arguments first; it used to report a borrow conflict. A function that changes an outer variable can be called more than once in a statement, as in `bump() + bump()`.
 - `x in range(n)`, `x in range(a, b, step)`, and `not in` test a number without building a list.
+- The index of a compound assignment can call functions, as in `grid[next_row()][0] += 1`. It's worked out once.
 - `float("inf")` and `float("nan")` work, as in Python.
 - **Parameters and loop variables can be assigned**, as in Python: `s = s.strip()`, `if n is None: n = 10`, `n -= 1`, `a, b = b, a`, `for line in lines: line = line.strip()`. The caller's value and the list stay as they were. A borrowed list, dict, or struct can get a new value in a statement directly in the function body, such as `xs = sorted(xs)`; `xs += [1]`, which would change the caller's list in Python, is still an error. See `examples/values/rebinding.zm`.
 - **Struct fields take default values**, as in a Python dataclass: `port: i64 = 8080`, `tags: [string] = []`, `level: Level = Level.Info`. A list or map is new for each struct. `json.decode` uses the default for a missing key, and `std/cli` makes the option optional, with `--no-color` for a switch that defaults to `True`. Defaults for parameters and fields can also be tuples, sets, and enum values, such as `size: (i64, i64) = (0, 0)`, and constants can use `**`. See `examples/structs/defaults.zm`.
@@ -514,6 +517,7 @@ this preview.
 
 ### 不兼容
 
+- **求值的先后同 Python。** `xs[f()] = g()` 先调用 `g` 再调用 `f`；`area(height=f(), width=g())` 按书写的顺序调用；`print(xs, xs.pop())` 求完两个值才打印；`x in [a, f()]` 一定会调用 `f`。以前的先后不一样，几个调用互相影响时，结果就可能和 Python 不同：`xs[len(xs) - 1] = xs.pop()` 会停在 `列表下标越界`。约 1300 段随机程序的输出现在和 CPython 3.13 一致。见 `examples/values/order.zm`。
 - **乘方的结果不是 `f64` 时程序停下**，同 Python，不再给出 `inf` 或 `nan`：`0.0 ** -1.0`、`1e200 ** 2`，以及 `(-8.0) ** 0.5`（在 Python 里是复数）。
 - **`Option` 打印成里面的值或者 `None`**，同 Python：`print(d.get("a"))` 显示 `1` 或 `None`，列表显示 `[1, None]`。以前显示 `Option.Some(1)` 和 `Option.None`。嵌套的 `Option` 仍然显示外面那层，例如 `Option.Some(None)`。
 - **`math.floor`、`math.ceil`、`math.trunc` 返回 `i64`**，同 Python：`xs[math.floor(x)]` 可以直接写，`print(math.floor(2.5))` 打印 `2`。超出 `i64` 范围时程序停下。需要 `f64` 时写 `float(math.floor(x))`。
@@ -537,7 +541,9 @@ this preview.
 
 ### 新增
 
+- **实参可以用到这次调用要改的值**，例如 `stack.push(stack.pop() + stack.pop())`、`grow(&mut xs, len(xs))`。编译器先把实参求好；以前会报借用冲突。会改外面变量的函数也能在一条语句里调用几次，例如 `bump() + bump()`。
 - `x in range(n)`、`x in range(a, b, step)` 和 `not in` 判断一个数在不在范围里，不建列表。
+- 复合赋值的下标可以调用函数，例如 `grid[next_row()][0] += 1`，只求一次。
 - `float("inf")`、`float("nan")` 能用了，同 Python。
 - **参数和循环变量可以重新赋值**，同 Python：`s = s.strip()`、`if n is None: n = 10`、`n -= 1`、`a, b = b, a`、`for line in lines: line = line.strip()`。调用者手里的值和列表都不变。借来的列表、字典、结构体可以在函数体这一层的语句里换成新的值，例如 `xs = sorted(xs)`；`xs += [1]` 在 Python 里会改到调用者的列表，所以还是报错。见 `examples/values/rebinding.zm`。
 - **结构体字段可以有默认值**，同 Python 的 dataclass：`port: i64 = 8080`、`tags: [string] = []`、`level: Level = Level.Info`。列表和字典每次都是新的一份。`json.decode` 遇到缺少的键用默认值；`std/cli` 里这样的选项可以不写，默认是 `True` 的开关用 `--no-color` 关掉。参数和字段的默认值还可以是元组、集合和枚举的变体，例如 `size: (i64, i64) = (0, 0)`；常量里可以用 `**`。见 `examples/structs/defaults.zm`。

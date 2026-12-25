@@ -199,6 +199,25 @@ False
 
 Zamak doesn't accept `&&`, `||`, or `!` for logic; it reports an error that suggests the word to use.
 
+## The order values are worked out
+
+Zamak works out values in the same order as Python. In an expression, it goes from left to right. In an assignment, the right side of `=` comes before the index on the left. Named arguments run in the order you write them. The order matters when a call changes something that another value uses:
+
+```zamak
+fn main():
+    let mut xs = [1, 2, 3, 4]
+    xs[len(xs) - 1] = xs.pop()
+    print(xs)
+    print(xs, xs.pop(), len(xs))
+```
+
+```text
+[1, 2, 4]
+[1, 2] 4 2
+```
+
+`xs.pop()` runs first, so `len(xs) - 1` is 2. `print` works out all its values before it writes the first one, so the list prints without its last item.
+
 ## Bitwise operators
 
 Integers support `&` (and), `|` (or), `^` (exclusive or), `~` (not), `<<` (shift left), and `>>` (shift right). Precedence follows Python, so `x & 1 == 1` means `(x & 1) == 1`:
