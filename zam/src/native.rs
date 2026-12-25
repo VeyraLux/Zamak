@@ -237,15 +237,63 @@ static double zam_fdiv(double a, double b) { if (b == 0.0) zam_zero_division(); 
 static double zam_ffloordiv(double a, double b) { if (b == 0.0) zam_zero_division(); return floor(a / b); }
 static double zam_fmod_ieee(double a, double b) {
     double r = fmod(a, b);
-    if (r != 0.0 && ((r < 0.0) != (b < 0.0))) r += b;
-    return r;
+    if (r == 0.0) return copysign(0.0, b);
+    return (r < 0.0) != (b < 0.0) ? r + b : r;
 }
-static double zam_fmod(double a, double b) {
-    if (b == 0.0) zam_zero_division();
-    double r = fmod(a, b);
-    if (r != 0.0 && ((r < 0.0) != (b < 0.0))) r += b;
-    return r;
+static double zam_fmod(double a, double b) { if (b == 0.0) zam_zero_division(); return zam_fmod_ieee(a, b); }
+static double zam_ffloordiv_ieee(double a, double b) {
+    double q = a / b, down = floor(q), r;
+    /* 商不是整数时，舍入前的商也在同样两个整数之间，直接取整就对，不用算 fmod。 */
+    if (b == 0.0 || (down != q && down < 1e15 && down > -1e15)) return down;
+    r = fmod(a, b);
+    q = (a - r) / b;
+    if (r != 0.0 && (r < 0.0) != (b < 0.0)) q -= 1.0;
+    if (q == 0.0) return copysign(0.0, a / b);
+    down = floor(q);
+    return q - down > 0.5 ? down + 1.0 : down;
 }
+static double zam_ffloordiv(double a, double b) { if (b == 0.0) zam_zero_division(); return zam_ffloordiv_ieee(a, b); }
+// i64 / i64：绝对值超过 2^53 的整数先变成小数会丢掉末几位，所以逐位求商，只在最后舍入一次。
+static double zam_wide_quotient(int64_t a, int64_t b) {
+    uint64_t x = a < 0 ? 0 - (uint64_t)a : (uint64_t)a, y = b < 0 ? 0 - (uint64_t)b : (uint64_t)b, q, r;
+    int shift = 1;
+    double value;
+    if (!x || !y) return (double)a / (double)b;
+    q = x / y;
+    r = x % y;
+    while (q < (uint64_t)1 << 55) {
+        q <<= 1;
+        r <<= 1;
+        if (r >= y) { r -= y; q |= 1; }
+        shift--;
+    }
+    /* 除不尽时把最低位置 1：正好在两个小数中间的，和多出一点的，舍入的方向不同。 */
+    value = ldexp((double)(int64_t)(q >> 1 | (q & 1) | (r != 0)), shift);
+    return (a < 0) != (b < 0) ? -value : value;
+}
+#define ZAM_EXACT(n) ((uint64_t)(n) + ((uint64_t)1 << 53) <= (uint64_t)1 << 54)
+static double zam_int_quotient(int64_t a, int64_t b) {
+    return ZAM_EXACT(a) && ZAM_EXACT(b) ? (double)a / (double)b : zam_wide_quotient(a, b);
+}
+static double zam_int_div(int64_t a, int64_t b) { if (!b) zam_zero_division(); return zam_int_quotient(a, b); }
+// 整数和小数按精确的值比大小：-1、0、1，小数是 NaN 时是 2。
+static int zam_order(int64_t a, double b) {
+    double x = (double)a;
+    int64_t whole;
+    if (x < b) return -1;
+    if (x > b) return 1;
+    if (x != b) return 2;
+    if (b >= 9223372036854775808.0) return -1;
+    whole = (int64_t)b;
+    return (a > whole) - (a < whole);
+}
+// 小数求和同 Python 3.12 起的 sum：每一步丢掉的部分记在 lost 里，最后补回来。
+static double zam_sum_add(double total, double x, double *lost) {
+    double next = total + x;
+    *lost += fabs(total) >= fabs(x) ? (total - next) + x : (x - next) + total;
+    return next;
+}
+static double zam_sum_end(double total, double lost) { return isfinite(lost) ? total + lost : total; }
 // Python 的切片边界：负数从末尾数，再收拢到 0..len，结束不早于开始。
 static void zam_clamp(int64_t *from, int64_t *to, size_t length) {
     int64_t n = (int64_t)length;
@@ -6430,10 +6478,17 @@ fn comparable_list_helpers(elem: Elem) -> String {
     } else {
         "(void)x;"
     };
+    // 有 NaN 时同 Python：后面的更小（更大）才换成后面的。
+    let than = |sign: &str| match elem {
+        Elem::Float => format!("l->data[i] {sign} l->data[best]"),
+        _ => format!("cmp{l}(&l->data[i], &l->data[best]) {sign} 0"),
+    };
+    let (less, more) = (than("<"), than(">"));
     // `xs.sum()`：整数求和与 `+` 一样检查溢出。
     let sum = match elem {
         Elem::Int | Elem::Byte | Elem::Bool => format!("static int64_t sum{l}({l} *l) {{ int64_t s = 0; size_t i; for (i = 0; i < l->len; i++) s = add(s, l->data[i]); return s; }}\n"),
-        Elem::Float => format!("static double sumfrom{l}({l} *l, double s) {{ size_t i; for (i = 0; i < l->len; i++) s += l->data[i]; return s; }}\nstatic double sum{l}({l} *l) {{ return sumfrom{l}(l, 0.0); }}\n"),
+        // `sum(xs, 2)` 从整数加起：第一次相加还不记丢掉的部分。
+        Elem::Float => format!("static double sumfrom{l}({l} *l, double s) {{ double lost = 0.0; size_t i; for (i = 0; i < l->len; i++) s = zam_sum_add(s, l->data[i], &lost); return zam_sum_end(s, lost); }}\nstatic double sum{l}({l} *l) {{ return sumfrom{l}(l, 0.0); }}\nstatic double sumwhole{l}({l} *l, double s) {{ {l} rest = *l; if (!l->len) return s; rest.data++; rest.len--; return sumfrom{l}(&rest, s + l->data[0]); }}\n"),
         _ => String::new(),
     };
     let sort = merge_sort(
@@ -6450,8 +6505,8 @@ static int has{l}({l} *l, {param} v) {{ return index{l}(l, v) >= 0; }}
 static void removeval{l}({l} *l, {param} v) {{ int64_t i = index{l}(l, v); {t} x; if (i < 0) {{ zam_panic_one(\"list.remove(x): x is not in the list\"); exit(1); }} x = removeat{l}(l, i); {drop} }}
 static {l} slice{l}({l} *l, int64_t from, int64_t to) {{ {l} out = {{0}}; int64_t i; zam_clamp(&from, &to, l->len); for (i = from; i < to; i++) {{ {t} x = l->data[i]; push{l}(&out, {copy}); }} return out; }}
 static {l} sorted{l}({l} *l) {{ {l} out = slice{l}(l, 0, (int64_t)l->len); sort{l}(&out); return out; }}
-static {t} min{l}({l} *l) {{ size_t i, best = 0; if (!l->len) {{ zam_panic_one(\"min() of an empty list\"); exit(1); }} for (i = 1; i < l->len; i++) if (cmp{l}(&l->data[i], &l->data[best]) < 0) best = i; {{ {t} x = l->data[best]; return {copy}; }} }}
-static {t} max{l}({l} *l) {{ size_t i, best = 0; if (!l->len) {{ zam_panic_one(\"max() of an empty list\"); exit(1); }} for (i = 1; i < l->len; i++) if (cmp{l}(&l->data[i], &l->data[best]) > 0) best = i; {{ {t} x = l->data[best]; return {copy}; }} }}
+static {t} min{l}({l} *l) {{ size_t i, best = 0; if (!l->len) {{ zam_panic_one(\"min() of an empty list\"); exit(1); }} for (i = 1; i < l->len; i++) if ({less}) best = i; {{ {t} x = l->data[best]; return {copy}; }} }}
+static {t} max{l}({l} *l) {{ size_t i, best = 0; if (!l->len) {{ zam_panic_one(\"max() of an empty list\"); exit(1); }} for (i = 1; i < l->len; i++) if ({more}) best = i; {{ {t} x = l->data[best]; return {copy}; }} }}
 {sum}"
     )
 }
@@ -8488,16 +8543,19 @@ impl<'a> Generator<'a> {
                     self.scalar(&format!("(string_compare({a}, {b}) {op} 0)"), Type::Bool)
                 }
             }
-            // f64 按 IEEE 754 运算：不检查溢出，除以零得到 inf 或 NaN。
+            // f64 按 IEEE 754 运算：不检查溢出。
             Expr::Binary(op, left, right) if self.ty(left) == Type::Float => {
                 let ty = self.ty(expr);
+                if let Some(value) = self.exact_integers(op, left, right) {
+                    return self.scalar(&value, ty);
+                }
                 let a = self.expr(left);
                 let b = self.expr(right);
                 self.scalar(
                     &match op.as_str() {
                         // `@wrapping`：除以零照 IEEE 754 得到 inf 或 NaN，不报错。
                         "/" if self.wrapping => format!("({a} / {b})"),
-                        "//" if self.wrapping => format!("floor({a} / {b})"),
+                        "//" if self.wrapping => format!("zam_ffloordiv_ieee({a}, {b})"),
                         "%" if self.wrapping => format!("zam_fmod_ieee({a}, {b})"),
                         "/" => format!("zam_fdiv({a}, {b})"),
                         "//" => format!("zam_ffloordiv({a}, {b})"),
@@ -9023,6 +9081,7 @@ impl<'a> Generator<'a> {
             crate::desugar::EXTEND => "extendby",
             crate::compiler::SWAP => "swap",
             crate::compiler::SUM_FROM => "sumfrom",
+            crate::compiler::SUM_WHOLE => "sumwhole",
             other => other,
         };
         let call = format!("{name}{}({})", ctype(container), values.join(", "));
@@ -9305,6 +9364,49 @@ impl<'a> Generator<'a> {
             return Type::Float;
         }
         left_ty
+    }
+    /// `i64 / i64`、整数和小数比大小（`promote` 把整数包成 `Unary('f', n)`）：绝对值超过 2^53 的整数
+    /// 变成小数会丢掉末几位，所以拿原来的整数算。和绝对值小于 2^53 的字面量比时，变成小数也准。
+    fn exact_integers(&mut self, op: &str, left: &Expr, right: &Expr) -> Option<String> {
+        let whole = |side: &Expr| match side {
+            Expr::Unary('f', value) => Some((**value).clone()),
+            _ => None,
+        };
+        let literal = |side: &Expr| matches!(side, Expr::Float(x) if x.abs() < 9007199254740992.0);
+        if !matches!(op, "/" | "==" | "!=" | "<" | "<=" | ">" | ">=") {
+            return None;
+        }
+        match (whole(left), whole(right)) {
+            (Some(a), Some(b)) => {
+                let (a, b) = (self.expr(&a), self.expr(&b));
+                let function = match self.wrapping {
+                    true => "zam_int_quotient",
+                    false => "zam_int_div",
+                };
+                Some(format!("{function}({a}, {b})"))
+            }
+            _ if op == "/" => None,
+            (Some(a), None) if !literal(right) => {
+                let (a, b) = (self.expr(&a), self.expr(right));
+                Some(match op {
+                    "==" | "!=" | "<" | "<=" => format!("(zam_order({a}, {b}) {op} 0)"),
+                    ">" => format!("(zam_order({a}, {b}) == 1)"),
+                    _ => format!("((unsigned)zam_order({a}, {b}) < 2)"),
+                })
+            }
+            // `x < n` 就是 `n > x`。
+            (None, Some(b)) if !literal(left) => {
+                let (a, b) = (self.expr(left), self.expr(&b));
+                Some(match op {
+                    "==" | "!=" => format!("(zam_order({b}, {a}) {op} 0)"),
+                    ">" => format!("(zam_order({b}, {a}) < 0)"),
+                    ">=" => format!("(zam_order({b}, {a}) <= 0)"),
+                    "<" => format!("(zam_order({b}, {a}) == 1)"),
+                    _ => format!("((unsigned)zam_order({b}, {a}) < 2)"),
+                })
+            }
+            _ => None,
+        }
     }
     /// 与检查器一致：`-x` 的 x 是定义了 `__neg__` 的结构体时，按 `x.__neg__()` 生成。
     fn negated(&self, op: char, value: &Expr) -> Option<Expr> {

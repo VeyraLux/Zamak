@@ -332,3 +332,37 @@ fn a_whole_number_becomes_a_float_where_one_is_wanted() {
     );
     assert_eq!(stdout(&output), "1.75 1.5 0.25 0.25\n");
 }
+
+/// `//`、`%`、`/`、比大小、`sum`、`min`、`max` 的每一位都同 CPython 3.13，期望值由它算出。
+#[test]
+fn numbers_match_cpython_to_the_last_digit() {
+    let case = Case::new("floats", "cpython");
+    let output = case.run(
+        r#"fn divide(a: i64, b: i64) -> f64:
+    return a / b
+
+fn compare(n: i64, x: f64):
+    print(n == x, n != x, n < x, n <= x, n > x, n >= x, x == n, x < n, x <= n, x > n, x >= n)
+
+fn main():
+    for a, b in [(1.0, 0.1), (7.0, 0.1), (1e23, 1e22), (-5.5, 0.5), (0.3, -0.1), (-1.0, math.inf), (1e300, 7.3)]:
+        print(a // b, a % b, divmod(a, b))
+    print(divide(9007199254740993, 3), divide(9223372036854775807, 9007199254740993))
+    print(divide(-4611686018427387905, 7), divide(9007199254740993, -9223372036854775807 - 1), divide(0, -5))
+    print(1234567890123456789 / 10, 7 / 2)
+    compare(9007199254740993, 9007199254740992.0)
+    compare(9223372036854775807, 9223372036854775808.0)
+    compare(1, math.nan)
+    let n = 9007199254740993
+    print(n == 9007199254740992.0, n > 9007199254740992.0, n > 0.5, 9007199254740992.0 < 9007199254740993)
+    print(sum([0.1] * 10), sum([1e100, 1.0, -1e100]), sum([0.1, 0.2, 0.3], 0.5), sum([0.1] * 6, 3))
+    print(sum([math.inf, 1.0]), sum([1e308, 1e308, -1e308]), sum([math.inf, -math.inf]))
+    let gap = math.nan
+    print(min([gap, 1.0]), max([gap, 1.0]), min([3.0, gap, 2.0]), max([1.0, gap, 2.0]))
+"#,
+    );
+    assert_eq!(
+        stdout(&output),
+        "9.0 0.09999999999999995 (9.0, 0.09999999999999995)\n69.0 0.09999999999999962 (69.0, 0.09999999999999962)\n9.0 9.999999999999992e+21 (9.0, 9.999999999999992e+21)\n-11.0 0.0 (-11.0, 0.0)\n-3.0 -2.7755575615628914e-17 (-3.0, -2.7755575615628914e-17)\n-1.0 inf (-1.0, inf)\n1.3698630136986302e+299 0.7299664879653811 (1.3698630136986302e+299, 0.7299664879653811)\n3002399751580331.0 1023.9999999999999\n-6.588122883467697e+17 -0.0009765625 -0.0\n1.2345678901234568e+17 3.5\nFalse True False False True True False True True False False\nFalse True True True False False False False False True True\nFalse True False False False False False False False False False\nFalse True True True\n1.0 1.0 1.1 3.6\ninf inf nan\nnan nan 2.0 2.0\n"
+    );
+}

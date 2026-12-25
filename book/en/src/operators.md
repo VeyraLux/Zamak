@@ -40,17 +40,21 @@ fn main():
     println(-7 // 2)
     println(-7 % 2)
     println(7.5 // 2)
+    println(1.0 // 0.1)
 ```
 
 ```text
 -4
 1
 3.0
+9.0
 ```
+
+The last result is `9.0` because the `f64` closest to 0.1 is slightly more than 0.1. Python gives the same answer.
 
 ## Mix integers and floats
 
-When an operation mixes an `i64` and an `f64`, the integer becomes an `f64` first:
+When you add, subtract, multiply, or divide an `i64` and an `f64`, the integer becomes an `f64` first. A comparison uses the exact values:
 
 ```zamak
 fn main():
@@ -101,7 +105,7 @@ fn main():
 3.14
 ```
 
-`0.1 + 0.2` isn't exactly `0.3` in any language that uses binary floating point. To print a fixed number of decimal places, write `f"{x:.2f}"` as in Python (see [Format specifiers](strings.md#format-specifiers)), or call `fmt.fixed`.
+`0.1 + 0.2` isn't exactly `0.3` in any language that uses binary floating point. `sum(xs)` keeps track of what each addition rounds off, as Python 3.12 and later do, so `sum([0.1] * 10)` is `1.0`. To print a fixed number of decimal places, write `f"{x:.2f}"` as in Python (see [Format specifiers](strings.md#format-specifiers)), or call `fmt.fixed`.
 
 ## Overflow and division by zero
 

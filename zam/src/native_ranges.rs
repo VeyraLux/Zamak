@@ -189,7 +189,7 @@ struct Analysis {
 fn stable_lists(body: &Block) -> BTreeMap<String, u32> {
     // 列出不改长度的方法，其余的都当作会改：漏写一个只是多做检查，反过来列就会越界
     // （`xs.pop(0)` 在这之前已经改名叫 `$pop_at`，从前漏掉过）。
-    const KEEPS_LENGTH: [&str; 22] = [
+    const KEEPS_LENGTH: [&str; 23] = [
         "len",
         "contains",
         "index",
@@ -199,6 +199,7 @@ fn stable_lists(body: &Block) -> BTreeMap<String, u32> {
         "$stride",
         "sum",
         "$sum_from",
+        "$sum_whole",
         "min",
         "max",
         "sorted",

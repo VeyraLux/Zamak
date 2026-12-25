@@ -5,7 +5,7 @@ use crate::compiler::{
     auto_borrow, call_field, char_at, copied, copy_of, hidden_step, index_steps, is_string,
     item_type, literal_sequence, option_inner, place_at, stepped, tuple_fields, Collect, Expr,
     Instruction, Type, Walk, DIVMOD, EMIT, NO_POSITION, OPTION, SET, SORT_MODULE, STEP, SUM_FROM,
-    SWAP,
+    SUM_WHOLE, SWAP,
 };
 
 /// 改写时要问的类型。检查器与生成器各自实现；答不上来（没有这个变量、类型不对）时是 None，
@@ -455,7 +455,7 @@ fn summed(scope: &dyn Scope, expr: &Expr) -> Rewritten {
         // `sum(prices, 0)`。
         (Type::Float, Type::Int) => {
             let start = whole(start).unwrap_or_else(|| Expr::Unary('f', Box::new(start.clone())));
-            call_on(&list, SUM_FROM, vec![start])
+            call_on(&list, SUM_WHOLE, vec![start])
         }
         (Type::Int | Type::Bool, Type::Float) => {
             return Some(Err("type mismatch: sum adds i64 items to an f64 start; write sum(float(x) for x in xs) to add them as f64".into()))

@@ -35,7 +35,7 @@ fn main() -> !string:
 ## Floats
 
 - `f64` literals need a digit on both sides of the point or an exponent: `1.5`, `0.25`, `2e-3`, `1_000.5`.
-- `f64` follows IEEE 754 and never overflows; dividing by zero (`/`, `//`, `%`) stops the program, as in Python. Use `math.inf` for infinity.
+- `f64` follows IEEE 754, and `+ - * /` give `inf` when the result is too large; dividing by zero (`/`, `//`, `%`) stops the program, as in Python. Use `math.inf` for infinity. `//`, `%`, `sum` and int-float comparisons give exactly what Python 3.12+ gives.
 - Mixing `i64` and `f64` in arithmetic or comparisons converts the integer to `f64`, as in Python: `x * 2`, `1 + 0.5`, `n < 2.5`. An integer is also accepted wherever an `f64` is expected: `let x: f64 = 2`, `area(2)`, `Circle(r: 1)`, `xs.push(3)` on `[f64]`. Convert with `f64(n)`/`float(n)` and `i64(x)`/`int(x)` (truncates toward zero; stops the program on `NaN` or out-of-range values). Round first with `math.round(x)` if needed.
 - `println(x)` and `f"{x}"` print the shortest text that reads back as the same value, as Python's `str` does: `0.1`, `2.0`, `1e+16`, `2.5e-07`. For a fixed number of decimals write `f"{x:.2f}"` or use `fmt.fixed(x, 2) -> string`.
 - `[f64]` lists and `{K: f64}` map values work like `i64` ones.

@@ -178,14 +178,15 @@ pub fn promote(expr: &Expr, left: Type, right: Type) -> Option<Expr> {
     ) {
         return None;
     }
+    let quotient = op == "/" && left == right;
     let float = |side: &Expr| match side {
-        Expr::Int(n) => Expr::Float(*n as f64),
+        Expr::Int(n) if !quotient && n.unsigned_abs() <= 1 << 53 => Expr::Float(*n as f64),
         side => Expr::Unary('f', Box::new(side.clone())),
     };
     let (a, b) = match (left, right) {
         (Type::Int, Type::Float) => (float(a), (**b).clone()),
         (Type::Float, Type::Int) => ((**a).clone(), float(b)),
-        (Type::Int, Type::Int) if op == "/" => (float(a), float(b)),
+        (Type::Int, Type::Int) if quotient => (float(a), float(b)),
         _ => return None,
     };
     Some(Expr::Binary(op.clone(), Box::new(a), Box::new(b)))
@@ -1577,7 +1578,7 @@ pub fn method_signature(receiver: Type, method: &str) -> Option<(bool, Vec<Type>
         // `sum(x > 1 for x in xs)`：数出有几个 true。
         (Type::List(Elem::Bool), "sum") => (false, Vec::new(), Type::Int),
         // `sum(xs, start)`：小数从 start 加起，先后不同结果可能不同。
-        (Type::List(Elem::Float), SUM_FROM) => (false, vec![Type::Float], Type::Float),
+        (Type::List(Elem::Float), SUM_FROM | SUM_WHOLE) => (false, vec![Type::Float], Type::Float),
         (Type::List(elem), "min" | "max") if !elem.function() => (false, Vec::new(), elem.ty()),
         (Type::List(elem), "sorted") if !elem.function() => (false, Vec::new(), Type::List(elem)),
         (Type::Map(_, _), "clear") => (true, Vec::new(), Type::Unit),
@@ -1627,7 +1628,7 @@ fn supported_methods(container: Type, method: &str) -> &'static str {
         Type::List(Elem::Byte) => {
             "bytes support len, push, pop, insert, remove, swap, reverse, clear, extend, append, copy, sort, sorted, contains, index, index_of, count, slice, sum, min, max, decode and hex"
         }
-        Type::List(_) if matches!(method, "sum" | SUM_FROM) => {
+        Type::List(_) if matches!(method, "sum" | SUM_FROM | SUM_WHOLE) => {
             "sum needs i64, f64 or bool elements; to join strings, write \"\".join(xs)"
         }
         Type::List(elem) if elem.function() => {
@@ -2400,6 +2401,8 @@ pub const DIVMOD: &str = "std/core:$divmod";
 
 /// `sum(xs, start)` 记成的列表方法，由 `desugar` 按元素的类型改写。
 pub const SUM_FROM: &str = "$sum_from";
+/// `sum(prices, 2)`：小数的列表从整数加起。
+pub const SUM_WHOLE: &str = "$sum_whole";
 
 /// 内置函数的实参按 Python 的参数名归位：`round(x, ndigits=2)`。
 /// 实参个数和 `params` 一样多。
@@ -5360,6 +5363,42 @@ pub fn code_point(args: &[Expr]) -> Option<Expr> {
     }
 }
 
+/// 整数相除的精确商，只舍入一次（运行时的 `zam_wide_quotient`）。
+fn quotient(a: i64, b: i64) -> f64 {
+    let (x, y) = (
+        u128::from(a.unsigned_abs()) << 64,
+        u128::from(b.unsigned_abs()),
+    );
+    // `x / y` 至少有 2 的 1 次方；再左移到有 56 位以上，最低位记下除不尽。
+    let shift = (x / y).leading_zeros().saturating_sub(72);
+    let (whole, rest) = (x / y, x % y);
+    let whole = (whole << shift) | ((rest << shift) / y);
+    let rest = (rest << shift) % y;
+    let value = (whole | u128::from(rest != 0)) as f64 / 2f64.powi(64 + shift as i32);
+    if (a < 0) != (b < 0) {
+        -value
+    } else {
+        value
+    }
+}
+
+/// 小数的 `//` 和 `%`，算法同 CPython（运行时的 `zam_ffloordiv_ieee`、`zam_fmod_ieee`）。
+fn floor_division(a: f64, b: f64) -> (f64, f64) {
+    let mut rest = a % b;
+    let mut whole = (a - rest) / b;
+    if rest == 0.0 {
+        rest = 0f64.copysign(b);
+    } else if (rest < 0.0) != (b < 0.0) {
+        rest += b;
+        whole -= 1.0;
+    }
+    if whole == 0.0 {
+        return (0f64.copysign(a / b), rest);
+    }
+    let down = whole.floor();
+    (if whole - down > 0.5 { down + 1.0 } else { down }, rest)
+}
+
 /// 在编译期算出常量表达式：只能用字面量、前面声明过的常量和运算符。整数溢出、除零、
 /// 移位量越界在这里直接报错，与运行时的规则一致。
 fn fold(expr: &Expr, constants: &BTreeMap<String, Constant>) -> Result<Expr, String> {
@@ -5429,7 +5468,7 @@ fn fold(expr: &Expr, constants: &BTreeMap<String, Constant>) -> Result<Expr, Str
                     if y == 0 {
                         return Err("division by zero in a constant".into());
                     }
-                    Expr::Float(x as f64 / y as f64)
+                    Expr::Float(quotient(x, y))
                 }
                 (Expr::Int(x), Expr::Int(y)) => Expr::Int(
                     match op.as_str() {
@@ -5480,15 +5519,8 @@ fn fold(expr: &Expr, constants: &BTreeMap<String, Constant>) -> Result<Expr, Str
                         return Err("division by zero in a constant".into())
                     }
                     "/" => x / y,
-                    "//" => (x / y).floor(),
-                    "%" => {
-                        let r = x % y;
-                        if r != 0.0 && (r < 0.0) != (y < 0.0) {
-                            r + y
-                        } else {
-                            r
-                        }
-                    }
+                    "//" => floor_division(x, y).0,
+                    "%" => floor_division(x, y).1,
                     _ => return Err("type mismatch in constant".into()),
                 }),
                 (Expr::Bool(x), Expr::Bool(y)) => Expr::Bool(match op.as_str() {
