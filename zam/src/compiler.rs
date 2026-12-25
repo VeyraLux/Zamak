@@ -10747,10 +10747,7 @@ impl<'a> Checker<'a> {
                 self.result = result;
                 let returned = self.block(block, result)?;
                 if result != Type::Unit && !returned {
-                    return Err(
-                        "missing return: this fn returns a value, but the end of its body has none; end every path with a value or return"
-                            .to_owned(),
-                    );
+                    return Err(self.missing_return(result));
                 }
                 return Ok(func_type_full(types, result, failure));
             };
@@ -13006,6 +13003,12 @@ impl<'a> Checker<'a> {
     fn block(&mut self, body: &Block, result: Type) -> Result<bool, String> {
         self.block_tail(body, result, None)
     }
+    fn missing_return(&self, result: Type) -> String {
+        format!(
+            "missing return: this function returns {}, but one path ends without a value",
+            type_text(result, self.structs)
+        )
+    }
     /// 代码块；`tail` 是 catch 块最后那个当作值的表达式（见 `catch_tail`），在块里的变量还在时检查。
     fn block_tail(
         &mut self,
@@ -13568,11 +13571,20 @@ impl<'a> Checker<'a> {
                 Instruction::Return(expr) => {
                     if let Some(expr) = expr {
                         if result == Type::Unit {
-                            return Err("void function cannot return a value".into());
+                            let written = match self.ty(expr) {
+                                Ok(ty) if ty != Type::Unit => {
+                                    let owned = ty.borrowable().map_or(ty, |(owned, _)| owned);
+                                    type_text(owned, self.structs)
+                                }
+                                _ => return Err("void function cannot return a value".into()),
+                            };
+                            return Err(format!(
+                                "this function declares no return type, so it cannot return a value; write -> {written} after its parameters"
+                            ));
                         }
                         self.expr(expr, result, &mut loans)?;
                     } else if result != Type::Unit {
-                        return Err("missing string return value".into());
+                        return Err(self.missing_return(result));
                     }
                     returned = true;
                 }
@@ -13744,7 +13756,7 @@ pub fn check(module: &Module, entry: &str) -> Result<(), String> {
             let returned = checker.block(&function.body, function.result)?;
             checker.position = function.position;
             if function.result != Type::Unit && !returned {
-                return Err("missing string return value".into());
+                return Err(checker.missing_return(function.result));
             }
             Ok(())
         })();

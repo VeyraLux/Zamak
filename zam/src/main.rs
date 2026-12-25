@@ -812,11 +812,11 @@ fn classify(message: &str) -> (&'static str, &'static str, Option<&'static str>)
             "ownership",
             Some("avoid overlapping moves or exclusive borrows in the same call"),
         )
-    } else if message.contains("missing string return value") {
+    } else if message.starts_with("missing return") {
         (
             "ZM510",
             "control_flow",
-            Some("return a string on every path or change the function result type"),
+            Some("end every path of the fn body with a value or a return statement"),
         )
     } else if message.contains("does not cover") || message.contains("unreachable match arm") {
         (
@@ -1045,12 +1045,6 @@ fn classify(message: &str) -> (&'static str, &'static str, Option<&'static str>)
             "ZM500",
             "error_handling",
             Some("remove the ? or catch; only calls whose function type has !E can fail"),
-        )
-    } else if message.starts_with("missing return") {
-        (
-            "ZM200",
-            "type",
-            Some("end every path of the fn body with a value or a return statement"),
         )
     } else if message.starts_with("cannot assign immutable value ")
         || message.contains("cannot assign to the constant ")

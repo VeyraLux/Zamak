@@ -145,7 +145,7 @@ fn main():
         ),
         (
             "fn f() -> i64:\n    for i in range(3):\n        if i == 1:\n            break\n    else:\n        return 1\nfn main():\n    print(f())",
-            "return value",
+            "missing return: this function returns i64, but one path ends without a value",
         ),
     ] {
         let result = case.run(source);

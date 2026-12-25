@@ -118,7 +118,7 @@ fn semantic_diagnostics_include_line_and_column() {
             "fn f() -> string: pass\nfn main(): pass\n",
             1,
             1,
-            "missing string return value",
+            "missing return: this function returns string, but one path ends without a value",
         ),
         // 泛型函数的匿名函数实参写错了：报函数体里的错，而不是“推断不出 R”。
         (
