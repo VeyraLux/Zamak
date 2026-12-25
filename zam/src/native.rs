@@ -12094,6 +12094,8 @@ pub fn compile_source(
                 standard,
                 "-O2",
                 "-funroll-loops",
+                // Clang 在 ARM 上会把 a * b + c 合成一条只舍入一次的指令，结果和 x86、Python 差末位。
+                "-ffp-contract=off",
                 map.as_str(),
                 "-c",
                 file,

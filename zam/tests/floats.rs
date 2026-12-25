@@ -81,6 +81,16 @@ fn float_operators_follow_ieee() {
     );
 }
 
+/// `a * b - c` 每一步都舍入，在 ARM 上也一样：合成一条指令时结果是 9.02e-19。
+#[test]
+fn every_operation_rounds_on_its_own() {
+    let case = Case::new("floats", "rounding");
+    let output = case.run(
+        "fn main() -> !string:\n    let a = float(\"0.1\")?\n    let c = float(\"0.01\")?\n    print(a * a - c)\n",
+    );
+    assert_eq!(stdout(&output), "1.734723475976807e-18\n");
+}
+
 /// fmt.fixed 按位数四舍五入（作用在二进制值上），NaN 与无穷照常打印。
 #[test]
 fn fixed_formats_with_digits() {
