@@ -178,8 +178,8 @@ struct Analysis {
     index: BTreeMap<usize, bool>,
     assignment_index: BTreeMap<usize, bool>,
     list_index: BTreeMap<usize, bool>,
-    // 整个函数里长度不变的列表（没有 push/pop/insert/remove/clear/extend、没有整体赋值、
-    // 没有以 &mut 传出）：名字 → 编号。只有它们的 `len` 才能当作下标的上界。
+    // 整个函数里长度不变的列表（没有调用可能改长度的方法、没有整体赋值、没有以 &mut 传出）：
+    // 名字 → 编号。只有它们的 `len` 才能当作下标的上界。
     stable: BTreeMap<String, u32>,
     calls: BTreeMap<usize, Vec<Interval>>,
 }
@@ -187,6 +187,32 @@ struct Analysis {
 /// 与对 xs 的整体赋值（包括匿名函数与 catch 块里的）都会让它不算稳定。Zamak 没有别名，
 /// 列表的长度只能在本函数里被改，所以这样的列表在整个函数里长度恒定。
 fn stable_lists(body: &Block) -> BTreeMap<String, u32> {
+    // 列出不改长度的方法，其余的都当作会改：漏写一个只是多做检查，反过来列就会越界
+    // （`xs.pop(0)` 在这之前已经改名叫 `$pop_at`，从前漏掉过）。
+    const KEEPS_LENGTH: [&str; 22] = [
+        "len",
+        "contains",
+        "index",
+        "index_of",
+        "count",
+        "slice",
+        "$stride",
+        "sum",
+        "$sum_from",
+        "min",
+        "max",
+        "sorted",
+        "sort",
+        "sort_by",
+        "reverse",
+        "swap",
+        "$swap",
+        "$at",
+        "copy",
+        "join",
+        "keys",
+        "values",
+    ];
     fn assigned(block: &Block, out: &mut BTreeSet<String>) {
         for (instruction, _) in block {
             match instruction {
@@ -217,12 +243,7 @@ fn stable_lists(body: &Block) -> BTreeMap<String, u32> {
         Expr::Method(name, method, args) if method == "len" && args.is_empty() => {
             lengths.insert(name.clone());
         }
-        Expr::Method(name, method, _)
-            if matches!(
-                method.as_str(),
-                "push" | "append" | "pop" | "insert" | "remove" | "clear" | "extend"
-            ) =>
-        {
+        Expr::Method(name, method, _) if !KEEPS_LENGTH.contains(&method.as_str()) => {
             unstable.insert(root(name));
         }
         Expr::Borrow(name, true) => {

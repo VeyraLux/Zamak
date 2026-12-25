@@ -874,6 +874,23 @@ fn main():
     }
 }
 
+/// 循环里取走了元素，`range(n)` 的 n 就不再是列表的长度：越界照样要停下，不能读到旧内存。
+#[test]
+fn removing_items_keeps_bounds_checks() {
+    let case = Case::new("lists", "bounds-after-pop");
+    for change in ["xs.pop(0)", "xs.pop()", "xs.remove(1)", "xs.clear()"] {
+        let source = format!(
+            "fn main():\n    let mut xs = [1, 2, 3, 4]\n    let n = len(xs)\n    for i in range(n):\n        if i == 0: {change}\n        print(xs[i])\n"
+        );
+        let output = case.run(&source);
+        assert!(!output.status.success(), "{change}: {}", stdout(&output));
+        assert!(
+            String::from_utf8_lossy(&output.stderr).contains("list index out of bounds"),
+            "{change}"
+        );
+    }
+}
+
 #[test]
 fn list_literals_infer_their_element_type() {
     // 不写标注时按第一项推断：字符串、浮点数、结构体、布尔值、内层列表都得到可增长的列表。

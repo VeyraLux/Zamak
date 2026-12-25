@@ -67,6 +67,7 @@ and this file is the source for the text of each GitHub release.
 
 ### Fixes
 
+- After `xs.pop(i)` inside `for i in range(n)`, where `n = len(xs)`, reading `xs[i]` past the new end returned an old value instead of stopping. It now stops with `list index out of bounds`.
 - **`let m = &n` of a number, a boolean, or another value that's read by copy compiles.** The generated C didn't.
 - `==` on lists, tuples, and maps now uses the `__eq__` that a struct inside them defines. It used to compare the fields and ignore the method (#67).
 - **A standard library call inside a formatted placeholder compiles.** `f"{math.sqrt(2.0):.3f}"` failed in the C compiler unless the program called `math.sqrt` somewhere else too, because the generated C left the function out.
@@ -541,6 +542,7 @@ this preview.
 
 ### 修复
 
+- 先写 `n = len(xs)`，再在 `for i in range(n)` 里用 `xs.pop(i)` 取走元素后，读 `xs[i]` 越过新的末尾时会得到旧值，没有停下。现在会停下并报 `list index out of bounds`。
 - **`let m = &n` 里的 n 是数字、布尔这类按值读的值时能编译了。** 以前生成的 C 编译不过。
 - 列表、元组、字典的 `==` 会用里面的结构体自己定义的 `__eq__`。以前一律逐个字段比较，不理会这个方法（#67）。
 - **带格式的插值里可以调用标准库函数。** `f"{math.sqrt(2.0):.3f}"` 以前会在 C 编译器那里报错，除非程序在别处也调用了 `math.sqrt`：生成的 C 里漏了这个函数。
