@@ -216,27 +216,32 @@ True
 
 ## 数学函数
 
-`abs`、`min`、`max` 是内置函数，不用导入。平方根、乘方、对数、三角函数和取整在 `std/math` 里：
+`abs`、`min`、`max`、`round`、`divmod`、`pow`、`hex`、`oct`、`bin` 是内置函数，用法和 Python 相同。平方根、对数和三角函数在 `math` 模块里：
 
 ```zamak
-
 fn main():
     println(abs(-5))
     println(max(2.5, 1))
+    println(round(3.14159, 2))
+    println(round(2.5), round(3.5))
+    println(divmod(17, 5))
+    println(hex(255))
     println(math.sqrt(2.0))
-    println(math.round(2.5))
     println(math.pi)
 ```
 
 ```text
 5
 2.5
+3.14
+2 4
+(3, 2)
+0xff
 1.4142135623730951
-3.0
 3.141592653589793
 ```
 
-`math.round` 把正好在中间的值向远离零的方向取整。
+`round` 把正好在中间的值取到偶数那一边，同 Python。`math.round` 向远离零的方向取，所以 `math.round(2.5)` 是 `3.0`。
 
 ## 小结
 

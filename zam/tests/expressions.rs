@@ -211,7 +211,7 @@ fn global_numeric_builtins_exit_and_env() {
             "println(abs(-9223372036854775807 - 1))",
             "zam: integer arithmetic error",
         ),
-        ("println(min(1, 2.0))", "f64"),
+        ("let n = 1\n    println(min(n, 2.0))", "f64"),
         ("env.exit(256)", "zam: exit code must be between 0 and 255"),
         ("println(abs(\"x\"))", "mismatch"),
     ] {
@@ -1198,6 +1198,88 @@ fn python_string_methods() {
         stdout(&case.run("fn first_vowel(s: &string) -> string:\n    for ch in s:\n        if ch in \"aeiou\": return ch\n    return \"-\"\n\nfn shout(s: &string) -> string: s.upper()\n\nfn keep(s: &string) -> string: s\n\nfn main():\n    println(\"a,b,c\".split(\",\"))\n    println(\", \".join([\"x\", \"y\"]))\n    let words: [string] = [\"p\", \"q\"]\n    let sep = \"-\"\n    println(sep.join(words))\n    println(\"  hi  \".strip().upper() + \"!\")\n    println(\"Hello\".lower().len())\n    println(first_vowel(\"strong\"))\n    println(shout(\"abc\"))\n    let k = keep(\"orig\")\n    println(k)\n    let mut out: [string] = []\n    for w in words:\n        out.push(w)\n    println(out)\n    println(words)\n    println(\"  x \".lstrip() + \"|\" + \" y  \".rstrip() + \"|\")\n    println(\"2024\".isdigit())\n    println(\"ab中\".isalpha())\n    println(\"a1\".isalnum())\n    println(\" \\t\".isspace())\n    println(\"file.txt\".endswith(\".txt\"))\n    println(\"ab\".rjust(4) + \"|\")\n")),
         "['a', 'b', 'c']\nx, y\np-q\nHI!\n5\no\nABC\norig\n['p', 'q']\n['p', 'q']\nx | y|\nTrue\nTrue\nTrue\nTrue\nTrue\n  ab|\n"
     );
+}
+
+/// round、divmod、pow、hex、oct、bin、int(s, base)、几个值的 min/max、sum 的起始值。期望值取自 CPython。
+#[test]
+fn python_number_builtins() {
+    let case = Case::new("expressions", "python-numbers");
+    assert_eq!(
+        stdout(&case.run(include_str!("../../examples/values/numbers.zm"))),
+        "2 4 0\n2.67 1200.0 1200\n62:05 (-4, 1) (3.0, 1.5)\n1024 9 4\n0xff 0o10 -0b101\n255 5\n9 apple\n35.0 1\n"
+    );
+    // 精确值在中间才取偶数；位数是负数、超出精度、超出范围；大模数要 128 位的中间结果；几个值相等或有
+    // NaN 时留下前面的；关键字可以换先后。只有 min(2.5, -1) 和 CPython 的 -1 不同：两个值要同一个类型，
+    // 整数字面量按 f64 算。
+    let source = "fn read(s: &string, base: i64) -> i64: int(s, base) catch e: -99
+
+fn main():
+    for x in [2.675, 0.125, 1e22, -2.5, 25.0, 49.9, 5e-324]:
+        print(round(x, 0), round(x, 1), round(x, 2), round(x, -1), round(x, -2))
+    print([round(n, -1) for n in [5, 15, 25, -15, -6, 99]], round(7, 2), round(7, -25))
+    print(round(4503599627370497.5), round(0.49999999999999994), round(1.5, ndigits=0))
+    print(divmod(-7, -2), divmod(-7.5, 2.0), divmod(7, 2.5))
+    print(pow(1234567890123456789, 987654321, 9223372036854775783), pow(3, 5, -7), pow(5, 0, 1))
+    print(pow(exp=3, base=2), pow(2, mod=5, exp=7))
+    print(hex(-9223372036854775807 - 1), oct(0), bin(1))
+    print([read(s, 0) for s in [\"0xFF\", \" -0b11 \", \"1_000\", \"007\", \"00\", \"0x\", \"\", \"9223372036854775808\"]])
+    print(read(\"z\", 36), read(\"0b1\", 16), read(\"8\", 8), read(\"-9223372036854775808\", 10))
+    let nan = 1e308 * 10.0 - 1e308 * 10.0
+    print(max(nan, 1.0), max(1.0, nan), min(nan, 1.0), min(1.0, nan), max((1, \"b\"), (1, \"c\")))
+    let a = \"pear\"
+    print(max(a, \"fig\", \"apple\"), a)
+    print(max(0, 1.5), min(2.5, -1), sum([0.1, 0.2], 0), sum([1, 2], start=5), sum([True, False, True]))
+";
+    assert_eq!(
+        stdout(&case.run(source)),
+        "3.0 2.7 2.67 0.0 0.0\n0.0 0.1 0.12 0.0 0.0\n1e+22 1e+22 1e+22 1e+22 1e+22\n-2.0 -2.5 -2.5 -0.0 -0.0\n25.0 25.0 25.0 20.0 0.0\n50.0 49.9 49.9 50.0 0.0\n0.0 0.0 0.0 0.0 0.0\n[0, 20, 20, -20, -10, 100] 7 0\n4503599627370498 0 2.0\n(3, -1) (-4.0, 0.5) (2.0, 2.0)\n8807258391723645519 -2 0\n8 3\n-0x8000000000000000 0o0 0b1\n[255, -3, 1000, -99, 0, -99, -99, -99]\n35 177 -99 -9223372036854775808\nnan 1.0 nan 1.0 (1, 'c')\npear pear\n1.5 -1.0 0.30000000000000004 8 2\n"
+    );
+    for (line, message) in [
+        (
+            "round(1.5, 1, 2)",
+            "round got 3 arguments; write it as round(x) or round(x, 2)",
+        ),
+        (
+            "round(1.5, digits=2)",
+            "round got an unexpected keyword argument digits; its parameters are number, ndigits",
+        ),
+        (
+            "round(1.5, number=2.5)",
+            "round got multiple values for argument number",
+        ),
+        ("len(\"a\", \"b\")", "len takes one argument, but got 2"),
+        (
+            "min()",
+            "min takes a list or several values, such as min(xs) or min(a, b)",
+        ),
+        (
+            "min(len(\"a\"), 2.5)",
+            "min got an i64 and an f64, and the result would be one or the other",
+        ),
+        (
+            "sum([\"a\", \"b\"])",
+            "to join strings, write \"\".join(xs)",
+        ),
+        ("sum([1, 2], 0.5)", "sum adds i64 items to an f64 start"),
+        ("round(1e300)", "zam: round(x) does not fit in i64"),
+        (
+            "round(9223372036854775807, -1)",
+            "zam: round(x) does not fit in i64",
+        ),
+        (
+            "pow(2, -1, 4)",
+            "zam: base is not invertible for the given modulus",
+        ),
+        ("pow(2, 3, 0)", "zam: pow() 3rd argument cannot be 0"),
+    ] {
+        let output = case.run(&format!("fn main(): print({line})\n"));
+        assert!(!output.status.success(), "accepted {line}");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(stderr.contains(message), "{line}: {stderr}");
+    }
+    // 自己定义的同名函数优先。
+    let own = "fn round(x: i64) -> i64: x * 100\n\nfn main(): print(round(3))\n";
+    assert_eq!(stdout(&case.run(own)), "300\n");
 }
 
 #[test]

@@ -282,7 +282,7 @@ fn main():
 | `std/ui` | 原生控件的窗口程序，见[窗口程序](gui.md) |
 | `std/hashlib`、`std/base64` | SHA-256、SHA-1、MD5、HMAC，base64 |
 
-不用导入的 Python 内置：`len`、`abs`、`min`、`max`、`sum`、`sorted`、`any`、`all`、`enumerate`、`zip`、`reversed`、`range`、`list`、`set`、`dict`、`str`、`int`、`float`、`ord`、`chr`、`input`、`print`。
+不用导入的 Python 内置：`len`、`abs`、`round`、`divmod`、`pow`、`hex`、`oct`、`bin`、`min`、`max`、`sum`、`sorted`、`any`、`all`、`enumerate`、`zip`、`reversed`、`range`、`list`、`set`、`dict`、`str`、`int`、`float`、`ord`、`chr`、`input`、`print`。
 
 详见[标准库速览](standard-library.md)。
 

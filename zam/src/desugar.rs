@@ -4,7 +4,7 @@
 use crate::compiler::{
     auto_borrow, call_field, char_at, copied, copy_of, hidden_step, index_steps, is_string,
     item_type, literal_sequence, option_inner, place_at, stepped, tuple_fields, Collect, Expr,
-    Instruction, Type, EMIT, NO_POSITION, STEP, SWAP,
+    Instruction, Type, DIVMOD, EMIT, NO_POSITION, STEP, SUM_FROM, SWAP,
 };
 
 /// 改写时要问的类型。检查器与生成器各自实现；答不上来（没有这个变量、类型不对）时是 None，
@@ -155,6 +155,18 @@ pub fn rewrite(scope: &dyn Scope, expr: &Expr) -> Rewritten {
         {
             tuple_access(scope, expr).or_else(|| unsliced(scope, expr, method).map(Err))
         }
+        Expr::Method(_, method, _)
+        | Expr::ElementMethod(_, _, _, method, _)
+        | Expr::Chain(_, method, _)
+            if method == SUM_FROM =>
+        {
+            tuple_access(scope, expr).or_else(|| summed(scope, expr))
+        }
+        Expr::Call(name, args) => match (name.as_str(), args.as_slice()) {
+            ("std/core:min" | "std/core:max", [a, b]) => extreme(scope, name, a, b),
+            (DIVMOD, [a, b]) => Some(Ok(quotient(scope, a, b))),
+            _ => None,
+        },
         Expr::Chain(value, method, args) if method == "$at" => {
             tuple_access(scope, expr).or_else(|| taken_item(scope, value, args).map(Ok))
         }
@@ -163,6 +175,95 @@ pub fn rewrite(scope: &dyn Scope, expr: &Expr) -> Rewritten {
         }
         _ => tuple_access(scope, expr),
     }
+}
+
+/// `min(a, b)`、`max(a, b)`：整数、小数各有内建函数；字符串、元组这些用 `<` 比，相等时是前面的，
+/// 同 Python。
+fn extreme(scope: &dyn Scope, name: &str, a: &Expr, b: &Expr) -> Rewritten {
+    let (left, right) = (scope.owned_type(a)?, scope.owned_type(b)?);
+    let short = name.rsplit(':').next().unwrap_or(name);
+    let call = |a, b| Some(Ok(Expr::Call(name.to_owned(), vec![a, b])));
+    match (left, right) {
+        (Type::Int, Type::Int) | (Type::Float, Type::Float) => return None,
+        // `max(x, 0)`：和 f64 放在一起的整数字面量就是 f64。
+        (Type::Int, Type::Float) if whole(a).is_some() => return call(whole(a)?, b.clone()),
+        (Type::Float, Type::Int) if whole(b).is_some() => return call(a.clone(), whole(b)?),
+        (Type::Int, Type::Float) | (Type::Float, Type::Int) => {
+            return Some(Err(format!(
+                "type mismatch: {short} got an i64 and an f64, and the result would be one or the other; make both f64, such as {short}(x, 0.0) or {short}(x, float(n))"
+            )))
+        }
+        _ => {}
+    }
+    let (first, second) = (hidden(scope, "first"), hidden(scope, "second"));
+    let kept = |name: &str, value: &Expr| {
+        let value = borrowed_place(scope, value).unwrap_or_else(|| value.clone());
+        Instruction::Let(name.into(), false, None, value)
+    };
+    let variable = |name: &str| Box::new(Expr::Variable(name.to_owned()));
+    let op = if short == "min" { "<" } else { ">" };
+    let better = Expr::Binary(op.into(), variable(&second), variable(&first));
+    let copy = |name: &str| Box::new(copy_of(Expr::Borrow(name.to_owned(), false)));
+    let chosen = Expr::If(Box::new(better), copy(&second), copy(&first));
+    Some(Ok(block_value(
+        vec![kept(&first, a), kept(&second, b)],
+        chosen,
+    )))
+}
+
+/// 整数字面量写成的 f64。
+fn whole(expr: &Expr) -> Option<Expr> {
+    match expr {
+        Expr::Int(n) => Some(Expr::Float(*n as f64)),
+        Expr::Unary('-', inner) => match **inner {
+            Expr::Int(n) => Some(Expr::Float(-(n as f64))),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// `divmod(a, b)` 就是 `(a // b, a % b)`，a 和 b 各算一次。
+fn quotient(scope: &dyn Scope, a: &Expr, b: &Expr) -> Expr {
+    let (first, second) = (hidden(scope, "first"), hidden(scope, "second"));
+    let pair = |op| {
+        let (a, b) = (first.clone(), second.clone());
+        binary(op, Expr::Variable(a), Expr::Variable(b))
+    };
+    let items = Expr::Tuple(vec![pair("//"), pair("%")]);
+    let kept =
+        |name: &str, value: &Expr| Instruction::Let(name.to_owned(), false, None, value.clone());
+    block_value(vec![kept(&first, a), kept(&second, b)], items)
+}
+
+/// `sum(xs, start)`。
+fn summed(scope: &dyn Scope, expr: &Expr) -> Rewritten {
+    let (list, start) = match expr {
+        Expr::Method(path, _, args) => (place(path), args.first()?),
+        Expr::ElementMethod(path, index, field, _, args) => (
+            Expr::BorrowIndex(path.clone(), index.clone(), field.clone(), false),
+            args.first()?,
+        ),
+        Expr::Chain(value, _, args) => ((**value).clone(), args.first()?),
+        _ => return None,
+    };
+    let item = item_type(scope.owned_type(&list)?)?;
+    let from = scope.owned_type(start)?;
+    Some(Ok(match (item, from) {
+        // 整数加起来先后都一样。
+        (Type::Int | Type::Bool, Type::Int) => {
+            binary("+", call_on(&list, "sum", Vec::new()), start.clone())
+        }
+        // `sum(prices, 0)`。
+        (Type::Float, Type::Int) => {
+            let start = whole(start).unwrap_or_else(|| Expr::Unary('f', Box::new(start.clone())));
+            call_on(&list, SUM_FROM, vec![start])
+        }
+        (Type::Int | Type::Bool, Type::Float) => {
+            return Some(Err("type mismatch: sum adds i64 items to an f64 start; write sum(float(x) for x in xs) to add them as f64".into()))
+        }
+        _ => return None,
+    }))
 }
 
 /// 没人用的隐藏变量名。

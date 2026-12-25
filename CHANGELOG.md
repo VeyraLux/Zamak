@@ -25,6 +25,7 @@ and this file is the source for the text of each GitHub release.
 
 ### New
 
+- **`round`, `divmod`, `pow`, `hex`, `oct`, `bin`, and `int(text, base)`**, as in Python: `round(2.5)` is `2`, `round(2.675, 2)` is `2.67`, `let q, r = divmod(n, 60)`, and `pow(a, b, m)` works for any modulus, with a negative exponent too. `min` and `max` take more than two values and any type with an order, such as `max("pear", "fig")`; with a NaN they keep the first value, as Python does. `sum(xs, start)` adds to a start value, and `sum(x > 1 for x in xs)` counts. See `examples/values/numbers.zm`.
 - **Indexes and fields chain to any depth**, for reading and writing: `cube[i][j][k] += 1`, `boxes[0].items[1].tags[2]`, `d["a"]["b"].append(x)`, `len(cube[0][0])`, and `for x in cube[0][0]:`. Two levels used to be the limit, and `xs[i].tags[j]` didn't parse.
 - **A call result can be taken apart in place:** `sorted(pairs)[0]`, `load().items[1].name`, and `for x in load().items:`. When the item or field was a struct, a tuple, a list, or a map, you had to give the result a name first.
 - **Tuples, floats, and booleans can be map keys and set items:** `grid[(r, c)]`, `grid[r, c]`, `(name, day) in seen`, `{(x, y) for ...}`, and `for (r, c), v in grid.items()`, as in Python. Keys used to be `i64` or `string` only. A list or a struct is still an error that asks for a tuple.
@@ -494,6 +495,7 @@ this preview.
 
 ### 新增
 
+- **`round`、`divmod`、`pow`、`hex`、`oct`、`bin` 和 `int(text, base)`**，同 Python：`round(2.5)` 是 `2`，`round(2.675, 2)` 是 `2.67`，`let q, r = divmod(n, 60)`，`pow(a, b, m)` 的模数可以是任意 `i64`，指数也可以是负数。`min` 和 `max` 可以给两个以上的值，也能比任何有大小的类型，例如 `max("pear", "fig")`；其中有 NaN 时留下前面的，同 Python。`sum(xs, start)` 从起始值加起，`sum(x > 1 for x in xs)` 用来计数。示例见 `examples/values/numbers.zm`。
 - **下标和字段可以接任意多层**，读写都行：`cube[i][j][k] += 1`、`boxes[0].items[1].tags[2]`、`d["a"]["b"].append(x)`、`len(cube[0][0])`、`for x in cube[0][0]:`。以前最多两层，`xs[i].tags[j]` 连语法都不认。
 - **调用结果可以直接往下取**：`sorted(pairs)[0]`、`load().items[1].name`、`for x in load().items:`。以前取出来的是结构体、元组、列表或字典时，要先给结果起个名字。
 - **元组、小数和布尔值能当字典的键，也能放进集合：**`grid[(r, c)]`、`grid[r, c]`、`(name, day) in seen`、`{(x, y) for ...}`、`for (r, c), v in grid.items()`，同 Python。以前键只能是 `i64` 或 `string`。列表和结构体仍然报错，并提示改用元组。

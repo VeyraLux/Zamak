@@ -216,27 +216,32 @@ A shift count must be from 0 to 63.
 
 ## Math functions
 
-`abs`, `min`, and `max` are built in. For square roots, powers, logarithms, trigonometry, and rounding, use the `math` module:
+`abs`, `min`, `max`, `round`, `divmod`, `pow`, `hex`, `oct`, and `bin` are built in and work as in Python. For square roots, logarithms, and trigonometry, use the `math` module:
 
 ```zamak
-
 fn main():
     println(abs(-5))
     println(max(2.5, 1))
+    println(round(3.14159, 2))
+    println(round(2.5), round(3.5))
+    println(divmod(17, 5))
+    println(hex(255))
     println(math.sqrt(2.0))
-    println(math.round(2.5))
     println(math.pi)
 ```
 
 ```text
 5
 2.5
+3.14
+2 4
+(3, 2)
+0xff
 1.4142135623730951
-3.0
 3.141592653589793
 ```
 
-`math.round` rounds halfway values away from zero.
+`round` takes a value exactly halfway to the even neighbor, as in Python. `math.round` takes it away from zero, so `math.round(2.5)` is `3.0`.
 
 ## Summary
 

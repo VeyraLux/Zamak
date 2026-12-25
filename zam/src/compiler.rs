@@ -144,6 +144,8 @@ pub fn overload(name: &str, first: Option<Type>) -> &str {
         ("std/core:min", Some(Type::Float)) => "std/core:min_f64",
         ("std/core:max", Some(Type::Float)) => "std/core:max_f64",
         ("std/core:pow", Some(Type::Float)) => "std/core:pow_f64",
+        ("std/core:round", Some(Type::Int)) => "std/core:int",
+        ("std/core:round_to", Some(Type::Int)) => "std/core:round_to_i64",
         ("std/core:int", Some(Type::Float)) => "std/core:i64",
         ("std/core:int", Some(ty)) if is_text(ty) => "std/string:parse_i64",
         ("std/core:float", Some(Type::Int)) => "std/core:f64",
@@ -1527,6 +1529,10 @@ pub fn method_signature(receiver: Type, method: &str) -> Option<(bool, Vec<Type>
         (Type::List(elem @ (Elem::Int | Elem::Float | Elem::Byte)), "sum") => {
             (false, Vec::new(), elem.ty())
         }
+        // `sum(x > 1 for x in xs)`：数出有几个 true。
+        (Type::List(Elem::Bool), "sum") => (false, Vec::new(), Type::Int),
+        // `sum(xs, start)`：小数从 start 加起，先后不同结果可能不同。
+        (Type::List(Elem::Float), SUM_FROM) => (false, vec![Type::Float], Type::Float),
         (Type::List(elem), "min" | "max") if !elem.function() => (false, Vec::new(), elem.ty()),
         (Type::List(elem), "sorted") if !elem.function() => (false, Vec::new(), Type::List(elem)),
         (Type::Map(_, _), "clear") => (true, Vec::new(), Type::Unit),
@@ -1561,7 +1567,9 @@ fn supported_methods(container: Type, method: &str) -> &'static str {
         Type::List(Elem::Byte) => {
             "bytes support len, push, pop, insert, remove, swap, reverse, clear, extend, append, copy, sort, sorted, contains, index, index_of, count, slice, sum, min, max, decode and hex"
         }
-        Type::List(_) if method == "sum" => "sum needs i64 or f64 elements",
+        Type::List(_) if matches!(method, "sum" | SUM_FROM) => {
+            "sum needs i64, f64 or bool elements; to join strings, write \"\".join(xs)"
+        }
         Type::List(elem) if elem.function() => {
             "a list of functions has no sort, sorted, min, max, contains, index, index_of, count or remove"
         }
@@ -2203,6 +2211,87 @@ pub fn keyword_arg(expr: &Expr) -> Option<(&str, &Expr)> {
         }
         _ => None,
     }
+}
+
+/// 数字的内置函数：（名字, 实参个数, Python 的参数名, 内建函数）。
+#[allow(clippy::type_complexity)]
+pub const NUMBER_BUILTINS: &[(&str, usize, &[&str], &str)] = &[
+    ("round", 1, &["number"], "std/core:round"),
+    ("round", 2, &["number", "ndigits"], "std/core:round_to"),
+    ("divmod", 2, &["a", "b"], DIVMOD),
+    ("pow", 2, &["base", "exp"], "std/core:pow"),
+    ("pow", 3, &["base", "exp", "mod"], "std/core:pow_mod"),
+    ("hex", 1, &["n"], "std/core:hex"),
+    ("oct", 1, &["n"], "std/core:oct"),
+    ("bin", 1, &["n"], "std/core:bin"),
+    ("int", 2, &["x", "base"], "std/core:int_base"),
+];
+/// `divmod(a, b)`：由 `desugar` 写成 `(a // b, a % b)`。
+pub const DIVMOD: &str = "std/core:$divmod";
+
+/// `sum(xs, start)` 记成的列表方法，由 `desugar` 按元素的类型改写。
+pub const SUM_FROM: &str = "$sum_from";
+
+/// 内置函数的实参按 Python 的参数名归位：`round(x, ndigits=2)`。
+/// 实参个数和 `params` 一样多。
+pub fn bind_builtin(name: &str, args: &mut [Expr], params: &[&str]) -> Result<(), String> {
+    let mut slots: Vec<Option<Expr>> = vec![None; params.len()];
+    for (i, arg) in args.iter().enumerate() {
+        let (at, value) = match keyword_arg(arg) {
+            Some((word, value)) => {
+                let at = params.iter().position(|param| *param == word);
+                let at = at.ok_or_else(|| {
+                    format!(
+                        "{name} got an unexpected keyword argument {word}; its parameters are {}",
+                        params.join(", ")
+                    )
+                })?;
+                (at, value)
+            }
+            None => (i, arg),
+        };
+        if slots[at].replace(value.clone()).is_some() {
+            return Err(format!(
+                "{name} got multiple values for argument {}",
+                params[at]
+            ));
+        }
+    }
+    for (arg, slot) in args.iter_mut().zip(slots) {
+        *arg = slot.expect("as many arguments as parameters");
+    }
+    Ok(())
+}
+
+/// 内置函数的实参个数不对时的报错；个数对，或者 `name` 不是这些内置函数时返回 None。
+pub fn builtin_usage(name: &str, given: usize) -> Option<String> {
+    let fits = match name {
+        "round" | "sum" | "int" => (1..=2).contains(&given),
+        "divmod" => given == 2,
+        "pow" => (2..=3).contains(&given),
+        "min" | "max" => given > 0,
+        _ => given == 1,
+    };
+    if fits {
+        return None;
+    }
+    let usage = match name {
+        "round" => "round(x) or round(x, 2)",
+        "divmod" => "divmod(a, b)",
+        "pow" => "pow(a, b) or pow(a, b, m)",
+        "hex" | "oct" | "bin" | "len" | "str" | "abs" | "ord" | "chr" | "float" => {
+            return Some(format!("{name} takes one argument, but got {given}"))
+        }
+        "int" => "int(x) or int(text, 16)",
+        "sum" => "sum(xs) or sum(xs, start)",
+        "min" | "max" => {
+            return Some(format!(
+                "{name} takes a list or several values, such as {name}(xs) or {name}(a, b)"
+            ))
+        }
+        _ => return None,
+    };
+    Some(format!("{name} got {given} arguments; write it as {usage}"))
 }
 
 /// Python 的 `key=` 与 `reverse=`：用 Zamak 写的泛型函数（`std/_sort.zm`），程序用到这些关键字

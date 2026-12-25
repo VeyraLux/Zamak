@@ -93,6 +93,11 @@ static const char *zam_zh(const char *en) {
         {"cannot read standard input", "无法读取标准输入"},
         {"input() reached the end of standard input; use io.read_line()? to handle it", "input() 读到了标准输入的末尾；要自己处理这种情况，请用 io.read_line()?"},
         {"range() arg 3 must not be zero", "range() 的步长不能是 0"},
+        {"round(x) does not fit in i64", "round(x) 的结果超出 i64 的范围"},
+        {"round(x, n) does not fit in f64", "round(x, n) 的结果超出 f64 的范围"},
+        {"int() base must be 0 or 2 to 36", "int() 的进制要是 0，或 2 到 36"},
+        {"pow() 3rd argument cannot be 0", "pow() 的第 3 个参数不能是 0"},
+        {"base is not invertible for the given modulus", "pow() 的底数对这个模数没有逆元"},
         {"slice step cannot be zero", "切片的步长不能是 0"},
         {"list.remove(x): x is not in the list", "list.remove(x)：列表里没有 x"},
         {"list.index(x): x is not in the list", "list.index(x)：列表里没有 x"},
@@ -435,6 +440,30 @@ static size_t zam_f64_text(double x, char *out) {
         length += snprintf(out + length, 8, "e%+03d", exponent);
     }
     return (size_t)length;
+}
+// hex()、oct()、bin()：符号、前缀、数字；bits 是每一位占几个二进制位。
+static S zam_radix_text(int64_t v, char mark, int bits) {
+    char text[68];
+    size_t at = sizeof text;
+    uint64_t m = v < 0 ? 0 - (uint64_t)v : (uint64_t)v;
+    do { text[--at] = "0123456789abcdef"[m & ((1u << bits) - 1)]; m >>= bits; } while (m);
+    text[--at] = mark; text[--at] = '0';
+    if (v < 0) text[--at] = '-';
+    return own((const unsigned char*)text + at, sizeof text - at);
+}
+// a * b % m，中间结果有 128 位；a、b 都小于 m。
+static uint64_t zam_mul_mod(uint64_t a, uint64_t b, uint64_t m) {
+#if defined(__SIZEOF_INT128__)
+    return (uint64_t)((unsigned __int128)a * b % m);
+#else
+    uint64_t r = 0;
+    if (a < 4294967296 && b < 4294967296) return a * b % m;
+    for (; b; b >>= 1) {
+        if (b & 1) r = r >= m - a ? r - (m - a) : r + a;
+        a = a >= m - a ? a - (m - a) : a + a;
+    }
+    return r;
+#endif
 }
 static S from_f64(double value) {
     char text[48];
@@ -3723,6 +3752,143 @@ return own(text, n);"#,
 if (!n || n != p0->len) { zam_panic_one("ord() needs a string of exactly one character"); exit(1); }
 return c;"#,
     },
+    // `round(x)`：最近的整数，正好在中间时取偶数，同 Python（C 的 round 取远离零的那个）。
+    Builtin {
+        name: "std/core:round",
+        params: &[Type::Float],
+        result: Type::Int,
+        fallible: false,
+        body: r#"double r = nearbyint(p0);
+if (!(r >= -9223372036854775808.0 && r < 9223372036854775808.0)) { zam_panic_one("round(x) does not fit in i64"); exit(1); }
+return (int64_t)r;"#,
+    },
+    // `round(x, n)`：x 的精确值四舍六入五取偶到 n 位小数（所以 `round(2.675, 2)` 是 2.67），再读成
+    // 最近的 f64。n 是负数时舍到十位、百位。
+    Builtin {
+        name: "std/core:round_to",
+        params: &[Type::Float, Type::Int],
+        result: Type::Float,
+        fallible: false,
+        body: r#"char text[720]; int exponent; double r;
+if (p0 != p0 || p0 == HUGE_VAL || p0 == -HUGE_VAL || p0 == 0 || p1 > 323) return p0;
+if (p1 < -308) return 0.0 * p0;
+if (p1 >= 0) {
+    snprintf(text, sizeof text, "%.*f", (int)p1, p0);
+    return strtod(text, NULL);
+}
+snprintf(text, sizeof text, "%.17e", p0);
+exponent = atoi(strchr(text, 'e') + 1);
+if (exponent + (int)p1 >= 0) snprintf(text, sizeof text, "%.*e", exponent + (int)p1, p0);
+else {
+    // 不到最高那一位的一半（或正好一半，取偶数 0）就是 0。
+    snprintf(text, sizeof text, "5e%d", -(int)p1 - 1);
+    if (fabs(p0) <= strtod(text, NULL)) return 0.0 * p0;
+    snprintf(text, sizeof text, "%s1e%d", p0 < 0 ? "-" : "", -(int)p1);
+}
+r = strtod(text, NULL);
+if (r == HUGE_VAL || r == -HUGE_VAL) { zam_panic_one("round(x, n) does not fit in f64"); exit(1); }
+return r;"#,
+    },
+    Builtin {
+        name: "std/core:round_to_i64",
+        params: &[Type::Int, Type::Int],
+        result: Type::Int,
+        fallible: false,
+        body: r#"uint64_t size = p0 < 0 ? 0 - (uint64_t)p0 : (uint64_t)p0, unit = 1, half, rest;
+if (p1 >= 0) return p0;
+if (p1 < -19) return 0;
+for (; p1 < 0; p1++) unit *= 10;
+half = unit / 2; rest = size % unit; size -= rest;
+if (rest > half || (rest == half && size / unit % 2)) {
+    if (size > (uint64_t)INT64_MAX - unit) { zam_panic_one("round(x) does not fit in i64"); exit(1); }
+    size += unit;
+}
+return p0 < 0 ? -(int64_t)size : (int64_t)size;"#,
+    },
+    // `hex(255)` 是 '0xff'，负数是 '-0xff'。
+    Builtin {
+        name: "std/core:hex",
+        params: &[Type::Int],
+        result: Type::Owned,
+        fallible: false,
+        body: "return zam_radix_text(p0, 'x', 4);",
+    },
+    Builtin {
+        name: "std/core:oct",
+        params: &[Type::Int],
+        result: Type::Owned,
+        fallible: false,
+        body: "return zam_radix_text(p0, 'o', 3);",
+    },
+    Builtin {
+        name: "std/core:bin",
+        params: &[Type::Int],
+        result: Type::Owned,
+        fallible: false,
+        body: "return zam_radix_text(p0, 'b', 1);",
+    },
+    // `int("ff", 16)`：可以带和进制相符的前缀 0x、0o、0b，进制 0 按前缀定；其他规则同 int(s)。
+    Builtin {
+        name: "std/core:int_base",
+        params: &[Type::Shared, Type::Int],
+        result: Type::Int,
+        fallible: true,
+        body: r#"size_t a = 0, b = p0->len; int negative = 0, digits = 0, gap = 1, prefix = 0; uint64_t limit, value = 0;
+if (p1 != 0 && (p1 < 2 || p1 > 36)) { zam_panic_one("int() base must be 0 or 2 to 36"); exit(1); }
+zam_strip_range(p0->data, &a, &b);
+if (a < b && (p0->data[a] == '-' || p0->data[a] == '+')) { negative = p0->data[a] == '-'; a++; }
+if (b - a > 1 && p0->data[a] == '0') {
+    unsigned char mark = p0->data[a + 1] | 0x20;
+    prefix = mark == 'x' ? 16 : mark == 'o' ? 8 : mark == 'b' ? 2 : 0;
+    if (prefix && (p1 == 0 || p1 == prefix)) { p1 = prefix; a += 2; gap = 0; }
+}
+if (p1 == 0) {
+    p1 = 10;
+    // 进制 0 时十进制不能以 0 开头，除非就是 0。
+    if (b - a > 1 && p0->data[a] == '0') { size_t i; for (i = a; i < b; i++) if (p0->data[i] != '0' && p0->data[i] != '_') return F_int64_t_err(zam_message("invalid integer: ", p0)); }
+}
+limit = negative ? (uint64_t)INT64_MAX + 1 : (uint64_t)INT64_MAX;
+for (; a < b; a++) {
+    unsigned char c = p0->data[a];
+    int digit = c >= '0' && c <= '9' ? c - '0' : (c | 0x20) >= 'a' && (c | 0x20) <= 'z' ? (c | 0x20) - 'a' + 10 : 99;
+    if (c == '_') { if (gap) break; gap = 1; continue; }
+    if (digit >= p1) { digits = 0; break; }
+    if (value > (limit - (uint64_t)digit) / (uint64_t)p1) return F_int64_t_err(zam_message("integer out of range: ", p0));
+    value = value * (uint64_t)p1 + (uint64_t)digit; digits = 1; gap = 0;
+}
+if (!digits || gap || a != b) return F_int64_t_err(zam_message("invalid integer: ", p0));
+if (!negative) return F_int64_t_ok((int64_t)value);
+return F_int64_t_ok(value == (uint64_t)INT64_MAX + 1 ? INT64_MIN : -(int64_t)value);"#,
+    },
+    // `pow(a, b, m)`：余数的符号跟着 m，指数是负数时用 a 模 m 的逆，同 Python。
+    Builtin {
+        name: "std/core:pow_mod",
+        params: &[Type::Int, Type::Int, Type::Int],
+        result: Type::Int,
+        fallible: false,
+        body: r#"uint64_t m = p2 < 0 ? 0 - (uint64_t)p2 : (uint64_t)p2, base, r, exponent;
+if (!m) { zam_panic_one("pow() 3rd argument cannot be 0"); exit(1); }
+base = (p0 < 0 ? 0 - (uint64_t)p0 : (uint64_t)p0) % m;
+if (p0 < 0 && base) base = m - base;
+exponent = p1 < 0 ? 0 - (uint64_t)p1 : (uint64_t)p1;
+if (p1 < 0) {
+    // 扩展欧几里得：系数的绝对值不超过 m。
+    uint64_t a = base, b = m, x = 1 % m, y = 0;
+    while (b) {
+        uint64_t q = a / b, t = a % b, used = zam_mul_mod(q % m, y, m);
+        a = b; b = t;
+        t = x >= used ? x - used : x + (m - used);
+        x = y; y = t;
+    }
+    if (a != 1) { zam_panic_one("base is not invertible for the given modulus"); exit(1); }
+    base = x;
+}
+for (r = 1 % m; exponent; exponent >>= 1) {
+    if (exponent & 1) r = zam_mul_mod(r, base, m);
+    if (exponent > 1) base = zam_mul_mod(base, base, m);
+}
+return p2 < 0 && r ? -(int64_t)(m - r) : (int64_t)r;"#,
+    },
     // `range(a, b, step)` 一共几个数。step 是 0 时停下，同 Python。
     Builtin {
         name: "std/core:range_count",
@@ -3743,8 +3909,8 @@ return c;"#,
         params: &[Type::Float, Type::Float],
         result: Type::Float,
         fallible: false,
-        // 与 math.min 一样用 fmin：一边是 NaN 时返回另一边。
-        body: "return fmin(p0, p1);",
+        // 同 Python：后面的更小才换成后面的，所以有 NaN 时留下前面的（math.min 返回不是 NaN 的那个）。
+        body: "if (p1 < p0) return p1; return p0;",
     },
     Builtin {
         name: "std/core:max",
@@ -3758,7 +3924,7 @@ return c;"#,
         params: &[Type::Float, Type::Float],
         result: Type::Float,
         fallible: false,
-        body: "return fmax(p0, p1);",
+        body: "if (p1 > p0) return p1; return p0;",
     },
     Builtin {
         name: "std/core:pow",
@@ -5942,8 +6108,8 @@ fn comparable_list_helpers(elem: Elem) -> String {
     };
     // `xs.sum()`：整数求和与 `+` 一样检查溢出。
     let sum = match elem {
-        Elem::Int | Elem::Byte => format!("static int64_t sum{l}({l} *l) {{ int64_t s = 0; size_t i; for (i = 0; i < l->len; i++) s = add(s, l->data[i]); return s; }}\n"),
-        Elem::Float => format!("static double sum{l}({l} *l) {{ double s = 0.0; size_t i; for (i = 0; i < l->len; i++) s += l->data[i]; return s; }}\n"),
+        Elem::Int | Elem::Byte | Elem::Bool => format!("static int64_t sum{l}({l} *l) {{ int64_t s = 0; size_t i; for (i = 0; i < l->len; i++) s = add(s, l->data[i]); return s; }}\n"),
+        Elem::Float => format!("static double sumfrom{l}({l} *l, double s) {{ size_t i; for (i = 0; i < l->len; i++) s += l->data[i]; return s; }}\nstatic double sum{l}({l} *l) {{ return sumfrom{l}(l, 0.0); }}\n"),
         _ => String::new(),
     };
     let sort = merge_sort(
@@ -8442,6 +8608,7 @@ impl<'a> Generator<'a> {
             "$stride" => "stride",
             crate::desugar::EXTEND => "extendby",
             crate::compiler::SWAP => "swap",
+            crate::compiler::SUM_FROM => "sumfrom",
             other => other,
         };
         let call = format!("{name}{}({})", ctype(container), values.join(", "));

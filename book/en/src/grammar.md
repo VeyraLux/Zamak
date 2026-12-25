@@ -282,7 +282,7 @@ See [Calling C](c-libraries.md).
 | `std/ui` | Windows with native controls; see [Windows and controls](gui.md) |
 | `std/hashlib`, `std/base64` | SHA-256, SHA-1, MD5, HMAC; base64 |
 
-Python builtins available without an import: `len`, `abs`, `min`, `max`, `sum`, `sorted`, `any`, `all`, `enumerate`, `zip`, `reversed`, `range`, `list`, `set`, `dict`, `str`, `int`, `float`, `ord`, `chr`, `input`, `print`.
+Python builtins available without an import: `len`, `abs`, `round`, `divmod`, `pow`, `hex`, `oct`, `bin`, `min`, `max`, `sum`, `sorted`, `any`, `all`, `enumerate`, `zip`, `reversed`, `range`, `list`, `set`, `dict`, `str`, `int`, `float`, `ord`, `chr`, `input`, `print`.
 
 See [Standard library](standard-library.md).
 

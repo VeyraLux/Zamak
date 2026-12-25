@@ -12,7 +12,7 @@ use std::time::Instant;
 
 pub type Result<T> = std::result::Result<T, String>;
 static TEMP_ID: AtomicU64 = AtomicU64::new(0);
-const VERSION: &str = concat!("zam-", env!("CARGO_PKG_VERSION"), "-native-c-106");
+const VERSION: &str = concat!("zam-", env!("CARGO_PKG_VERSION"), "-native-c-107");
 
 pub fn hash(parts: &[&[u8]]) -> String {
     let mut digest = Sha256::new();
@@ -2112,40 +2112,84 @@ impl Project {
                 };
                 *expr = call;
             }
+            // `round(x, 2)`、`divmod(a, b)`、`pow(a, b, m)`、`hex(n)`、`int("ff", 16)`：先按 Python 的
+            // 参数名归位，再按实参个数选内建函数；整数还是小数由 `overload` 和 desugar 看类型决定。
+            Expr::Call(name, args)
+                if compiler::NUMBER_BUILTINS
+                    .iter()
+                    .any(|(known, count, ..)| known == name && *count == args.len())
+                    && self.resolve(module, name).is_err() =>
+            {
+                let (_, _, params, target) = compiler::NUMBER_BUILTINS
+                    .iter()
+                    .find(|(known, count, ..)| known == name && *count == args.len())
+                    .expect("guarded");
+                compiler::bind_builtin(name, args, params)?;
+                for arg in args.iter_mut() {
+                    self.resolve_expr(module, locals, arg)?;
+                }
+                *name = (*target).to_owned();
+            }
+            // 实参个数不对：说出正确的写法，而不是“未知的函数 round”。
+            Expr::Call(name, args)
+                if compiler::builtin_usage(name, args.len()).is_some()
+                    && self.resolve(module, name).is_err() =>
+            {
+                return Err(compiler::builtin_usage(name, args.len()).unwrap_or_default());
+            }
+            // `max(a, b, c)`：两个两个地比，相等时留下前面的，同 Python。
+            Expr::Call(name, args)
+                if matches!(name.as_str(), "min" | "max")
+                    && args.len() > 2
+                    && args.iter().all(|arg| compiler::keyword_arg(arg).is_none())
+                    && self.resolve(module, name).is_err() =>
+            {
+                let last = args.pop().expect("three or more");
+                let rest = Expr::Call(name.clone(), std::mem::take(args));
+                *args = vec![rest, last];
+                self.resolve_expr(module, locals, expr)?;
+            }
             // Python 的内置函数：`len(x)` 是 `x.len()`，`str(x)` 是 `"{x}"`，`sum(xs)`、`sorted(xs)`、
             // 只给一个列表的 `min(xs)`/`max(xs)` 是列表方法。本模块自己定义了同名函数时用自己的。
             Expr::Call(name, args)
-                if args.len() == 1
+                if (args.len() == 1
                     && matches!(
                         name.as_str(),
                         "len" | "str" | "sum" | "sorted" | "min" | "max"
                     )
+                    || args.len() == 2 && name == "sum")
                     && self.resolve(module, name).is_err() =>
             {
-                let method = name.clone();
+                let mut method = name.clone();
+                if args.len() == 2 {
+                    compiler::bind_builtin(name, args, &["iterable", "start"])?;
+                    method = compiler::SUM_FROM.to_owned();
+                }
                 let mut arg = args.remove(0);
                 self.resolve_expr(module, locals, &mut arg)?;
+                self.resolve_args(module, locals, args)?;
+                let args = std::mem::take(args);
                 *expr = match (method.as_str(), arg) {
                     ("str", arg) => Expr::Format(vec![arg]),
                     (_, Expr::Variable(local)) if locals.contains(&local) => {
-                        Expr::Method(local, method, Vec::new())
+                        Expr::Method(local, method, args)
                     }
                     (_, Expr::Field(local, field)) if locals.contains(&local) => {
-                        Expr::Method(format!("{local}.{field}"), method, Vec::new())
+                        Expr::Method(format!("{local}.{field}"), method, args)
                     }
                     // `len(rows[0])`、`sum(items[i].vals)`：同 `rows[0].len()`，借用元素而不是把内层
                     // 容器取出来（取出来会报 cannot move a list out of rows[..]）。
                     (_, Expr::Index(path, index))
                         if locals.contains(path.split('.').next().unwrap_or(&path)) =>
                     {
-                        Expr::ElementMethod(path, index, String::new(), method, Vec::new())
+                        Expr::ElementMethod(path, index, String::new(), method, args)
                     }
                     (_, Expr::IndexField(path, index, field))
                         if locals.contains(path.split('.').next().unwrap_or(&path)) =>
                     {
-                        Expr::ElementMethod(path, index, field, method, Vec::new())
+                        Expr::ElementMethod(path, index, field, method, args)
                     }
-                    (_, arg) => Expr::Chain(Box::new(arg), method, Vec::new()),
+                    (_, arg) => Expr::Chain(Box::new(arg), method, args),
                 };
             }
             // `abs`/`min`/`max`/`copy`/`int`/`float`/`input`/`chr`/`ord`：全局内建函数；本模块自己定义了同名函数时用自己的。

@@ -1,0 +1,16 @@
+# Python 的数字内置函数：round、divmod、pow、hex、oct、bin，几个值的 min/max，带起始值的 sum。
+fn clock(seconds: i64) -> string:
+    let minutes, rest = divmod(seconds, 60)
+    f"{minutes}:{rest:02}"
+
+fn main() -> !string:
+    # 正好在中间时取偶数；带位数时按小数的精确值取，2.675 其实比 2.675 小一点。
+    print(round(2.5), round(3.5), round(-0.4))
+    print(round(2.675, 2), round(1234.5, -2), round(1250, -2))
+    print(clock(3725), divmod(-7, 2), divmod(7.5, 2))
+    print(pow(2, 10), pow(3, 200, 13), pow(3, -1, 11))
+    print(hex(255), oct(8), bin(-5))
+    print(int("ff", 16)?, int("0b101", 0)?)
+    print(max(3, 9, 4), min("pear", "apple", "fig"))
+    let prices = [19.99, 5.01]
+    print(sum(prices, 10.0), sum(p > 6.0 for p in prices))

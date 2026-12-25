@@ -10,7 +10,7 @@ Zamak keeps Python's names and rules wherever it can. This appendix lists what s
 - Chained comparisons: `0 <= i < len(xs)`.
 - Several assignments at once: `a, b = b, a + b`, `xs[i], xs[j] = xs[j], xs[i]`.
 - `/` always gives a float, `//` is floor division, `%` takes the sign of the divisor, and `**` is a power.
-- `len`, `str`, `int`, `float`, `abs`, `min`, `max`, `sum`, and `sorted`, including `key=` and `reverse=`: `sorted(people, key=fn(p): p.age, reverse=True)`.
+- `len`, `str`, `int`, `float`, `abs`, `round`, `divmod`, `pow`, `hex`, `oct`, `bin`, `min`, `max`, `sum`, and `sorted`, including `key=` and `reverse=`: `sorted(people, key=fn(p): p.age, reverse=True)`.
 - `t[0]` and `t[-1]` read an item of a tuple. The index has to be a plain number, because each item can have its own type.
 - Tuples and lists compare item by item, so `(1, "b") < (1, "c")`, `sorted(pairs)`, and `key=fn(p): (-p.age, p.name)` work as in Python. So does `(r, c) in seen`.
 - `print(*xs)`, `[*xs, y]`, `{*xs, y}`, and `{**a, "k": v}`. `f(*xs)` is an error for other functions, because they take a fixed number of arguments.

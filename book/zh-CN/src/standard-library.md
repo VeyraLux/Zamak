@@ -14,9 +14,14 @@
 | `len(x)` | 字符串的字符数，或列表、字典的元素数。 |
 | `str(x)` | 把值转成文字，与 `"{x}"` 相同。 |
 | `int(x)`、`float(x)` | 转换数字，或解析文字（可能失败）。 |
-| `abs(x)`、`min(a, b)`、`max(a, b)` | 绝对值、较小值、较大值。 |
+| `abs(x)` | 绝对值。 |
+| `min(a, b, ...)`、`max(a, b, ...)` | 两个或更多同类型的值里最小、最大的。和 `f64` 放在一起的整数字面量按小数算，`0` 就是 `0.0`。 |
+| `round(x)`、`round(x, 2)` | 取整，或保留几位小数。正好在中间时取偶数那一边。 |
+| `divmod(a, b)` | `(a // b, a % b)`。 |
+| `pow(a, b)`、`pow(a, b, m)` | `a ** b`，以及不产生大数的 `a ** b % m`。 |
+| `hex(n)`、`oct(n)`、`bin(n)`、`int(text, 16)` | 转成 `0xff` 这样的文字，再转回来（可能失败）。 |
 | `ord(ch)`、`chr(n)` | 单个字符的码点；码点对应的字符。 |
-| `min(xs)`、`max(xs)`、`sum(xs)`、`sorted(xs)` | 统计或排序一个列表。 |
+| `min(xs)`、`max(xs)`、`sum(xs)`、`sum(xs, start)`、`sorted(xs)` | 统计或排序一个列表。`bool` 列表的和是 `True` 的个数。 |
 | `sorted(xs, key=f, reverse=True)`、`min(xs, key=f)`、`max(xs, key=f)` | 按 `f` 返回的键排序或挑选，与 Python 相同。`xs.sort(key=f, reverse=True)` 就地排序。键是元组时（如 `key=fn(p): (-p.age, p.name)`）依次按每一项排序。 |
 | `copy(&x)` | 深复制。 |
 

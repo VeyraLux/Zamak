@@ -14,9 +14,14 @@ These have no module name:
 | `len(x)` | Characters in a string, or items in a list or map. |
 | `str(x)` | Convert a value to its text, as `"{x}"` does. |
 | `int(x)`, `float(x)` | Convert numbers, or parse text (can fail). |
-| `abs(x)`, `min(a, b)`, `max(a, b)` | Absolute value, smaller, larger. |
+| `abs(x)` | Absolute value. |
+| `min(a, b, ...)`, `max(a, b, ...)` | The smallest or largest of two or more values of the same type. Next to an `f64`, a literal such as `0` counts as `0.0`. |
+| `round(x)`, `round(x, 2)` | Round to an integer, or to a number of decimals. A value exactly halfway goes to the even neighbor. |
+| `divmod(a, b)` | `(a // b, a % b)`. |
+| `pow(a, b)`, `pow(a, b, m)` | `a ** b`, and `a ** b % m` without a large intermediate result. |
+| `hex(n)`, `oct(n)`, `bin(n)`, `int(text, 16)` | Text such as `0xff`, and back (can fail). |
 | `ord(ch)`, `chr(n)` | The code point of a one-character string, and the character for a code point. |
-| `min(xs)`, `max(xs)`, `sum(xs)`, `sorted(xs)` | Summarize or sort a list. |
+| `min(xs)`, `max(xs)`, `sum(xs)`, `sum(xs, start)`, `sorted(xs)` | Summarize or sort a list. The sum of a list of `bool` counts the `True` items. |
 | `sorted(xs, key=f, reverse=True)`, `min(xs, key=f)`, `max(xs, key=f)` | Sort a list, or pick from it, by the key `f` returns, as in Python. `xs.sort(key=f, reverse=True)` sorts in place. A tuple key, such as `key=fn(p): (-p.age, p.name)`, sorts by each item in turn. |
 | `copy(&x)` | Deep copy. |
 
