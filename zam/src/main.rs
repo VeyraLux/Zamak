@@ -1,3 +1,4 @@
+mod collections;
 mod compiler;
 mod desugar;
 mod doc;
@@ -705,7 +706,27 @@ fn classify(message: &str) -> (&'static str, &'static str, Option<&'static str>)
     if message.contains("unsupported set literal") || message.contains("unsupported map key type") {
         return ("ZM200", "type", None);
     }
-    if message.contains("cannot assign to a slice") {
+    // 报错里已经写了怎么改。
+    if message.contains("inside the dict") {
+        return ("ZM422", "ownership", None);
+    }
+    if [
+        "get does not store its default",
+        "get(k) without a default",
+        "dict.fromkeys",
+        "del removes an item",
+        "update changes the dict or set",
+        "update takes a",
+        "merges two dicts",
+        "needs a set on both sides",
+        "does not work on dicts",
+    ]
+    .iter()
+    .any(|text| message.contains(text))
+    {
+        return ("ZM200", "type", None);
+    }
+    if message.contains("cannot assign to a slice") || message.contains("cannot delete a slice") {
         return ("ZM900", "unsupported", None);
     }
     if message.contains("a string cannot be changed in place") {

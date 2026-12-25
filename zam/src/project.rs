@@ -12,7 +12,7 @@ use std::time::Instant;
 
 pub type Result<T> = std::result::Result<T, String>;
 static TEMP_ID: AtomicU64 = AtomicU64::new(0);
-const VERSION: &str = concat!("zam-", env!("CARGO_PKG_VERSION"), "-native-c-109");
+const VERSION: &str = concat!("zam-", env!("CARGO_PKG_VERSION"), "-native-c-111");
 
 pub fn hash(parts: &[&[u8]]) -> String {
     let mut digest = Sha256::new();
@@ -1595,7 +1595,9 @@ impl Project {
                         // `for a, b in shop.items():`，shop 是模块：调用它的 items 函数。
                         let mut call = compiler::items_call(a, b, &path, nested);
                         if let (Instruction::Let(_, _, _, value), _) = &mut call[0] {
-                            *value = Expr::Call(format!("{path}.items"), Vec::new());
+                            if let Expr::Method(_, method, _) = &value {
+                                *value = Expr::Call(format!("{path}.{method}"), Vec::new());
+                            }
                         }
                         body.splice(index..=index, call);
                         index += 1;
@@ -2078,6 +2080,9 @@ impl Project {
                 *name = "std/core:bytes_literal".into();
             }
             // `assert` 展开出的报错调用：报错前面补上模块文件路径。
+            Expr::Call(name, _) if name == compiler::FROM_KEYS => {
+                return Err("dict.fromkeys(keys) gives every key the value None, and None has no type here; give a value, such as dict.fromkeys(keys, 0), or write list(dict.fromkeys(xs)) to drop duplicates".into())
+            }
             Expr::Call(name, args) if name == "$assert" => {
                 *name = "std/core:assert_failed".into();
                 if let Some(Expr::Format(parts)) = args.first_mut() {

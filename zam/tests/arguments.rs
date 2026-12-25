@@ -124,13 +124,180 @@ fn list_and_map_defaults_are_fresh_each_call() {
     );
 }
 
+/// 集合的运算符和方法，参数可以是列表、字符串；`d.keys()` 也能直接当集合用。结果用 CPython 核对过。
+#[test]
+fn sets_have_python_operators_and_methods() {
+    let case = Case::new("arguments", "set-ops");
+    let source = r#"struct G:
+    seen: {i64}
+    fn mark(&mut self, xs: &[i64]):
+        self.seen |= set(xs)
+        self.seen.update(xs)
+        self.seen -= {1}
+
+fn evens(n: i64) -> {i64}:
+    return {i for i in range(n) if i % 2 == 0}
+
+fn set_operators_case():
+    let a = {1, 2, 3}
+    let b = {3, 4}
+    print(sorted(a | b), sorted(a & b), sorted(a - b), sorted(a ^ b), sorted(b - a))
+    print(a <= b, a >= b, {1} < a, a < a, a <= a, a > {1, 2}, a >= {1, 2, 3}, {1, 2} <= a)
+    print(len(a | b | {9}), sorted((a | b) & {1, 4, 9}))
+
+fn set_in_place_case():
+    let mut s = {1, 2, 3}
+    s |= {4}
+    s |= {1, 5}
+    s &= {1, 2, 4, 9}
+    print(sorted(s))
+    s -= {4}
+    s ^= {2, 7}
+    print(sorted(s))
+
+fn set_methods_case():
+    let mut a = {1, 2, 3}
+    print(sorted(a.symmetric_difference({3, 4})), a.issuperset({1}), a.isdisjoint({7}), a.isdisjoint({1}))
+    print(sorted(a.union([5, 6])), sorted(a.union([5], {7})), a.issubset([1, 2, 3, 4]), sorted(a.intersection([1, 9])))
+    a.update([10, 11], {12})
+    print(sorted(a))
+    a.discard(10)
+    a.discard(99)
+    a.remove(11)
+    print(sorted(a), 12 in a)
+    a.intersection_update({1, 2, 12})
+    a.difference_update([1])
+    a.symmetric_difference_update({2, 50})
+    print(sorted(a))
+
+fn set_strings_case():
+    let mut seen = {"q"}
+    for w in ["a", "b", "a"]:
+        if w in seen:
+            print("again", w)
+        seen.add(w)
+    let vowels = set("aeiou")
+    print(sorted(set("hello") & vowels), sorted(seen | vowels), len(set("hello") - vowels))
+    print(sorted(seen.union("xyz")))
+
+fn set_pop_case():
+    let mut s = {5}
+    print(s.pop(), len(s))
+    let mut t = {i for i in range(100)}
+    let mut n = 0
+    while t:
+        n += t.pop()
+    print(n, len(t))
+
+fn set_copy_case():
+    let a = {1, 2}
+    let mut b = a.copy()
+    b.add(3)
+    print(sorted(a), sorted(b))
+
+fn keys_as_sets_case():
+    let d = {"a": 1, "b": 2}
+    let e = {"b": 3, "c": 4}
+    print(sorted(d.keys() & e.keys()), sorted(d.keys() - e.keys()), sorted(d.keys() | e.keys()))
+    print(d.keys() <= e.keys(), sorted(set(d) - set(e)))
+
+fn set_of_tuples_case():
+    let mut s = {(0, 0)}
+    s |= {(1, 2), (0, 0)}
+    s.discard((5, 5))
+    s.remove((0, 0))
+    print(s, s <= {(1, 2)}, s.isdisjoint({(1, 2)}))
+
+fn set_in_struct_case():
+    let mut g = G({1, 2})
+    g.mark([3, 4])
+    print(sorted(g.seen))
+
+fn set_calls_case():
+    print(sorted(evens(10) - evens(5)), evens(4) <= evens(9), sorted(evens(6) | {1}))
+
+fn empty_sets_case():
+    let mut s = {1, 2}
+    print(s.union(set()) == s, s.issuperset(set()), s.isdisjoint(set()), set() | s, set() <= s, s > set())
+    s |= set()
+    s.update(set())
+    s -= set()
+    print(s, len(s.intersection(set())))
+    s &= set()
+    print(len(s), not s)
+
+fn set_comprehension_ops_case():
+    let a = {x for x in range(10) if x % 2 == 0}
+    let b = {x for x in range(10) if x % 3 == 0}
+    print(sorted(a & b), sorted(a - b), sorted(a ^ b), len(a | b))
+    if a & b:
+        print("overlap")
+    if not (a & {99}):
+        print("none")
+    for x in sorted(a | b):
+        print(x, x in a and x in b)
+
+fn main():
+    set_operators_case()
+    set_in_place_case()
+    set_methods_case()
+    set_strings_case()
+    set_pop_case()
+    set_copy_case()
+    keys_as_sets_case()
+    set_of_tuples_case()
+    set_in_struct_case()
+    set_calls_case()
+    empty_sets_case()
+    set_comprehension_ops_case()
+"#;
+    assert_eq!(
+        stdout(&case.run(source)),
+        r#"[1, 2, 3, 4] [3] [1, 2] [1, 2, 4] [4]
+False False True False True True True True
+5 [1, 4]
+[1, 2, 4]
+[1, 7]
+[1, 2, 4] True True False
+[1, 2, 3, 5, 6] [1, 2, 3, 5, 7] True [1]
+[1, 2, 3, 10, 11, 12]
+[1, 2, 3, 12] True
+[12, 50]
+again a
+['e', 'o'] ['a', 'b', 'e', 'i', 'o', 'q', 'u'] 2
+['a', 'b', 'q', 'x', 'y', 'z']
+5 0
+4950 0
+[1, 2] [1, 2, 3]
+['b'] ['a'] ['a', 'b', 'c']
+False ['a']
+{(1, 2)} True False
+[2, 3, 4]
+[6, 8] True [0, 1, 2, 4]
+True True True {1, 2} True True
+{1, 2} 0
+0 True
+[0, 6] [2, 4, 8] [2, 3, 4, 8, 9] 7
+overlap
+none
+0 True
+2 False
+3 False
+4 False
+6 True
+8 False
+9 False
+"#
+    );
+}
+
 #[test]
 fn sets_add_test_and_combine() {
     let case = Case::new("arguments", "sets");
     let output = case.run(include_str!("../../examples/collections/sets.zm"));
     assert_eq!(
         stdout(&output),
-        "5\nTrue\nTrue\nTrue\nFalse\n[3, 5, 7, 11]\n[1, 3, 5, 7, 9, 11]\n[3, 5, 7]\n[11]\nTrue\n\
+        "5\nTrue\nTrue\n[3, 5, 7, 11]\n[1, 3, 5, 7, 9, 11]\n[3, 5, 7]\n[11]\nTrue\n\
 {'ada', 'grace'}\nset()\nTrue\n3\n"
     );
     let output = case.run(

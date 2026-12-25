@@ -354,10 +354,11 @@ True
 ```
 
 - `m[k] = v` 插入或替换。
-- `m[k]` 读取，键不存在时程序会停下。`m.get(k, default)` 在键不存在时返回 `default`。
-- `k in m` 和 `m.contains(k)` 判断键是否存在，`m.remove(k)` 返回是否删掉了一个键。
-- `m.keys()` 和 `m.values()` 按插入顺序返回列表。
-- `{**a, **b, "k": 1}` 用别的字典拼出一个新字典，键重复时后面的值算数。
+- `m[k]` 读取，键不存在时程序会停下。`m.get(k, default)` 在键不存在时给出 `default`。`m.get(k)` 在键不存在时给出 `None`，所以它的类型是 `Option`。
+- `k in m` 和 `m.contains(k)` 判断键是否存在。
+- `del m[k]` 删掉一个键。`m.pop(k)` 删掉它并返回它的值；`m.pop(k, default)` 在键不存在时给出 `default`。`m.popitem()` 取走最后一对。`m.remove(k)` 返回是否删掉了一个键。
+- `m.keys()`、`m.values()`、`m.items()` 按插入顺序返回列表。`for v in m.values()` 和 `for k, v in m.items()` 直接走字典本身，不会建列表。
+- `a | b` 和 `{**a, **b, "k": 1}` 用别的字典拼出一个新字典，键重复时后面的值算数。`a |= b` 和 `a.update(b)` 直接改 `a`。
 
 用 `for k in m` 遍历键，用 `for k, v in m.items()` 同时遍历键和值。要就地修改值，写 `for k, v in &mut m`。
 
@@ -379,23 +380,26 @@ fn main():
 
 ### 分组
 
-字典的值可以是列表：
+字典的值可以是列表。`m.setdefault(k, [])` 给出 `k` 下面的列表，键不存在时先存一个空的进去：
 
 ```zamak
 fn main():
-    let words: [string] = ["apple", "avocado", "banana", "blueberry", "cherry"]
     let mut by_letter: {string: [string]} = {}
-    for w in words:
-        let letter = w[0]
-        if letter not in by_letter:
-            by_letter[letter] = []
-        by_letter[letter].push(w)
-    println(by_letter)
+    for w in ["apple", "avocado", "banana", "cherry"]:
+        by_letter.setdefault(w[0], []).append(w)
+    print(by_letter)
+    print(by_letter.get("a", []), len(by_letter.get("z", [])))
+    for w in by_letter.get("b", []):
+        print(w)
 ```
 
 ```text
-{'a': ['apple', 'avocado'], 'b': ['banana', 'blueberry'], 'c': ['cherry']}
+{'a': ['apple', 'avocado'], 'b': ['banana'], 'c': ['cherry']}
+['apple', 'avocado'] 0
+banana
 ```
+
+`m.get(k, [])` 给出的是字典里的那个列表，不复制，可以读、可以遍历。它不会把默认值存进去，所以往它的结果里加东西会报错，报错里写着该用的 `setdefault`。想要自己的一份，写 `let mut row = copy(m.get(k, []))`。
 
 ### 用元组当键
 
@@ -440,7 +444,7 @@ fn main():
     println("kiwi" in seen)
     println(sorted(seen))
     let fruit = {"kiwi", "mango"}
-    println(sorted(seen.intersection(fruit)))
+    println(sorted(seen & fruit), sorted(seen | fruit))
     let empty: {i64} = {}
     println(empty)
 ```
@@ -449,13 +453,15 @@ fn main():
 3
 True
 ['apple', 'kiwi', 'plum']
-['kiwi']
+['kiwi'] ['apple', 'kiwi', 'mango', 'plum']
 set()
 ```
 
-- `s.add(x)` 加入；`s.remove(x)` 和 `s.discard(x)` 删除，返回原来在不在。
+- `s.add(x)` 加入一个值，`s.update(xs)` 加入几个。`s.discard(x)` 删掉一个值，不在里面就什么也不做；`s.remove(x)` 也是删掉，但不在里面时程序会停下。`s.pop()` 取走一个值。
 - `x in s`、`len(s)`、`for x in s` 与字典的键一样用。集合没有下标，也没有顺序，要有序就用 `sorted(s)`。
-- `a.union(b)`、`a.intersection(b)`、`a.difference(b)` 得到新集合，`a.issubset(b)` 判断子集。
+- `a | b`、`a & b`、`a - b`、`a ^ b` 得到新集合：至少在一个里的、两个都有的、只在 `a` 里的、恰好在一个里的。`|=`、`&=`、`-=`、`^=` 直接改 `a`。`a <= b` 判断子集。
+- 方法 `union`、`intersection`、`difference`、`symmetric_difference`、`issubset`、`issuperset`、`isdisjoint` 做同样的事，参数还可以是列表和字符串：`seen.union(["fig"])`。
+- `d.keys() & e.keys()` 比较两个字典的键。
 - 空集合要写类型标注：`let s: {i64} = {}`。
 
 ## 元组

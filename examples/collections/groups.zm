@@ -1,0 +1,40 @@
+# 字典和集合的常用写法：分组、默认值、合并、删除、集合运算，写法和结果都同 Python。
+fn by_length(words: &[string]) -> {i64: [string]}:
+    let mut groups: {i64: [string]} = {}
+
+    for word in words:
+        groups.setdefault(len(word), []).append(word)
+
+    return groups
+
+fn main():
+    let groups = by_length(["pen", "cup", "lamp", "ink", "desk"])
+    print(groups)
+    print(groups.get(3, []), groups.get(9, []))
+
+    for word in groups.get(4, []):
+        print(word)
+
+    let defaults = {"color": "blue", "size": "m"}
+    let mut options = defaults | {"size": "xl"}
+    options.update({"fit": "slim"})
+    print(options, "fit" in defaults)
+
+    let color = options.pop("color")
+    let price = options.pop("price", "none")
+    print(color, price, options)
+    del options["fit"]
+
+    if options.get("fit") is None:
+        print("no fit in", options)
+
+    let red = {"ada", "bob", "cy"}
+    let blue = {"bob", "dee"}
+    print(sorted(red | blue), red & blue, sorted(red - blue), sorted(red ^ blue))
+    print({"bob"} <= red, red.isdisjoint({"eve"}))
+    let ages = {"ada": 36, "eve": 41}
+    print(ages.keys() & red, list(dict.fromkeys("hello")))
+    let mut queue = [5, 6, 7, 8]
+    del queue[0]
+    del queue[1:]
+    print(queue)

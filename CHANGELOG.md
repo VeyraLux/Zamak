@@ -9,6 +9,8 @@ and this file is the source for the text of each GitHub release.
 
 ### Breaking changes
 
+- **`s.remove(x)` and `s.discard(x)` of a set return nothing, and `s.remove(x)` stops the program when `x` isn't in the set**, as in Python. Both used to return whether `x` was there. Test it with `x in s` first, or use `s.discard(x)`. `m.remove(k)` of a dict still returns a `bool`.
+- **Adding or removing keys of `d` inside `for v in d.values()` is an error**, as it is in Python. The loop used to walk a copy of the values. To keep doing that, write `for v in list(d.values())`.
 - **`for k, v in d` over a dict is an error; write `for k, v in d.items()`.** Python loops over the keys and takes each key apart, so the short form means something else there. `for k, v in &mut d`, which changes the values in place, stays.
 - **`for i, x in xs` over a list is an error; write `for i, x in enumerate(xs)`.** In Python, two loop variables take each item apart, so `for a, b in [(1, 2), (3, 4)]` gives `1 2` and `3 4`. Zamak gave the index and the tuple instead, without a warning. Two names now split a tuple, as in Python, and over a list of anything else the compiler asks for `enumerate`. The same goes for strings. Maps don't change: `for k, v in m` still gives keys and values, and `m.items()` does too (#40).
 - **Values print exactly as in Python.** `println`, `str`, and interpolation show `True` and `False`, strings inside a list, map, tuple, or struct as Python's `repr` writes them (`['it', "it's"]`, `'\x1b'`), a one-item tuple as `(1,)`, bytes as `b'\x00a'`, and a struct as `Point(x=1, y=2)`, like a dataclass. They used to show `true`, `["it"]`, and `Point(x: 1, y: 2)`. JSON output is unchanged. A format on a `bool`, such as `f"{ok:>6}"`, is an error: Python prints `1` or `0` there, so write `{str(ok):>6}`.
@@ -25,6 +27,9 @@ and this file is the source for the text of each GitHub release.
 
 ### New
 
+- **Python's dict methods:** `d.get(k)`, `d.setdefault(k, []).append(x)`, `d.pop(k)`, `d.pop(k, default)`, `d.popitem()`, `d.update(other)`, `a | b`, `a |= b`, `dict(d)`, and `dict.fromkeys(keys, 0)`. `d.get(k, [])` and `d.get(a, {}).get(b, 0)` work for lists, sets, dicts, and structs inside a dict, and don't copy them. `d.values()` works for every value type, and `for v in d.values()` doesn't build a list. See `examples/collections/groups.zm`.
+- **Set operators and methods:** `|`, `&`, `-`, `^`, `<`, `<=`, `>`, `>=`, `|=`, `&=`, `-=`, `^=`, `pop`, `update`, `symmetric_difference`, `issuperset`, `isdisjoint`, and the `_update` methods. Methods take lists, strings, and several arguments: `a.union(xs, "abc")`. `d.keys() & e.keys()` works too.
+- **`del d[k]`, `del xs[i]`, and `del xs[1:3]`**, with several targets on one line and at any depth: `del grid[0][1]`.
 - **A loop body can assign to elements of the list or dict it walks:** `for i, x in enumerate(xs): xs[i] = x * 2`, `for k in d: d[k] += 1`, `grid[r][c] = "."` inside two nested `enumerate` loops, and `xs[i], xs[j] = xs[j], xs[i]`. As in Python, the loop variable keeps the old value. A method can also change other fields while it walks one: `for p in self.prices: self.total += p`. Adding or removing elements or keys is still an error.
 - **Strings, sets, dicts, and ranges work wherever Python takes something to loop over:** `sorted("cab")`, `max(d)`, `zip(a, b)` over two strings, `reversed(s)`, `", ".join(d)`, and `xs.extend("ab")`. These used to take only lists. `min` and `max` take `default=` for an empty list, and `default=None` gives an `Option`.
 - **`map` and `filter`**, as in Python: `sum(map(len, words))`, `list(map(str.strip, parts))`, `filter(None, xs)`. They work out one value at a time. A built-in function or a string method can be passed as a value, so `key=len`, `key=str.lower`, and `key=counts.get` work. See `examples/values/iterables.zm`.
@@ -485,6 +490,8 @@ this preview.
 
 ### 不兼容
 
+- **集合的 `s.remove(x)` 和 `s.discard(x)` 不再有返回值，`x` 不在集合里时 `s.remove(x)` 会让程序停下**，同 Python。以前两个都返回 `x` 原来在不在。要知道在不在，先写 `x in s`；不在乎在不在，就用 `s.discard(x)`。字典的 `m.remove(k)` 仍然返回 `bool`。
+- **在 `for v in d.values()` 里给 `d` 增删键会报错**，同 Python。以前这个循环走的是值的一份副本，想要原来的行为就写 `for v in list(d.values())`。
 - **对字典写 `for k, v in d` 会报错，请写 `for k, v in d.items()`。** Python 遍历的是键，两个名字会去拆每个键，和 Zamak 以前的意思不同。就地修改值的 `for k, v in &mut d` 保留。
 - **对列表写 `for i, x in xs` 会报错，请写 `for i, x in enumerate(xs)`。** 在 Python 里，两个循环变量是把每一项拆开，所以 `for a, b in [(1, 2), (3, 4)]` 得到 `1 2` 和 `3 4`；Zamak 以前给的是下标和整个元组，而且没有任何提示。现在两个名字拆开元组，同 Python；列表里是别的东西时，编译器会让你写 `enumerate`。字符串也一样。字典不变：`for k, v in m` 仍然给出键和值，`m.items()` 也可以（#40）。
 - **值打印出来与 Python 一字不差。** `println`、`str` 和插值显示 `True`、`False`；列表、字典、元组、结构体里的字符串写成 Python `repr` 的样子（`['it', "it's"]`、`'\x1b'`）；一项的元组是 `(1,)`；bytes 是 `b'\x00a'`；结构体是 `Point(x=1, y=2)`，与 dataclass 相同。以前显示 `true`、`["it"]`、`Point(x: 1, y: 2)`。JSON 输出不变。给 `bool` 写格式（如 `f"{ok:>6}"`）会报错：Python 在这里打印 `1` 或 `0`，所以写成 `{str(ok):>6}`。
@@ -501,6 +508,9 @@ this preview.
 
 ### 新增
 
+- **Python 的字典方法：** `d.get(k)`、`d.setdefault(k, []).append(x)`、`d.pop(k)`、`d.pop(k, 默认值)`、`d.popitem()`、`d.update(other)`、`a | b`、`a |= b`、`dict(d)`、`dict.fromkeys(keys, 0)`。字典里的值是列表、集合、字典、结构体时，也能写 `d.get(k, [])`、`d.get(a, {}).get(b, 0)`，不会复制。`d.values()` 不再限制值的类型，`for v in d.values()` 不会建列表。见 `examples/collections/groups.zm`。
+- **集合的运算符和方法：** `|`、`&`、`-`、`^`、`<`、`<=`、`>`、`>=`、`|=`、`&=`、`-=`、`^=`、`pop`、`update`、`symmetric_difference`、`issuperset`、`isdisjoint` 和几个 `_update` 方法。方法的参数可以是列表、字符串，也可以写几个：`a.union(xs, "abc")`。`d.keys() & e.keys()` 也行。
+- **`del d[k]`、`del xs[i]`、`del xs[1:3]`**，一行可以删几处，也能删里层的：`del grid[0][1]`。
 - **循环体里可以给正在走的列表或字典的元素赋值：** `for i, x in enumerate(xs): xs[i] = x * 2`、`for k in d: d[k] += 1`、两层 `enumerate` 里的 `grid[r][c] = "."`、`xs[i], xs[j] = xs[j], xs[i]`。同 Python，循环变量仍是原来的值。方法走一个字段时也能改别的字段：`for p in self.prices: self.total += p`。增删元素和加新键仍会报错。
 - **字符串、集合、字典和 range 可以用在 Python 收可遍历值的所有地方**：`sorted("cab")`、`max(d)`、两个字符串的 `zip(a, b)`、`reversed(s)`、`", ".join(d)`、`xs.extend("ab")`。以前这些只收列表。`min` 和 `max` 可以写 `default=`，空列表时用它；`default=None` 时结果是 `Option`。
 - **`map` 和 `filter`**，同 Python：`sum(map(len, words))`、`list(map(str.strip, parts))`、`filter(None, xs)`，一次算一个值。内置函数和字符串方法可以当值传，所以 `key=len`、`key=str.lower`、`key=counts.get` 都能用。见 `examples/values/iterables.zm`。

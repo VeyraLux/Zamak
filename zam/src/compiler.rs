@@ -246,7 +246,7 @@ fn joined_steps(mut steps: Vec<Expr>) -> Box<Expr> {
     })
 }
 /// 在元素 `path[index].field` 上再取一层下标。
-fn deeper(path: &str, index: Expr, field: &str, next: Expr) -> (String, Box<Expr>) {
+pub fn deeper(path: &str, index: Expr, field: &str, next: Expr) -> (String, Box<Expr>) {
     let mut steps = match index {
         Expr::Tuple(items) if stepped(path) => items,
         index => vec![index],
@@ -1483,15 +1483,20 @@ pub fn method_signature(receiver: Type, method: &str) -> Option<(bool, Vec<Type>
         // 集合：加入、删除、并交差、子集判断、排好序的列表；没有下标、get、keys、values。
         (Type::Map(key, SET), method) => match method {
             "add" => (true, vec![key.key_arg()], Type::Unit),
-            "remove" | "discard" => (true, vec![key.key_arg()], Type::Bool),
+            // 同 Python：没有这一项时，remove 停下，discard 什么也不做；都不返回值。
+            "remove" | "discard" => (true, vec![key.key_arg()], Type::Unit),
+            "pop" => (true, Vec::new(), key.ty()),
             "contains" => (false, vec![key.key_arg()], Type::Bool),
             "clear" => (true, Vec::new(), Type::Unit),
-            "union" | "intersection" | "difference" => (
+            "union" | "intersection" | "difference" | "symmetric_difference" => (
                 false,
                 vec![Type::MapRef(key, SET, false)],
                 Type::Map(key, SET),
             ),
-            "issubset" => (false, vec![Type::MapRef(key, SET, false)], Type::Bool),
+            // `a < b`、`a > b` 是 `$within`、`$above`。
+            "issubset" | "issuperset" | "isdisjoint" | "$within" | "$above" => {
+                (false, vec![Type::MapRef(key, SET, false)], Type::Bool)
+            }
             "sorted" => (false, Vec::new(), Type::List(key)),
             _ => return None,
         },
@@ -1501,6 +1506,8 @@ pub fn method_signature(receiver: Type, method: &str) -> Option<(bool, Vec<Type>
         // 见 rewrite_block），`remove(x)` 删掉第一个等于 x 的元素，没有时是运行时错误。
         (Type::List(elem), "pop") => (true, Vec::new(), elem.ty()),
         (Type::List(elem), "$pop_at") => (true, vec![Type::Int], elem.ty()),
+        // `del xs[a:b]`。
+        (Type::List(_), "$cut_out") => (true, vec![Type::Int, Type::Int], Type::Unit),
         (Type::List(_), "swap" | SWAP) => (true, vec![Type::Int, Type::Int], Type::Unit),
         (Type::List(elem), "insert") => (true, vec![Type::Int, elem.ty()], Type::Unit),
         (Type::List(_), "reverse" | "clear") => (true, Vec::new(), Type::Unit),
@@ -1541,15 +1548,30 @@ pub fn method_signature(receiver: Type, method: &str) -> Option<(bool, Vec<Type>
             (false, Vec::new(), Type::List(value))
         }
         (Type::Map(key, _), "contains") => (false, vec![key.key_arg()], Type::Bool),
-        // 结构体不能复制，`get` 的默认值语义对它不成立。
         // `grid[i][j]` 的读写：内层元素按值读（字符串得到副本），写入时替换。
         (Type::List(elem), "$at") if elem.comparable() => (false, vec![Type::Int], elem.ty()),
         (Type::Map(key, value), "$at") if value.comparable() => {
             (false, vec![key.key_arg()], value.ty())
         }
-        (Type::Map(key, value), "get") if value.copyable() => {
+        (Type::Map(key, value), "get") if value.copyable() || copied(value.ty()) => {
             (false, vec![key.key_arg(), value.ty()], value.ty())
         }
+        // 值是列表、字典或结构体：给出字典里那一个或默认值的只读借用。
+        (Type::Map(key, value), "get") => {
+            (false, vec![key.key_arg(), value.shared()], value.shared())
+        }
+        // `pop(k)`（见 rewrite_block）、`pop(k, 默认值)`、`del d[k]`。
+        (Type::Map(key, value), "$pop_at") => (true, vec![key.key_arg()], value.ty()),
+        (Type::Map(key, value), "pop") => (true, vec![key.key_arg(), value.ty()], value.ty()),
+        (Type::Map(key, _), "$drop_key") => (true, vec![key.key_arg()], Type::Unit),
+        // 按序号操作，见 collections.rs：找键是第几项（没有时 -1）、最后一项、找不到就放进去；
+        // 读出、取走第几项的值，读出它的键。
+        (Type::Map(key, _), "$find") => (false, vec![key.key_arg()], Type::Int),
+        (Type::Map(_, _), "$last") => (true, Vec::new(), Type::Int),
+        (Type::Map(key, value), "$settle") => (true, vec![key.key_arg(), value.ty()], Type::Int),
+        (Type::Map(_, value), "$held") => (false, vec![Type::Int], value.ty()),
+        (Type::Map(_, value), "$take") => (true, vec![Type::Int], value.ty()),
+        (Type::Map(key, _), "$key") => (false, vec![Type::Int], key.ty()),
         (Type::Map(key, _), "remove") => (true, vec![key.key_arg()], Type::Bool),
         (Type::Map(key, _), "keys") => (false, Vec::new(), Type::List(key)),
         _ => return None,
@@ -1579,13 +1601,10 @@ fn supported_methods(container: Type, method: &str) -> &'static str {
         _ if method.starts_with('$') => {
             "indexing twice, such as grid[i][j], reads i64, f64, bool and string elements; borrow deeper levels with for row in &grid"
         }
-        Type::Map(_, value) if method == "values" && !value.comparable() => {
-            "struct values cannot be copied; iterate the keys instead"
-        }
         Type::Map(_, SET) => {
-            "sets support len, add, remove, discard, contains, clear, union, intersection, difference, issubset and sorted"
+            "sets support len, add, remove, discard, pop, update, contains, clear, copy, union, intersection, difference, symmetric_difference, issubset, issuperset, isdisjoint and sorted"
         }
-        _ => "maps support len, contains, get, remove, keys, values, items and clear",
+        _ => "maps support len, contains, get, pop, popitem, setdefault, update, remove, keys, values, items, copy and clear",
     }
 }
 
@@ -1869,28 +1888,49 @@ pub fn copied_item(ty: Type) -> bool {
     ty.is_reference() && !is_text(ty) && !matches!(ty, Type::FuncRef(_))
 }
 
+/// `for v in x.values()` 里没人用的键、`dict(pairs)` 里的键：按 `x.items()` 那样走字典，x 不是字典时
+/// 各有各的走法，见 `items_call`。
+const VALUES: &str = "$values";
+const PAIRS: &str = "$pairs";
+
 /// `for k, v in x.items()`，x 不是字典：改写成先调用 `x.items()`，再走它返回的列表。
+/// `for v in x.values()` 先调用 `x.values()`；`dict(x)` 的 x 本身就是一列键值对。
 pub fn items_call(first: &str, second: &Option<String>, path: &str, body: &Block) -> Block {
     let hidden = format!("$for_{first}");
     let at = body
         .first()
         .map_or(SourcePosition::default(), |(_, at)| *at);
+    let each = |first: &str, second: &Option<String>, path: &str| {
+        let (first, second) = (first.to_owned(), second.clone());
+        Instruction::Each(
+            first,
+            second,
+            path.to_owned(),
+            false,
+            Walk::Each,
+            body.clone(),
+        )
+    };
+    if first.starts_with(PAIRS) {
+        return vec![(each(first, second, path), at)];
+    }
+    if first.starts_with(VALUES) {
+        let call = Expr::Method(path.into(), "values".into(), Vec::new());
+        let item = second.as_deref().expect("the value");
+        return vec![
+            (Instruction::Let(hidden.clone(), false, None, call), at),
+            (each(item, &None, &hidden), at),
+        ];
+    }
     let call = Expr::Method(path.into(), "items".into(), Vec::new());
     vec![
         (Instruction::Let(hidden.clone(), false, None, call), at),
-        (
-            Instruction::Each(
-                first.into(),
-                second.clone(),
-                hidden,
-                false,
-                Walk::Each,
-                body.clone(),
-            ),
-            at,
-        ),
+        (each(first, second, &hidden), at),
     ]
 }
+
+/// `dict.fromkeys(xs)`，实参是收成集合的键。
+pub const FROM_KEYS: &str = "$fromkeys";
 
 /// 推导式最里层的 `$emit(值)`；`any`、`all` 看的是真假（`any(names)`）。
 fn emitted(kind: Collect, values: Vec<Expr>) -> Instruction {
@@ -6145,6 +6185,10 @@ fn assignment(target: Expr, value: Expr) -> Result<Instruction, String> {
         Expr::IndexField(local, index, field) => {
             Instruction::AssignIndexField(local, *index, field, value)
         }
+        target if crate::collections::assignable(&target) => {
+            let put = crate::collections::PUT.to_owned();
+            Instruction::Call(Expr::Chain(Box::new(target), put, vec![value]))
+        }
         _ => return Err("expected a variable, field or index before =".into()),
     })
 }
@@ -7602,6 +7646,10 @@ impl Parser {
             let value = self.gathered(&name)?;
             return self.after_call(value);
         }
+        if name == "dict.fromkeys" && !self.own.contains("dict") {
+            let value = self.keyed()?;
+            return self.after_call(value);
+        }
         if self.lazy_name(&name) {
             return Err(format!(
                 "{name}(...) gives its values one at a time; loop over it with for, or write list({name}(...)) to store them"
@@ -7895,6 +7943,16 @@ impl Parser {
         };
         Ok(Source::Map(target, Box::new(source), value))
     }
+    /// 见 `collections::hoisted`。
+    fn hoisted(
+        &mut self,
+        value: Expr,
+        kind: &str,
+        before: &mut Vec<Instruction>,
+        any: bool,
+    ) -> Expr {
+        crate::collections::hoisted(value, &mut || self.hidden(kind), before, any)
+    }
     /// 拼出循环。循环前要先算好的隐藏变量放进 `before`。
     fn walk(
         &mut self,
@@ -7914,7 +7972,29 @@ impl Parser {
                 .collect()
         };
         Ok(match (target, source) {
+            // `list(dict.fromkeys(xs))`：只看键，值是什么都一样。
+            (target, Source::Value(Expr::Call(name, mut set))) if name == FROM_KEYS => {
+                let set = Source::Value(set.remove(0));
+                return self.walk(target, set, body, at, before);
+            }
+            // `for v in d.values()`：直接在字典上走，不先把值复制成列表。
+            (target, Source::Value(value)) if crate::collections::values_of(&value).is_some() => {
+                let path = match crate::collections::values_of(&value).expect("guarded") {
+                    Expr::Borrow(path, _) => path,
+                    dict => {
+                        let dict = self.hoisted(dict, "for", before, true);
+                        let hidden = self.hidden("for");
+                        before.push(Instruction::Let(hidden.clone(), false, None, dict));
+                        hidden
+                    }
+                };
+                let item = self.named(target, &mut first);
+                let body = head(first, &mut body);
+                let key = self.hidden(&VALUES[1..]);
+                Instruction::Each(key, Some(item), path, false, Walk::Items, body)
+            }
             (target, Source::Value(value)) => {
+                let value = self.hoisted(value, "for", before, true);
                 let hidden = self.hidden("for");
                 before.push(Instruction::Let(hidden.clone(), false, None, value));
                 return self.walk(target, Source::Path(hidden, false), body, at, before);
@@ -7929,12 +8009,17 @@ impl Parser {
                 let second = items.pop().expect("two names");
                 let name = items.pop().expect("two names");
                 if let (Target::Name(name), Target::Name(second)) = (&name, &second) {
+                    // `dict(d)`：d 是字典时逐对复制。
+                    let walk = match name.starts_with(PAIRS) {
+                        true => Walk::Items,
+                        false => Walk::Each,
+                    };
                     return Ok(Instruction::Each(
                         name.clone(),
                         Some(second.clone()),
                         path,
                         mutable,
-                        Walk::Each,
+                        walk,
                         body,
                     ));
                 }
@@ -7952,6 +8037,7 @@ impl Parser {
                 let path = match *dict {
                     Source::Path(path, _) => path,
                     Source::Value(value) => {
+                        let value = self.hoisted(value, "for", before, true);
                         let hidden = self.hidden("for");
                         before.push(Instruction::Let(hidden.clone(), false, None, value));
                         hidden
@@ -7974,6 +8060,7 @@ impl Parser {
                 let (path, mutable) = match *inner {
                     Source::Path(path, mutable) => (path, mutable),
                     Source::Value(value) => {
+                        let value = self.hoisted(value, "for", before, true);
                         let hidden = self.hidden("for");
                         before.push(Instruction::Let(hidden.clone(), false, None, value));
                         (hidden, false)
@@ -8080,6 +8167,7 @@ impl Parser {
             Source::Value(value) => {
                 let hidden = self.hidden("for");
                 let value = std::mem::replace(value, Expr::Bool(false));
+                let value = self.hoisted(value, "for", before, true);
                 let value = Expr::Call(crate::desugar::SEQUENCE.into(), vec![value]);
                 before.push(Instruction::Let(hidden.clone(), false, None, value));
                 *source = Source::Path(hidden.clone(), false);
@@ -8219,7 +8307,7 @@ impl Parser {
         at: SourcePosition,
     ) -> Result<Expr, String> {
         let (target, values) = if kind == Collect::Map {
-            let (key, value) = (self.hidden("key"), self.hidden("value"));
+            let (key, value) = (self.hidden(&PAIRS[1..]), self.hidden("value"));
             (
                 Target::Tuple(vec![Target::Name(key.clone()), Target::Name(value.clone())]),
                 vec![Expr::Variable(key), Expr::Variable(value)],
@@ -8238,6 +8326,40 @@ impl Parser {
         let body = before.into_iter().map(|i| (i, at)).collect();
         let name = self.hidden("out");
         Ok(Expr::Collect(kind, name, body))
+    }
+    /// `dict.fromkeys(keys, value)`，左括号已经读掉。没写值时 Python 的值全是 None，看不出类型；
+    /// `list(dict.fromkeys(xs))` 这样只要键的，收成集合就行（集合也按放进去的顺序）。
+    fn keyed(&mut self) -> Result<Expr, String> {
+        let at = self.at();
+        let source = self.source(false, false)?;
+        let value = match self.symbol(',') && self.peek() != Some(&Token::Symbol(')')) {
+            true => Some(self.expr()?),
+            false => None,
+        };
+        self.expect(')')?;
+        let value = match value {
+            None => {
+                let keys = self.stored(Collect::Set, source, at)?;
+                return Ok(Expr::Call(FROM_KEYS.into(), vec![keys]));
+            }
+            Some(
+                Expr::Array(_) | Expr::MapLit(_) | Expr::SetLit(_) | Expr::Collect(..),
+            ) => return Err("dict.fromkeys would put the same value under every key, and in Python changing one would change them all; build each one, such as {k: [] for k in keys}".into()),
+            Some(value) => value,
+        };
+        let mut before = Vec::new();
+        let value = self.fixed(value, &mut before);
+        let key = self.hidden("key");
+        let value = match value {
+            value @ Expr::Variable(_) => Expr::Call("$copy".into(), vec![value]),
+            value => value,
+        };
+        let values = vec![Expr::Variable(key.clone()), value];
+        let body = vec![(emitted(Collect::Map, values), at)];
+        let looped = self.walk(Target::Name(key), source, body, at, &mut before)?;
+        before.push(looped);
+        let body = before.into_iter().map(|i| (i, at)).collect();
+        Ok(Expr::Collect(Collect::Map, self.hidden("out"), body))
     }
     /// `list(...)`、`set(...)`、`dict(...)`、`any(...)`、`all(...)`，左括号已经读掉。
     fn gathered(&mut self, name: &str) -> Result<Expr, String> {
@@ -9318,6 +9440,19 @@ impl Parser {
             ),
             _ => {}
         }
+        // `del d[k]`、`del xs[i], xs[j]`。`del` 不是保留字：后面紧跟一个名字才是这条语句。
+        if self.peek() == Some(&Token::Word("del".into()))
+            && matches!(self.tokens.get(self.position + 1), Some(Token::Word(_)))
+        {
+            self.take();
+            loop {
+                let target = crate::collections::deletion(self.expr()?)?;
+                if !self.symbol(',') {
+                    return Ok(Some(Instruction::Call(target)));
+                }
+                self.pending.push(Instruction::Call(target));
+            }
+        }
         Ok(Some(if self.keyword("if") {
             self.if_statement(imports, result)?
         } else if self.keyword("match") {
@@ -9422,7 +9557,13 @@ impl Parser {
                 ));
             }
             self.expect('=')?;
-            Instruction::Let(local, mutable, annotation, self.expr()?)
+            let mut value = self.expr()?;
+            if !mutable && annotation.is_none() {
+                let mut before = Vec::new();
+                value = self.hoisted(value, "got", &mut before, false);
+                self.pending.extend(before);
+            }
+            Instruction::Let(local, mutable, annotation, value)
         } else if self.keyword("return") {
             let expr = if matches!(
                 self.peek(),
@@ -9496,6 +9637,12 @@ impl Parser {
                         }
                         false => self.expr()?,
                     };
+                    if op != "**" && crate::collections::assignable(&expr) {
+                        let put = crate::collections::PUT.to_owned();
+                        let args = vec![value, Expr::Text(op)];
+                        let call = Expr::Chain(Box::new(expr), put, args);
+                        return Ok(Some(Instruction::Call(call)));
+                    }
                     let combined = match op.as_str() {
                         "**" => Expr::Call("$pow".into(), vec![expr.clone(), value]),
                         _ => Expr::Binary(op.clone(), Box::new(expr.clone()), Box::new(value)),
@@ -10612,7 +10759,7 @@ pub fn encode(module: &Module) -> Vec<u8> {
         .map(|(name, constant)| (name, constant.public, &constant.value))
         .collect();
     format!(
-        "ZAM-IR-48\n{declarations:?}\n{constants:?}\n{:?}\n{:?}\n{:?}\n",
+        "ZAM-IR-50\n{declarations:?}\n{constants:?}\n{:?}\n{:?}\n{:?}\n",
         module.type_names, module.imports, module.functions
     )
     .into_bytes()
@@ -11055,6 +11202,12 @@ impl<'a> Checker<'a> {
         ty: Type,
         loans: &mut BTreeMap<String, Type>,
     ) -> Result<(), String> {
+        // 字典的第几项，见 collections.rs。
+        if let Expr::Call(name, at) = key {
+            if name == crate::collections::ENTRY {
+                return self.expr(&at[0], Type::Int, loans);
+            }
+        }
         let source = match key {
             Expr::Variable(name) | Expr::Borrow(name, false) => {
                 let place = self.origin(name);
@@ -11483,6 +11636,16 @@ impl<'a> Checker<'a> {
         };
         Ok(ty.borrowable().map_or(ty, |(owned, _)| owned))
     }
+    /// `d.get(k, [])` 给出的是借用，要自己拥有的一份时得写 copy。
+    fn not_lent(&self, found: Type, expected: Type) -> Result<(), String> {
+        match found.borrowable() {
+            Some((owned, _)) if found.is_reference() && owned == expected => Err(
+                "borrow escape: get gives the value inside the dict, and it stays there; write copy(d.get(...)) to take a copy"
+                    .into(),
+            ),
+            _ => Ok(()),
+        }
+    }
     /// 只读使用一个值（比较、打印、复制）：变量、字段、元素与借用都不移动；
     /// 其他表达式（调用、字面量）求值成临时值，语句结束时释放。
     fn read(
@@ -11509,6 +11672,12 @@ impl<'a> Checker<'a> {
                 shared,
                 &mut loans.clone(),
             ),
+            // `d.get(k, [])` 本来就是借用。
+            _ if crate::collections::lent(self, expr)
+                || crate::collections::inner_borrow(self, expr) =>
+            {
+                self.expr(expr, shared, &mut loans.clone())
+            }
             _ => self.expr(expr, ty, loans),
         }
     }
@@ -11526,16 +11695,6 @@ impl<'a> Checker<'a> {
         };
         self.ordered_list(container, method)?;
         method_signature(ty, method).ok_or_else(|| {
-            if method == "get" && matches!(container, Type::Map(_, Elem::Record(_))) {
-                return format!(
-                    "unknown function {path}.get: struct values cannot be copied; check {path}.contains(k), then read {path}[k].field or borrow &{path}[k]"
-                );
-            }
-            if method == "get" && matches!(container, Type::Map(_, Elem::Nested(_))) {
-                return format!(
-                    "unknown function {path}.get: list and map values cannot be copied by get; check {path}.contains(k), then borrow &{path}[k] or call {path}[k].len()"
-                );
-            }
             let supported = supported_methods(container, method);
             format!("unknown function {path}.{method}: {supported}")
         })
@@ -12394,6 +12553,11 @@ impl<'a> Checker<'a> {
                 None if matches!(place, Expr::Borrow(..) | Expr::BorrowIndex(..)) => {
                     self.expr(&place, shared, &mut frame)?;
                 }
+                None if crate::collections::lent(self, side)
+                    || crate::collections::inner_borrow(self, side) =>
+                {
+                    self.expr(side, shared, &mut frame)?;
+                }
                 None => self.expr(side, ty, &mut frame)?,
             }
         }
@@ -12477,6 +12641,9 @@ impl<'a> Checker<'a> {
                 return self.expr(value, expected, loans);
             }
         }
+        if !expected.is_reference() && crate::collections::inner_borrow(self, expr) {
+            return Err(crate::collections::INNER_BORROW.into());
+        }
         if let Some(call) = self.string_call(expr)? {
             return self.expr(&call, expected, loans);
         }
@@ -12531,7 +12698,10 @@ impl<'a> Checker<'a> {
                 }
                 return Ok(());
             }
-            if produces_value(expr) && self.value_type(expr).is_ok_and(|ty| ty == owned) {
+            if produces_value(expr)
+                && !crate::collections::lent(self, expr)
+                && self.value_type(expr).is_ok_and(|ty| ty == owned)
+            {
                 return self.expr(expr, owned, loans);
             }
             // 列表字面量借给 `&[T]`：`", ".join(["a", "b"])`、`total([1, 2])`。
@@ -12539,8 +12709,9 @@ impl<'a> Checker<'a> {
                 return self.expr(expr, owned, loans);
             }
             // 字典字面量借给 `&{K: V}`：`show(extra={})`，默认值 `= {}` 也是这样传进来的。
-            if matches!(expr, Expr::MapLit(_))
-                && matches!(owned, Type::Map(_, value) if value != SET)
+            // 空的 `set()` 也是它。
+            if matches!(expr, Expr::MapLit(entries)
+                if matches!(owned, Type::Map(_, value) if value != SET || entries.is_empty()))
             {
                 return self.expr(expr, owned, loans);
             }
@@ -13310,6 +13481,7 @@ impl<'a> Checker<'a> {
             }
             Expr::Method(path, method, args) => {
                 let (mutable, params, result) = self.method(path, method)?;
+                self.not_lent(result, expected)?;
                 if result != expected {
                     return Err(format!("return type mismatch for {path}.{method}"));
                 }
@@ -13342,6 +13514,9 @@ impl<'a> Checker<'a> {
                     false => (path.clone(), false),
                 };
                 self.container_for(path, mutable.then_some((&change.0, change.1)), loans)?;
+                if result.is_reference() {
+                    self.lend(loans, root, false);
+                }
                 Ok(())
             }
             // 调用结果（临时结构体）借给 `&T` 参数：只活到语句结束，比如 `make().norm()`。
@@ -13404,6 +13579,7 @@ impl<'a> Checker<'a> {
             }
             Expr::ElementMethod(path, index, field, method, args) => {
                 let (mutable, params, result) = self.element_method(path, field, method)?;
+                self.not_lent(result, expected)?;
                 if result != expected {
                     return Err(format!(
                         "return type mismatch for {path}[..].{field}.{method}"
@@ -13426,6 +13602,9 @@ impl<'a> Checker<'a> {
                     false => (item, false),
                 };
                 self.container_for(path, mutable.then_some((&change.0, change.1)), loans)?;
+                if result.is_reference() {
+                    self.lend(loans, path.split('.').next().unwrap_or(path), false);
+                }
                 Ok(())
             }
             Expr::Call(name, args) if name == COPY => {
@@ -13722,6 +13901,10 @@ impl<'a> Checker<'a> {
                 return Ok(result);
             }
         }
+        let known = left_ty.clone().ok();
+        if let Some(ty) = crate::collections::combined_type(op, left, known, &|| right_ty().ok()) {
+            return Ok(ty);
+        }
         if bitwise(op) {
             return Ok(Type::Int);
         }
@@ -13976,8 +14159,11 @@ impl<'a> Checker<'a> {
                 Instruction::Call(Expr::Call(name, values)) if name == EMIT => {
                     return values.iter().map(|value| self.ty(value)).collect();
                 }
-                Instruction::Let(name, _, _, value) => {
-                    let ty = self.let_type(name, value)?;
+                Instruction::Let(name, _, annotation, value) => {
+                    let ty = match annotation {
+                        Some(ty) => *ty,
+                        None => self.let_type(name, value)?,
+                    };
                     bind(self, name, ty);
                 }
                 Instruction::Unpack(names, _, value) => {
@@ -14359,6 +14545,36 @@ impl<'a> Checker<'a> {
                             hidden.push(place.clone());
                         }
                         self.hold(place.clone(), Hold::Shared);
+                        self.locals.insert(
+                            local.clone(),
+                            Binding {
+                                ty,
+                                mutable: false,
+                                live: true,
+                                origin: Some(place),
+                            },
+                        );
+                        continue;
+                    }
+                    // `let xs = d.get(k, [])`：借着字典里的那一项，或者默认值。
+                    if annotation.is_none() && crate::collections::lent(self, expr) {
+                        let ty = self.ty(expr)?;
+                        self.expr(expr, ty, &mut loans)?;
+                        let (item, default) = match expr {
+                            Expr::Method(path, _, args) => (element_path(path, ""), &args[1]),
+                            Expr::ElementMethod(path, _, field, _, args) => {
+                                (element_path(&element_path(path, field), ""), &args[1])
+                            }
+                            _ => unreachable!("a dict in place"),
+                        };
+                        let place = self.origin(&item);
+                        if local.starts_with("$for") {
+                            hidden.push(place.clone());
+                        }
+                        self.hold(place.clone(), Hold::Shared);
+                        if let Some(default) = auto_borrow(default).as_ref().and_then(place_path) {
+                            self.hold(self.origin(&default), Hold::Shared);
+                        }
                         self.locals.insert(
                             local.clone(),
                             Binding {

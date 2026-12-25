@@ -86,6 +86,9 @@ static const char *zam_zh(const char *en) {
         {"ord() needs a code point from 0 to 0x10FFFF outside 0xD800 to 0xDFFF", "ord() 需要 0 到 0x10FFFF 之间、不在 0xD800 到 0xDFFF 之内的码点"},
         {"ord() needs a string of exactly one character", "ord() 需要恰好一个字符的字符串"},
         {"key not found", "找不到这个键"},
+        {"popitem from an empty dict", "对空字典调用 popitem"},
+        {"pop from an empty set", "对空集合调用 pop"},
+        {"set.remove(x): x is not in the set", "set.remove(x)：集合里没有 x"},
         {"list index out of bounds", "列表下标越界"},
         {"pop from empty list", "对空列表调用 pop"},
         {"min() of an empty list", "对空列表调用 min()"},
@@ -5616,6 +5619,41 @@ static $M intersection$M($M *a, $M *b) { $M out = {0}; size_t i; for (i = 0; i <
 static $M difference$M($M *a, $M *b) { $M out = {0}; size_t i; for (i = 0; i < a->len; i++) if (a->entries[i].live && !has$M(b, $AKEY)) set$M(&out, $AKEY, 1); return out; }
 static int issubset$M($M *a, $M *b) { size_t i; for (i = 0; i < a->len; i++) if (a->entries[i].live && !has$M(b, $AKEY)) return 0; return 1; }
 "#;
+/// 按序号操作字典的函数，用到才生成，见 collections.rs。
+const MAP_BY_INDEX: &str = r#"static int64_t locate$M($M *m, $KP) { return find$M(m, k, $HASH); }
+static $KT keyat$M($M *m, int64_t at) { E$M *e = &m->entries[at]; return $KEYOUT; }
+static $VT lift$M($M *m, int64_t at) { E$M *e = &m->entries[at]; $VT v = e->value; $DROPKEY e->live = 0; m->count--; return v; }
+static int64_t settle$M($M *m, $KP, $VT d) { uint64_t h = $HASH; int64_t at = find$M(m, k, h); if (at < 0) return insert$M(m, k, d, h); $DROPDEF return at; }
+static $VT popkey$M($M *m, $KP) { int64_t at = find$M(m, k, $HASH); if (at < 0) map_missing(); return lift$M(m, at); }
+static $VT popor$M($M *m, $KP, $VT d) { int64_t at = find$M(m, k, $HASH); if (at < 0) return d; $DROPDEF return lift$M(m, at); }
+static void dropkey$M($M *m, $KP) { if (!del$M(m, k)) map_missing(); }
+static $VT *lentor$M($M *m, $KP, $VT *d) { int64_t at = find$M(m, k, $HASH); return at < 0 ? d : &m->entries[at].value; }
+// 最后一项的序号，空的时候是 -1。末尾删掉的项连同它们在下标表里的位置一起清掉（线性探测的
+// 回移删除），所以反复 popitem 每次都是常数时间。
+static int64_t trim$M($M *m) {
+    while (m->len && !m->entries[m->len - 1].live) {
+        size_t mask = m->nslots - 1, at = --m->len, i = (size_t)m->entries[at].hash & mask, j;
+        while (m->slots[i] != (int64_t)at) i = (i + 1) & mask;
+        for (j = (i + 1) & mask; m->slots[j] >= 0; j = (j + 1) & mask) {
+            size_t home = (size_t)m->entries[m->slots[j]].hash & mask;
+            if (((j - home) & mask) >= ((j - i) & mask)) { m->slots[i] = m->slots[j]; i = j; }
+        }
+        m->slots[i] = -1;
+    }
+    return (int64_t)m->len - 1;
+}
+static int64_t last$M($M *m) { int64_t at = trim$M(m); if (at < 0) { zam_panic_one("popitem from an empty dict"); exit(1); } return at; }
+"#;
+const MAP_HELD: &str = "static $VT held$M($M *m, int64_t at) { return $DUP; }\n";
+/// 集合用得少的方法，用到才生成；要先有 MAP_BY_INDEX。
+const SET_MORE: &str = r#"static $M symmetric_difference$M($M *a, $M *b) { $M out = {0}; size_t i; for (i = 0; i < a->len; i++) if (a->entries[i].live && !has$M(b, $AKEY)) set$M(&out, $AKEY, 1); for (i = 0; i < b->len; i++) if (b->entries[i].live && !has$M(a, $BKEY)) set$M(&out, $BKEY, 1); return out; }
+static int issuperset$M($M *a, $M *b) { return issubset$M(b, a); }
+static int within$M($M *a, $M *b) { return a->count < b->count && issubset$M(a, b); }
+static int above$M($M *a, $M *b) { return within$M(b, a); }
+static int isdisjoint$M($M *a, $M *b) { size_t i; for (i = 0; i < a->len; i++) if (a->entries[i].live && has$M(b, $AKEY)) return 0; return 1; }
+static void needkey$M($M *m, $KP) { if (!del$M(m, k)) { zam_panic_one("set.remove(x): x is not in the set"); exit(1); } }
+static $KT popany$M($M *m) { int64_t at = trim$M(m); $KT v; if (at < 0) { zam_panic_one("pop from an empty set"); exit(1); } v = keyat$M(m, at); lift$M(m, at); return v; }
+"#;
 const SET_SORTED: &str =
     "static $L sorted$M($M *m) { $L out = keys$M(m); sort$L(&out); return out; }\n";
 const MAP_DECLARATION: &str = "typedef struct $M $M;\ntypedef struct E$M E$M;\n";
@@ -5801,6 +5839,10 @@ fn map_helpers(template: &str, key: Elem, value: Elem) -> String {
         _ => "m->entries[at].value",
     };
     [
+        (
+            "$DUP",
+            native_values::copy(value.ty(), "&m->entries[at].value"),
+        ),
         ("$DROPKEY", drop_elem(key, "&e->key")),
         ("$DROPVAL", drop_value),
         ("$DROPDEF", drop_default),
@@ -6000,6 +6042,18 @@ fn sort_by_helper(elem: Elem) -> String {
 /// 用到时才生成的列表函数（见 `Generator::extras`）。这时元素的复制函数都已经有了，所以每一种
 /// 元素都用同一份写法。
 fn list_extra(module: &Module, elem: Elem, name: &str) -> String {
+    let chunk = match name {
+        "map by index" => Some(MAP_BY_INDEX),
+        "map held" => Some(MAP_HELD),
+        "map set" => Some(SET_MORE),
+        _ => None,
+    };
+    if let Some(chunk) = chunk {
+        let Type::Map(key, value) = elem.ty() else {
+            unreachable!("a dict")
+        };
+        return map_helpers(chunk, key, value);
+    }
     let l = list_suffix(elem);
     let t = elem_ctype(elem);
     let copy = |ptr: &str| native_values::copy(elem.ty(), ptr);
@@ -6040,6 +6094,11 @@ fn list_extra(module: &Module, elem: Elem, name: &str) -> String {
 }}
 ",
             copy("x")
+        ),
+        // `del xs[a:b]`。
+        "cut" => format!(
+            "static void cut{l}({l} *l, int64_t from, int64_t to) {{ int64_t i; zam_clamp(&from, &to, l->len); if (from >= to) return; for (i = from; i < to; i++) {{ {} }} memmove(&l->data[from], &l->data[to], (l->len - (size_t)to) * sizeof({t})); l->len -= (size_t)(to - from); }}\n",
+            drop_elem(elem, "&l->data[i]")
         ),
         // sort、sorted、min、max：按元素的 `<` 比较（同 Python），min 和 max 遇到相等时取第一个。
         "ordered" => {
@@ -6568,8 +6627,8 @@ impl<'a> Generator<'a> {
                     Instruction::Call(Expr::Call(name, values)) if name == EMIT => {
                         return values.iter().map(|value| inner.ty(value)).collect();
                     }
-                    Instruction::Let(name, _, _, value) => {
-                        let ty = inner.let_type(name, value);
+                    Instruction::Let(name, _, annotation, value) => {
+                        let ty = annotation.unwrap_or_else(|| inner.let_type(name, value));
                         inner.locals.insert(name.clone(), (String::new(), ty));
                     }
                     Instruction::Unpack(names, _, value) => {
@@ -7234,6 +7293,10 @@ impl<'a> Generator<'a> {
             _ => {
                 let ty = self.ty(expr);
                 let value = self.expr_as(expr, ty);
+                // `d.get(k, [])` 给出的已经是指针。
+                if ty.is_reference() {
+                    return value;
+                }
                 format!("&{value}")
             }
         }
@@ -7293,6 +7356,8 @@ impl<'a> Generator<'a> {
     /// 容器下标：列表是 i64，字典是键（字符串和元组传指针）。
     fn key(&mut self, index: &Expr, container: Type) -> String {
         match (container, index) {
+            // 字典的第几项，见 collections.rs。
+            (_, Expr::Call(name, at)) if name == crate::collections::ENTRY => self.expr(&at[0]),
             // 元组按键的类型算：键是 `(f64, f64)` 时，`d[(1, 2)]` 的两项也是小数。
             (Type::Map(key, _), Expr::Tuple(_)) if key_pointer(key) => {
                 self.lent_tuple(index, key.ty())
@@ -7357,6 +7422,7 @@ impl<'a> Generator<'a> {
             let placed = self.placed(side);
             auto_borrow(&placed).is_some()
                 || matches!(&*placed, Expr::Borrow(..) | Expr::BorrowIndex(..))
+                || crate::collections::lent(self, side)
         };
         if place {
             return (self.operand(side), false);
@@ -7594,6 +7660,8 @@ impl<'a> Generator<'a> {
     fn slot(&self, container: Type, pointer: &str, key: &str, index: &Expr) -> String {
         if matches!(container, Type::List(_)) && self.proofs.list_index(index) {
             format!("(&({pointer})->data[{key}])")
+        } else if matches!(index, Expr::Call(name, _) if name == crate::collections::ENTRY) {
+            format!("(&({pointer})->entries[{key}].value)")
         } else {
             format!("at{}({pointer}, {key})", ctype(container))
         }
@@ -8597,8 +8665,58 @@ impl<'a> Generator<'a> {
                 }
             }
         }
+        if let Type::Map(_, value) = container {
+            let set = value == SET;
+            let chunks: &[&'static str] = match method {
+                "$held" => &["map held"],
+                "get" if !value.copyable() && !copied(value.ty()) => &["map by index"],
+                "$find" | "$key" | "$take" | "$last" | "$settle" | "$pop_at" | "$drop_key" => {
+                    &["map by index"]
+                }
+                "pop" if !set => &["map by index"],
+                "pop"
+                | "remove"
+                | "symmetric_difference"
+                | "issuperset"
+                | "isdisjoint"
+                | "$within"
+                | "$above"
+                    if set =>
+                {
+                    &["map by index", "map set"]
+                }
+                _ => &[],
+            };
+            let map = crate::compiler::nest(container);
+            self.extras.extend(chunks.iter().map(|chunk| (map, *chunk)));
+            self.values |= method == "$held" && !value.comparable();
+            let name = match method {
+                "$held" => Some("held"),
+                "$find" => Some("locate"),
+                "$key" => Some("keyat"),
+                "$take" => Some("lift"),
+                "$last" => Some("last"),
+                "$settle" => Some("settle"),
+                "$pop_at" => Some("popkey"),
+                "$drop_key" => Some("dropkey"),
+                "$within" => Some("within"),
+                "$above" => Some("above"),
+                "pop" => Some(if set { "popany" } else { "popor" }),
+                "remove" if set => Some("needkey"),
+                "get" if !chunks.is_empty() => Some("lentor"),
+                _ => None,
+            };
+            if let Some(name) = name {
+                let call = format!("{name}{}({})", ctype(container), values.join(", "));
+                return self.call_value_taken(&call, result, taken);
+            }
+        }
+        if let (Type::List(elem), "$cut_out") = (container, method) {
+            self.extras.insert((elem, "cut"));
+        }
         let name = match method {
             "contains" => "has",
+            "$cut_out" => "cut",
             "append" => "push",
             "get" => "getor",
             "$pop_at" => "removeat",
@@ -8704,6 +8822,7 @@ impl<'a> Generator<'a> {
                 false,
             )),
             Expr::BorrowIndex(_, _, _, _) => self.expr(expr),
+            _ if crate::collections::lent(self, expr) => self.expr(expr),
             _ => {
                 let ty = self.value_type(expr);
                 let value = self.expr_as(expr, ty);
@@ -8832,7 +8951,10 @@ impl<'a> Generator<'a> {
     /// 与检查器的 `binary_ty` 一致：左边的类型只算一次；右边只在整数遇到小数时才看。
     fn binary_ty(&self, op: &str, left: &Expr, right: &Expr) -> Type {
         if bitwise(op) {
-            return Type::Int;
+            let known = self.known_type(left);
+            let combined =
+                crate::collections::combined_type(op, left, known, &|| self.known_type(right));
+            return combined.unwrap_or(Type::Int);
         }
         if op == "&&" || op == "||" {
             return self.value_type(left);
@@ -8860,7 +8982,10 @@ impl<'a> Generator<'a> {
         if !matches!(op, "+" | "-" | "*" | "/" | "//" | "%") {
             return Type::Bool;
         }
-        if let Some(ty) = crate::compiler::joined_type(op, left, right, left_ty, &right_ty) {
+        let combined = crate::collections::combined_type(op, left, left_ty, &right_ty);
+        if let Some(ty) =
+            combined.or_else(|| crate::compiler::joined_type(op, left, right, left_ty, &right_ty))
+        {
             return ty;
         }
         let left_ty = left_ty.unwrap_or_else(|| self.ty(left));

@@ -354,10 +354,11 @@ True
 ```
 
 - `m[k] = v` inserts or replaces.
-- `m[k]` reads, and stops the program if the key is missing. `m.get(k, default)` returns `default` instead.
-- `k in m` and `m.contains(k)` test for a key, and `m.remove(k)` returns whether it removed one.
-- `m.keys()` and `m.values()` return lists in insertion order.
-- `{**a, **b, "k": 1}` makes a new map from others. Where a key repeats, the last value counts.
+- `m[k]` reads, and stops the program if the key is missing. `m.get(k, default)` gives `default` instead. `m.get(k)` gives `None` for a missing key, so its type is `Option`.
+- `k in m` and `m.contains(k)` test for a key.
+- `del m[k]` removes a key. `m.pop(k)` removes it and returns its value; `m.pop(k, default)` gives `default` when the key is missing. `m.popitem()` takes the last pair. `m.remove(k)` returns whether it removed a key.
+- `m.keys()`, `m.values()`, and `m.items()` return lists in insertion order. `for v in m.values()` and `for k, v in m.items()` walk the map itself and don't build a list.
+- `a | b` and `{**a, **b, "k": 1}` make a new map from others. Where a key repeats, the last value counts. `a |= b` and `a.update(b)` change `a`.
 
 Loop over keys with `for k in m`, or over keys and values with `for k, v in m.items()`. To change the values in place, write `for k, v in &mut m`.
 
@@ -379,23 +380,26 @@ fn main():
 
 ### Group values
 
-A map's values can be lists:
+A map's values can be lists. `m.setdefault(k, [])` gives the list under `k`, and stores an empty one first if the key is missing:
 
 ```zamak
 fn main():
-    let words: [string] = ["apple", "avocado", "banana", "blueberry", "cherry"]
     let mut by_letter: {string: [string]} = {}
-    for w in words:
-        let letter = w[0]
-        if letter not in by_letter:
-            by_letter[letter] = []
-        by_letter[letter].push(w)
-    println(by_letter)
+    for w in ["apple", "avocado", "banana", "cherry"]:
+        by_letter.setdefault(w[0], []).append(w)
+    print(by_letter)
+    print(by_letter.get("a", []), len(by_letter.get("z", [])))
+    for w in by_letter.get("b", []):
+        print(w)
 ```
 
 ```text
-{'a': ['apple', 'avocado'], 'b': ['banana', 'blueberry'], 'c': ['cherry']}
+{'a': ['apple', 'avocado'], 'b': ['banana'], 'c': ['cherry']}
+['apple', 'avocado'] 0
+banana
 ```
+
+`m.get(k, [])` gives the list inside the map without copying it, so you can read it and loop over it. It doesn't store the default, so adding to its result is an error that shows the `setdefault` to write. For a list of your own, write `let mut row = copy(m.get(k, []))`.
 
 ### Use tuples as keys
 
@@ -440,7 +444,7 @@ fn main():
     println("kiwi" in seen)
     println(sorted(seen))
     let fruit = {"kiwi", "mango"}
-    println(sorted(seen.intersection(fruit)))
+    println(sorted(seen & fruit), sorted(seen | fruit))
     let empty: {i64} = {}
     println(empty)
 ```
@@ -449,13 +453,15 @@ fn main():
 3
 True
 ['apple', 'kiwi', 'plum']
-['kiwi']
+['kiwi'] ['apple', 'kiwi', 'mango', 'plum']
 set()
 ```
 
-- `s.add(x)` adds a value. `s.remove(x)` and `s.discard(x)` remove one and return whether it was there.
+- `s.add(x)` adds a value, and `s.update(xs)` adds several. `s.discard(x)` removes a value if it's there. `s.remove(x)` also removes it, and stops the program if it isn't there. `s.pop()` takes one value out.
 - `x in s`, `len(s)`, and `for x in s` work as they do for map keys. A set has no indexes and no order; use `sorted(s)` when you need one.
-- `a.union(b)`, `a.intersection(b)`, and `a.difference(b)` return new sets, and `a.issubset(b)` tests for a subset.
+- `a | b`, `a & b`, `a - b`, and `a ^ b` return new sets: the values in either, in both, only in `a`, and in exactly one. `|=`, `&=`, `-=`, and `^=` change `a`. `a <= b` tests for a subset.
+- The methods `union`, `intersection`, `difference`, `symmetric_difference`, `issubset`, `issuperset`, and `isdisjoint` do the same, and also take lists and strings: `seen.union(["fig"])`.
+- `d.keys() & e.keys()` compares the keys of two maps.
 - An empty set needs a type annotation: `let s: {i64} = {}`.
 
 ## Tuples

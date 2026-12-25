@@ -28,13 +28,15 @@ pub trait Scope {
     fn type_name(&self, ty: Type) -> String;
 }
 
+use crate::collections;
+
 /// 解析器给 zip、reversed 的每个来源套上的记号：`let $for0 = $seq(来源)`，见 `sequence`。
 pub const SEQUENCE: &str = "$seq";
 
 /// `xs.extend(ys)`、`xs += ys`，ys 是现成的列表：复制它的元素，ys 照样能用，同 Python。
 pub const EXTEND: &str = "$extend";
 
-type Rewritten = Option<Result<Expr, String>>;
+pub type Rewritten = Option<Result<Expr, String>>;
 
 /// 给元组的一项赋值。
 pub const FIXED_TUPLE: &str =
@@ -282,7 +284,7 @@ pub fn kept(scope: &dyn Scope, value: &Expr) -> Expr {
 
 /// 检查器与生成器在看一个表达式之前先问这里：要改写时返回新的写法，不用改时是 None。
 pub fn rewrite(scope: &dyn Scope, expr: &Expr) -> Rewritten {
-    if let Some(call) = gathered(scope, expr) {
+    if let Some(call) = gathered(scope, expr).or_else(|| collections::rewrite(scope, expr)) {
         return Some(call);
     }
     match expr {
@@ -426,7 +428,7 @@ fn summed(scope: &dyn Scope, expr: &Expr) -> Rewritten {
 }
 
 /// 没人用的隐藏变量名。
-fn hidden(scope: &dyn Scope, kind: &str) -> String {
+pub fn hidden(scope: &dyn Scope, kind: &str) -> String {
     (0..)
         .map(|i| format!("${kind}{i}"))
         .find(|name| !scope.bound(name))
@@ -469,7 +471,7 @@ fn compound(ty: Type) -> bool {
 }
 
 /// 变量、字段、元素写成只读借用；别的表达式是 None。
-fn borrowed_place(scope: &dyn Scope, expr: &Expr) -> Option<Expr> {
+pub fn borrowed_place(scope: &dyn Scope, expr: &Expr) -> Option<Expr> {
     let placed = match tuple_access(scope, expr) {
         Some(place) => place.ok()?,
         None => expr.clone(),
@@ -493,7 +495,10 @@ fn shared_items(scope: &dyn Scope, list: Type, added: &Expr) -> Option<Expr> {
 }
 
 /// `xs += ys`（和 `xs = xs + ys`，两种写法解析出来一样）：原地加长，不重新做一个列表。
-fn added_in_place(scope: &dyn Scope, instruction: &Instruction) -> Option<Instruction> {
+fn added_in_place(
+    scope: &dyn Scope,
+    instruction: &Instruction,
+) -> Option<Result<Instruction, String>> {
     let (Instruction::Assign(_, value)
     | Instruction::AssignField(_, _, value)
     | Instruction::AssignIndex(_, _, value)
@@ -504,7 +509,7 @@ fn added_in_place(scope: &dyn Scope, instruction: &Instruction) -> Option<Instru
     let Expr::Binary(op, left, added) = value else {
         return None;
     };
-    if op != "+" {
+    if op != "+" && op != "|" {
         return None;
     }
     let same = |a: &Expr, b: &Expr| format!("{a:?}") == format!("{b:?}");
@@ -531,6 +536,14 @@ fn added_in_place(scope: &dyn Scope, instruction: &Instruction) -> Option<Instru
         _ => return None,
     };
     let owned = list.borrowable().map_or(list, |(owned, _)| owned);
+    // `d |= e`、`s |= t`；集合的另一边只能是集合，同 Python，别的留给 `|` 自己报错。
+    if op == "|" {
+        let other = scope.owned_type(added)?;
+        let set = matches!(owned, Type::Map(_, SET));
+        let fits = matches!(owned, Type::Map(..))
+            && (other == owned || !set && matches!(other, Type::List(_)));
+        return fits.then(|| collections::updated(scope, left, std::slice::from_ref(added)));
+    }
     if !matches!(owned, Type::List(_)) {
         return None;
     }
@@ -543,7 +556,7 @@ fn added_in_place(scope: &dyn Scope, instruction: &Instruction) -> Option<Instru
             None => return None,
         },
     };
-    Some(Instruction::Call(call_on(left, method, vec![arg])))
+    Some(Ok(Instruction::Call(call_on(left, method, vec![arg]))))
 }
 
 /// `xs.extend(ys)`、`rows[0].extend(ys)`：见 `shared_items`。
@@ -656,7 +669,7 @@ fn unsliced(scope: &dyn Scope, expr: &Expr, method: &str) -> Option<String> {
     })
 }
 
-fn binary(op: &str, left: Expr, right: Expr) -> Expr {
+pub fn binary(op: &str, left: Expr, right: Expr) -> Expr {
     Expr::Binary(op.into(), Box::new(left), Box::new(right))
 }
 
@@ -848,7 +861,7 @@ pub fn statement(
             Some(place) => Some(
                 place.map(|(path, index)| Instruction::AssignIndex(path, index, value.clone())),
             ),
-            None => added_in_place(scope, instruction).map(Ok),
+            None => added_in_place(scope, instruction),
         },
         Instruction::AssignIndexField(path, index, field, value) => {
             let place = Expr::IndexField(path.clone(), Box::new(index.clone()), field.clone());
@@ -862,10 +875,11 @@ pub fn statement(
                     }
                     _ => unreachable!("a field"),
                 })),
-                None => added_in_place(scope, instruction).map(Ok),
+                None => added_in_place(scope, instruction),
             }
         }
-        _ => added_in_place(scope, instruction).map(Ok),
+        Instruction::Call(call) => collections::statement(scope, call),
+        _ => added_in_place(scope, instruction),
     }
 }
 
@@ -895,8 +909,18 @@ fn let_value(
             }));
         }
     }
+    if (mutable || annotated) && collections::lent(scope, expr) {
+        let mutable = if mutable { "mut " } else { "" };
+        return Some(Err(format!(
+            "borrow escape: get gives the value inside the dict, so {name} needs its own copy; write let {mutable}{name} = copy(d.get(...))"
+        )));
+    }
+    let inner = collections::inner_borrow(scope, expr);
     if name.starts_with('$') {
-        return None;
+        return inner.then(|| collections::rewrite(scope, expr)).flatten();
+    }
+    if inner {
+        return Some(Err(collections::INNER_BORROW.into()));
     }
     let stays = |ty: Type| {
         let owned = ty.borrowable().map_or(ty, |(owned, _)| owned);

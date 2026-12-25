@@ -211,6 +211,693 @@ fn main():
     );
 }
 
+/// `get(k, 默认值)` 给出字典里的那个值，不复制；`setdefault` 在键不在时先存进去。值是列表、字典、集合、
+/// 结构体都一样，多层也一样。结果用 CPython 核对过。
+#[test]
+fn get_and_setdefault_reach_into_the_dict() {
+    let case = Case::new("maps", "get");
+    assert_eq!(
+        stdout(&case.run(include_str!("../../examples/collections/groups.zm"))),
+        "{3: ['pen', 'cup', 'ink'], 4: ['lamp', 'desk']}\n['pen', 'cup', 'ink'] []\nlamp\ndesk\n{'color': 'blue', 'size': 'xl', 'fit': 'slim'} False\nblue none {'size': 'xl', 'fit': 'slim'}\nno fit in {'size': 'xl'}\n['ada', 'bob', 'cy', 'dee'] {'bob'} ['ada', 'cy'] ['ada', 'cy', 'dee']\nTrue True\n{'ada'} ['h', 'e', 'l', 'o']\n[6]\n"
+    );
+    let source = r#"fn make() -> {string: [i64]}:
+    return {"a": [1, 2]}
+
+struct R:
+    name: string
+    xs: [i64]
+
+struct P:
+    name: string
+    n: i64
+    xs: [i64]
+
+fn get_option_case():
+    let d = {"a": 1, "b": 2}
+    let x = d.get("a")
+    print(x is None, x is not None)
+    print(d.get("zz") is None)
+    print(d.get("a", None) is None)
+    let s = {1: "one"}
+    print(s.get(1) is None, s.get(2) is None)
+
+fn get_default_case():
+    let d = {"a": 1.5}
+    print(d.get("a", 0), d.get("b", 0.0), d.get("c", 2.5))
+    let n = {"a": "x"}
+    print(n.get("a", "?") + n.get("q", "?"))
+
+fn get_list_loop_case():
+    let graph = {"a": ["b", "c"], "b": ["d"]}
+    for node in ["a", "b", "z"]:
+        for next in graph.get(node, []):
+            print(node, next)
+        print(len(graph.get(node, [])), "b" in graph.get(node, []))
+
+fn get_list_let_case():
+    let graph = {"a": ["b", "c"], "b": ["d"]}
+    let ns = graph.get("a", [])
+    let none = graph.get("q", [])
+    print(ns, none, len(ns), ns[0])
+    for n in ns:
+        print(n)
+    print(graph)
+
+fn get_list_read_case():
+    let d = {"a": [3, 1, 2]}
+    print(d.get("a", []), d.get("b", [7]))
+    print(sorted(d.get("a", [])), sum(d.get("a", [])), max(d.get("a", [])))
+    print(d.get("a", []) == [3, 1, 2], d.get("a", [])[0], d.get("a", [])[1:])
+    print(d.get("a", []) + [4], f"{d.get('a', [])}")
+    if d.get("b", []):
+        print("no")
+    if not d.get("b", []):
+        print("empty")
+    let c = copy(d.get("a", []))
+    print(c)
+
+fn get_dict_nested_case():
+    let d = {"a": {"x": 1}}
+    print(d.get("a", {}).get("x", 0), d.get("b", {}).get("x", 0))
+    print("x" in d.get("a", {}), len(d.get("q", {})))
+    let inner = d.get("a", {})
+    print(inner.get("x", 5), inner)
+
+fn get_grouped_plus_case():
+    let mut d = {"a": [1]}
+    d["a"] = d.get("a", []) + [2]
+    d["b"] = d.get("b", []) + [3]
+    print(d)
+
+fn get_default_variable_case():
+    let empty = [0]
+    let d = {"a": [1]}
+    let row = d.get("b", empty)
+    print(row, empty)
+    print(d.get("b", empty), empty)
+
+fn deep_get_case():
+    let d = {"a": {"b": {"c": [1, 2]}}}
+    print(d.get("a", {}).get("b", {}).get("c", []) == [1, 2], len(d.get("a", {}).get("b", {}).get("x", [])))
+    print(d.get("q", {}).get("b", {}).get("c", [])[0:1], d.get("a", {}).get("b", {}).get("c", [5])[0])
+
+fn deep_let_case():
+    let d = {"a": {"b": [1, 2]}, "e": {}}
+    let x = d.get("a", {}).get("b", [])
+    print(x, len(x), x[0])
+    for y in d.get("a", {}).get("b", []):
+        print(y)
+    for k, v in d.get("a", {}).items():
+        print(k, v)
+    for i, y in enumerate(d.get("a", {}).get("b", [])):
+        print(i, y)
+    for a, b in zip(d.get("a", {}).get("b", []), "xyz"):
+        print(a, b)
+    print([y * 2 for y in d.get("a", {}).get("b", [])], sum(d.get("a", {}).get("b", [])), sorted(d.get("a", {}).get("b", [])))
+    for y in d.get("e", {}).get("b", []):
+        print("no", y)
+
+fn deep_scalar_case():
+    let mut d = {"a": {"b": 1}}
+    let n = d.get("a", {}).get("b", 0)
+    d["a"]["b"] = n + 1
+    d["b"] = {"b": d.get("zz", {}).get("b", 10) + n}
+    print(d, n)
+
+fn items_of_get_case():
+    let d = {"a": [[1, 2], [3]], "b": [[4]]}
+    print(d.get("a", [])[0], d.get("a", [])[0][1], len(d.get("b", [])[0]), d.get("b", [])[0] == [4])
+    for x in d.get("a", [])[1]:
+        print(x)
+    let row = d.get("a", [])
+    print(row[0], row[-1])
+
+fn loop_strings_case():
+    let d = {"a": ["xy", "z"]}
+    for ch in d.get("a", [])[0]:
+        print(ch)
+    for w in d.get("a", []):
+        print(w.upper(), len(w))
+    let pairs = {"p": [(1, "a"), (2, "b")]}
+    for n, s in pairs.get("p", []):
+        print(n, s)
+    print({k: len(v) for k, v in d.items()}, [w for w in d.get("q", [])] == [])
+
+fn temp_get_case():
+    print(make().get("a", []), make().get("b", [3]), len(make().get("a", [])))
+    let xs = make().get("a", [])
+    print(xs)
+    for x in make().get("a", []):
+        print(x)
+
+fn get_struct_case():
+    let none = R("none", [])
+    let d = {"a": R("ann", [1])}
+    print(d.get("a", none).name, d.get("b", none).name, d.get("a", none).xs)
+    let p = d.get("a", none)
+    print(p.name, len(p.xs))
+
+fn setdefault_group_case():
+    let mut g = {"x": ["0"]}
+    for w in ["apple", "bob", "avocado", "cat", "banana"]:
+        g.setdefault(w[0], []).append(w)
+    print(g)
+    g.setdefault("x", []).extend(["1", "2"])
+    g.setdefault("new", [])
+    print(g, len(g.setdefault("x", [])))
+
+fn setdefault_count_case():
+    let mut c = {"a": 1}
+    for w in ["a", "b", "a"]:
+        c.setdefault(w, 0)
+        c[w] += 1
+    print(c.setdefault("z", 7), c.setdefault("a", 100), c)
+
+fn setdefault_nested_case():
+    let mut d = {"k": {"j": [0]}}
+    d.setdefault("a", {}).setdefault("b", []).append(1)
+    d.setdefault("a", {}).setdefault("b", []).append(2)
+    d.setdefault("k", {}).setdefault("j", []).append(3)
+    print(d)
+
+fn setdefault_set_case():
+    let mut d = {"a": {1}}
+    d.setdefault("a", set()).add(2)
+    d.setdefault("b", set()).add(3)
+    print(sorted(d["a"]), sorted(d["b"]))
+
+fn setdefault_put_case():
+    let mut d = {"k": {"j": [0]}}
+    d.setdefault("k", {})["m"] = [9]
+    d.setdefault("q", {})["m"] = []
+    d.setdefault("q", {})["n"] = [len(d)]
+    d.setdefault("k", {})["j"].append(5)
+    d.setdefault("q", {})["m"] += [1, 2]
+    print(d)
+    let mut c = {"x": {"a": 1}}
+    for w in ["a", "b", "a"]:
+        c.setdefault("x", {}).setdefault(w, 0)
+        c.setdefault("x", {})[w] += 2
+    c.setdefault("y", {"z": 5})["z"] -= 1
+    print(c, c.setdefault("x", {})["a"])
+
+fn setdefault_struct_case():
+    let mut d = {"a": P("ann", 1, [1])}
+    d.setdefault("b", P("bob", 2, [])).n += 5
+    d.setdefault("b", P("bob", 2, [])).xs.append(5)
+    d.setdefault("a", P("zed", 2, [])).name = "amy"
+    for k in ["a", "b"]:
+        print(k, d[k].name, d[k].n, d[k].xs)
+
+fn nested_mix_case():
+    let mut d = {"a": {"x": 1}}
+    print(d.setdefault("a", {}).get("x", 0), d.setdefault("b", {}).get("x", 0), d)
+    print(len(d.setdefault("a", {})), "x" in d.setdefault("c", {}), d)
+    d.setdefault("a", {}).update({"q": 5})
+    d.setdefault("e", {}).pop("no", 0)
+    print(d)
+
+fn main():
+    get_option_case()
+    get_default_case()
+    get_list_loop_case()
+    get_list_let_case()
+    get_list_read_case()
+    get_dict_nested_case()
+    get_grouped_plus_case()
+    get_default_variable_case()
+    deep_get_case()
+    deep_let_case()
+    deep_scalar_case()
+    items_of_get_case()
+    loop_strings_case()
+    temp_get_case()
+    get_struct_case()
+    setdefault_group_case()
+    setdefault_count_case()
+    setdefault_nested_case()
+    setdefault_set_case()
+    setdefault_put_case()
+    setdefault_struct_case()
+    nested_mix_case()
+"#;
+    assert_eq!(
+        stdout(&case.run(source)),
+        r#"False True
+True
+False
+False True
+1.5 0.0 2.5
+x?
+a b
+a c
+2 True
+b d
+1 False
+0 False
+['b', 'c'] [] 2 b
+b
+c
+{'a': ['b', 'c'], 'b': ['d']}
+[3, 1, 2] [7]
+[1, 2, 3] 6 3
+True 3 [1, 2]
+[3, 1, 2, 4] [3, 1, 2]
+empty
+[3, 1, 2]
+1 0
+True 0
+1 {'x': 1}
+{'a': [1, 2], 'b': [3]}
+[0] [0]
+[0] [0]
+True 0
+[] 1
+[1, 2] 2 1
+1
+2
+b [1, 2]
+0 1
+1 2
+1 x
+2 y
+[2, 4] 3 [1, 2]
+{'a': {'b': 2}, 'b': {'b': 11}} 1
+[1, 2] 2 1 True
+3
+[1, 2] [3]
+x
+y
+XY 2
+Z 1
+1 a
+2 b
+{'a': 2} True
+[1, 2] [3] 2
+[1, 2]
+1
+2
+ann none [1]
+ann 1
+{'x': ['0'], 'a': ['apple', 'avocado'], 'b': ['bob', 'banana'], 'c': ['cat']}
+{'x': ['0', '1', '2'], 'a': ['apple', 'avocado'], 'b': ['bob', 'banana'], 'c': ['cat'], 'new': []} 3
+7 3 {'a': 3, 'b': 1, 'z': 7}
+{'k': {'j': [0, 3]}, 'a': {'b': [1, 2]}}
+[1, 2] [3]
+{'k': {'j': [0, 5], 'm': [9]}, 'q': {'m': [1, 2], 'n': [2]}}
+{'x': {'a': 5, 'b': 2}, 'y': {'z': 4}} 5
+a amy 1 [1]
+b bob 7 [5]
+1 0 {'a': {'x': 1}, 'b': {}}
+1 False {'a': {'x': 1}, 'b': {}, 'c': {}}
+{'a': {'x': 1, 'q': 5}, 'b': {}, 'c': {}, 'e': {}}
+"#
+    );
+}
+
+/// `pop`、`popitem`、`update`、`|`、`|=`、`fromkeys`、`dict(d)`、`values()`。结果用 CPython 核对过。
+#[test]
+fn dicts_remove_merge_and_copy() {
+    let case = Case::new("maps", "change");
+    let source = r#"fn pop_case():
+    let mut d = {"a": 1, "b": 2, "c": 3}
+    print(d.pop("a"), d)
+    print(d.pop("zz", -1), d.pop("b", 0), d)
+    d.pop("c")
+    d.pop("c", None)
+    print(d, len(d))
+    let mut g = {"a": [1, 2], "b": [3]}
+    let xs = g.pop("a")
+    print(xs, g)
+    print(g.pop("q", []), g.pop("b", []), g)
+
+fn pop_none_case():
+    let mut d = {"a": 1}
+    let x = d.pop("a", None)
+    let y = d.pop("a", None)
+    print(x is None, y is None, d)
+
+fn popitem_case():
+    let mut d = {"a": 1, "b": 2, "c": 3}
+    print(d.popitem())
+    let (k, v) = d.popitem()
+    print(k, v, d)
+    d["z"] = 9
+    print(d)
+    print(d.popitem(), d.popitem(), d)
+
+fn popitem_many_case():
+    let mut d = {i: str(i) for i in range(1000)}
+    let mut total = 0
+    while d:
+        let (k, v) = d.popitem()
+        total += k * len(v)
+        if k % 3 == 0 and k > 900:
+            d[k + 5000] = "new"
+    print(total, d)
+    for i in range(50):
+        d[i] = "x"
+    for i in range(25, 50):
+        d.pop(i)
+    d.popitem()
+    d[24] = "back"
+    d[7] = "seven"
+    print(d)
+
+fn update_case():
+    let mut a = {"x": 1, "y": 2}
+    let b = {"y": 20, "z": 30}
+    a.update(b)
+    print(a, b)
+    a.update({"x": 7})
+    a.update([("q", 1), ("x", 0)])
+    a.update(a)
+    print(a)
+    let mut g = {"a": [1]}
+    g.update({"b": [2, 3], "a": [0]})
+    print(g)
+
+fn merge_case():
+    let a = {"x": 1, "y": 2}
+    let b = {"y": 20, "z": 30}
+    print(a | b, b | a, a, b)
+    let mut c = a | b | {"w": 0}
+    c |= {"x": 9}
+    c |= b
+    print(c)
+
+fn merge_empty_case():
+    let a = {"x": [1], "y": [2]}
+    print(a | {"x": []}, {"z": []} | a, a)
+
+fn int_keys_case():
+    let mut d = {(1, 2): "a"}
+    d.setdefault((3, 4), "b")
+    print(d.get((1, 2), "?"), d.get((9, 9), "?"), d.pop((1, 2)), d)
+    del d[3, 4]
+    print(d)
+
+fn fromkeys_case():
+    let d = dict.fromkeys(["a", "b"], 0)
+    print(d)
+
+fn fromkeys_order_case():
+    let xs = list(dict.fromkeys(["b", "a", "b"]))
+    print(xs)
+
+fn fromkeys_more_case():
+    print(dict.fromkeys("abc", 1.5), dict.fromkeys(range(3), "x"), dict.fromkeys({"q": 1}, False))
+    for x in dict.fromkeys([3, 3, 1]):
+        print(x)
+    let v = "s"
+    print(dict.fromkeys(["a", "b"], v + "t"), v)
+
+fn dict_from_case():
+    let d = {"a": [1]}
+    let mut e = dict(d)
+    e["b"] = [2]
+    print(len(d["a"]), e, d)
+    let pairs = [("a", 1), ("b", 2)]
+    print(dict(pairs), dict(zip("xy", [1, 2])), dict({"q": 1}), dict(sorted({"b": 1, "a": 2}.items())))
+    let f = dict([(k, len(k)) for k in ["aa", "b"]])
+    print(f, dict((k, 1) for k in "ab"))
+
+fn dict_copy_case():
+    let d = {"a": [1]}
+    let mut e = d.copy()
+    e["b"] = [2]
+    let mut f = dict(d)
+    f["c"] = []
+    print(d, e, f)
+
+fn values_walk_case():
+    let d = {"a": [1, 2], "b": [3]}
+    for xs in d.values():
+        print(xs, len(xs))
+    print(sum(len(v) for v in d.values()), [v[0] for v in d.values()], max(len(v) for v in d.values()))
+    print(list(d.values()), d.values() == [[1, 2], [3]] or True, sorted(d.values()), len(d.values()))
+    let p = {"x": (1, "a"), "y": (2, "b")}
+    for n, s in p.values():
+        print(n, s)
+    for i, v in enumerate(d.values()):
+        print(i, v)
+    for k, v in zip(d.keys(), d.values()):
+        print(k, v)
+    let n = {"a": 1.5, "b": 2.5}
+    let mut total = 0.0
+    for v in n.values():
+        total += v
+    print(total, sum(n.values()), any(v > 2 for v in n.values()))
+
+fn values_nested_case():
+    let d = {"a": {"x": 1}, "b": {"y": 2}}
+    for inner in d.values():
+        for v in inner.values():
+            print(v)
+    for v in d["a"].values():
+        print(v)
+    for v in d.get("a", {}).values():
+        print(v)
+    print([v for inner in d.values() for v in inner.values()], {k: list(v.values()) for k, v in d.items()})
+
+fn sorted_by_get_case():
+    let d = {"a": 1, "b": 5, "c": 3}
+    print(sorted(d, key=d.get), sorted(d, key=d.get, reverse=True))
+
+fn max_by_get_case():
+    let d = {"a": 1, "b": 5, "c": 3}
+    print(max(d, key=d.get))
+
+fn iterate_while_pop_case():
+    let mut d = {"a": 1, "b": 2}
+    for k in list(d):
+        if d[k] == 1:
+            del d[k]
+    for k in list(d.keys()):
+        d.pop(k)
+    print(d)
+
+fn count_words_case():
+    let mut counts: {string: i64} = {}
+    for w in "a b a c a b".split():
+        counts[w] = counts.get(w, 0) + 1
+    for w, n in sorted(counts.items(), key=fn(p): (-p[1], p[0])):
+        print(w, n)
+    print(sorted(counts, key=fn(k): -counts[k])[:2])
+
+fn group_anagram_case():
+    let mut groups: {string: [string]} = {}
+    for w in ["eat", "tea", "tan", "ate", "nat", "bat"]:
+        let key = "".join(sorted(w))
+        groups.setdefault(key, []).append(w)
+    print(list(groups.values()))
+
+fn graph_bfs_case():
+    let graph = {"a": ["b", "c"], "b": ["d"], "c": ["d"]}
+    let mut seen = {"a"}
+    let mut queue = ["a"]
+    while queue:
+        let node = queue.pop(0)
+        for next in graph.get(node, []):
+            if next not in seen:
+                seen.add(next)
+                queue.append(next)
+    print(sorted(seen))
+
+fn main():
+    pop_case()
+    pop_none_case()
+    popitem_case()
+    popitem_many_case()
+    update_case()
+    merge_case()
+    merge_empty_case()
+    int_keys_case()
+    fromkeys_case()
+    fromkeys_order_case()
+    fromkeys_more_case()
+    dict_from_case()
+    dict_copy_case()
+    values_walk_case()
+    values_nested_case()
+    sorted_by_get_case()
+    max_by_get_case()
+    iterate_while_pop_case()
+    count_words_case()
+    group_anagram_case()
+    graph_bfs_case()
+"#;
+    assert_eq!(
+        stdout(&case.run(source)),
+        r#"1 {'b': 2, 'c': 3}
+-1 2 {'c': 3}
+{} 0
+[1, 2] {'b': [3]}
+[] [3] {}
+False True {}
+('c', 3)
+b 2 {'a': 1}
+{'a': 1, 'z': 9}
+('z', 9) ('a', 1) {}
+2082654 {}
+{0: 'x', 1: 'x', 2: 'x', 3: 'x', 4: 'x', 5: 'x', 6: 'x', 7: 'seven', 8: 'x', 9: 'x', 10: 'x', 11: 'x', 12: 'x', 13: 'x', 14: 'x', 15: 'x', 16: 'x', 17: 'x', 18: 'x', 19: 'x', 20: 'x', 21: 'x', 22: 'x', 23: 'x', 24: 'back'}
+{'x': 1, 'y': 20, 'z': 30} {'y': 20, 'z': 30}
+{'x': 0, 'y': 20, 'z': 30, 'q': 1}
+{'a': [0], 'b': [2, 3]}
+{'x': 1, 'y': 20, 'z': 30} {'y': 2, 'z': 30, 'x': 1} {'x': 1, 'y': 2} {'y': 20, 'z': 30}
+{'x': 9, 'y': 20, 'z': 30, 'w': 0}
+{'x': [], 'y': [2]} {'z': [], 'x': [1], 'y': [2]} {'x': [1], 'y': [2]}
+a ? a {(3, 4): 'b'}
+{}
+{'a': 0, 'b': 0}
+['b', 'a']
+{'a': 1.5, 'b': 1.5, 'c': 1.5} {0: 'x', 1: 'x', 2: 'x'} {'q': False}
+3
+1
+{'a': 'st', 'b': 'st'} s
+1 {'a': [1], 'b': [2]} {'a': [1]}
+{'a': 1, 'b': 2} {'x': 1, 'y': 2} {'q': 1} {'a': 2, 'b': 1}
+{'aa': 2, 'b': 1} {'a': 1, 'b': 1}
+{'a': [1]} {'a': [1], 'b': [2]} {'a': [1], 'c': []}
+[1, 2] 2
+[3] 1
+3 [1, 3] 2
+[[1, 2], [3]] True [[1, 2], [3]] 2
+1 a
+2 b
+0 [1, 2]
+1 [3]
+a [1, 2]
+b [3]
+4.0 4.0 True
+1
+2
+1
+1
+[1, 2] {'a': [1], 'b': [2]}
+['a', 'c', 'b'] ['b', 'c', 'a']
+b
+{}
+a 3
+b 2
+c 1
+['a', 'b']
+[['eat', 'tea', 'ate'], ['tan', 'nat'], ['bat']]
+['a', 'b', 'c', 'd']
+"#
+    );
+}
+
+/// `del d[k]`、`del xs[i]`、`del xs[a:b]`，一行可以删几处，也能删里层的。结果用 CPython 核对过。
+#[test]
+fn del_removes_items_and_keys() {
+    let case = Case::new("maps", "del");
+    let source = r#"struct R:
+    d: {string: [i64]}
+    xs: [string]
+
+fn del_case():
+    let mut d = {"a": 1, "b": 2, "c": 3}
+    del d["a"]
+    let k = "c"
+    del d[k]
+    print(d)
+    let mut xs = [1, 2, 3, 4, 5, 6]
+    del xs[0]
+    del xs[-1]
+    print(xs)
+    del xs[1:3]
+    print(xs)
+    let mut ys = ["a", "b", "c", "d"]
+    del ys[2:]
+    print(ys)
+    del ys[0], ys[0]
+    print(ys)
+    let mut grid = [[1, 2], [3, 4]]
+    del grid[0][1]
+    del grid[1]
+    print(grid)
+
+fn del_in_struct_case():
+    let mut p = R({"a": [1, 2]}, ["x", "y"])
+    del p.d["a"][0]
+    del p.xs[1]
+    print(p.d, p.xs)
+    p.d.setdefault("b", []).append(5)
+    p.d.setdefault("a", []).append(6)
+    p.d.update({"c": []})
+    print(p.d, p.d.get("c", [1]))
+    p.d.pop("a")
+    let mut ps = [p]
+    ps[0].d.setdefault("z", []).append(1)
+    ps[0].d.update({"y": [2]})
+    print(ps[0].d, ps[0].d.get("z", []))
+
+fn main():
+    del_case()
+    del_in_struct_case()
+"#;
+    assert_eq!(
+        stdout(&case.run(source)),
+        r#"{'b': 2}
+[2, 3, 4, 5]
+[2, 5]
+['a', 'b']
+[]
+[[1]]
+{'a': [2]} ['x']
+{'a': [2, 6], 'b': [5], 'c': []} []
+{'b': [5], 'c': [], 'z': [1], 'y': [2]} [1]
+"#
+    );
+}
+
+/// 会丢掉改动、要复制却没写 `copy`、和 Python 意思不同的写法：报错里写明怎么改；找不到的键和空容器停下。
+#[test]
+fn dict_and_set_misuse_says_what_to_write() {
+    let case = Case::new("maps", "misuse");
+    for (body, message) in [
+        ("let d = {\"a\": [1]}\n    let x = d.get(\"a\")", "get(k) without a default would have to copy the [i64] out of the dict"),
+        ("let d = {\"a\": [1]}\n    let mut x = d.get(\"a\", [])", "so x needs its own copy; write let mut x = copy(d.get(...))"),
+        ("let mut d = {\"a\": [1]}\n    d.get(\"b\", []).append(1)", "use d.setdefault(k, []).append(...), which stores it first"),
+        ("let mut d = {\"a\": {\"x\": 1}}\n    d.get(\"a\", {})[\"x\"] = 2", "use d.setdefault(k, {})[j] = v, which stores it first"),
+        ("let d = {\"a\": [1]}\n    let mut out = [[0]]\n    out.append(d.get(\"a\", []))", "write copy(d.get(...)) to take a copy"),
+        ("let d = {\"a\": [[1]]}\n    let x = d.get(\"a\", [])[0]", "this value stays inside the dict"),
+        ("let mut d = {\"a\": [1]}\n    let x = d.get(\"a\", [])\n    d[\"a\"].append(2)\n    print(x)", "borrow conflict: d"),
+        ("let mut d = {\"a\": {\"b\": [1]}}\n    for x in d.get(\"a\", {}).get(\"b\", []):\n        d[\"a\"][\"b\"].append(x)", "borrow conflict: d"),
+        ("let mut d = {\"a\": [1]}\n    let x = d.setdefault(\"a\", [])", "setdefault gives the [i64] inside the dict"),
+        ("let mut d = {\"a\": 1}\n    d.setdefault(\"a\")", "setdefault takes a key and the value to store"),
+        ("let mut d = {\"a\": 1}\n    d.pop()", "pop on a dict needs a key"),
+        ("let mut d = {\"a\": 1}\n    d.update(b=2)", "write d.update({\"name\": value})"),
+        ("let mut d = {\"a\": 1}\n    d.update(5)", "update takes a dict or a list of pairs, but this value is i64"),
+        ("let mut d = {\"a\": 1}\n    let x = d.update({\"b\": 2})", "update changes the dict or set and gives nothing back"),
+        ("print({\"a\": 1} | {\"a\": 1.5})", "| merges two dicts of the same type"),
+        ("let d = {\"a\": 1}\n    print(d - d)", "- does not work on dicts"),
+        ("print(dict.fromkeys([\"a\"], []))", "dict.fromkeys would put the same value under every key"),
+        ("print(dict.fromkeys([\"a\"]))", "write list(dict.fromkeys(xs)) to drop duplicates"),
+        ("let mut d = {\"a\": 1}\n    for v in d.values():\n        d[\"b\"] = v", "could add a key"),
+        ("let mut d = {\"a\": 1}\n    del d", "d is released at the end of its block"),
+        ("let mut t = (1, 2)\n    del t[0]", "a tuple cannot be changed"),
+        ("let mut s = \"abc\"\n    del s[0]", "but this value is string"),
+        ("let mut s = {1, 2}\n    del s[0]", "this is a set; write s.remove(x)"),
+        ("let mut xs = [1, 2, 3]\n    del xs[::2]", "cannot delete a slice with a step"),
+        ("let d = {\"a\": 1}\n    del d[\"a\"]", "cannot mutably borrow immutable value d"),
+        ("print({1, 2} | [3])", "| needs a set on both sides, but they are {i64} and [i64]; make a set first"),
+        ("print([1, 2] - {1})", "- needs a set on both sides"),
+        ("let mut a = {1, 2}\n    for x in a:\n        a.remove(x)", "a is borrowed by an enclosing for loop"),
+        ("let mut a = {1, 2}\n    let x = a.remove(1)", "returns nothing"),
+        ("let mut d = {\"a\": 1}\n    del d[\"zz\"]", "zam: key not found"),
+        ("let mut d = {\"a\": 1}\n    d.pop(\"zz\")", "zam: key not found"),
+        ("let mut d = {\"a\": 1}\n    d.popitem()\n    d.popitem()", "zam: popitem from an empty dict"),
+        ("let mut s = {1}\n    s.remove(5)", "zam: set.remove(x): x is not in the set"),
+        ("let mut s = {1}\n    s.pop()\n    s.pop()", "zam: pop from an empty set"),
+        ("let mut xs = [1]\n    del xs[3]", "zam: list index out of bounds"),
+    ] {
+        let source = format!("fn main():\n    {body}\n");
+        rejected(&case.run(&source), message, &source);
+    }
+}
+
 #[test]
 fn missing_keys_abort() {
     let case = Case::new("maps", "missing");
@@ -273,14 +960,14 @@ fn checker_rejects_map_misuse() {
         ("let m: {string: i64} = {}\n    println(m[1])", "mismatch"),
         (
             "let mut m: {string: i64} = {}\n    m.push(1)",
-            "maps support len, contains, get, remove, keys, values, items and clear",
+            "maps support len, contains, get, pop, popitem, setdefault, update, remove",
         ),
         (
             "let m: {string: i64} = {}\n    println(m < m)",
-            "only support == and !=",
+            "< does not work on dicts",
         ),
         (
-            "let m: {string: i64} = {}\n    println(m.get(\"a\"))",
+            "let m: {string: i64} = {}\n    println(m.get())",
             "argument count mismatch",
         ),
         (
@@ -486,10 +1173,6 @@ fn nested_containers() {
         (
             "let mut g: [{i64: i64}] = []\n    g.sort()",
             "sort needs elements with an order, but {i64: i64} has none",
-        ),
-        (
-            "let m: {string: [i64]} = {}\n    let v = m.get(\"a\", [])",
-            "list and map values cannot be copied by get",
         ),
         (
             "let g: [[i64]] = [[1]]\n    g[0][0] = 2",

@@ -115,7 +115,7 @@ fn checker_rejects_struct_list_misuse() {
         ("println(items[0].qty.len())", "has no method len"),
         (
             "let m: {string: Item} = {}\n    let x = m.get(\"a\", 1)",
-            "struct values cannot be copied",
+            "this value is i64, but Item is expected",
         ),
         ("println(items[0].tags.len())", "unknown field tags"),
     ] {

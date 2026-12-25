@@ -400,6 +400,10 @@
           "match": "\\b(?:if|elif|else|while|for|in|break|continue|return|catch|match|pass|assert)\\b"
         },
         {
+          "name": "keyword.control.zamak",
+          "match": "\\bdel(?=\\s+[A-Za-z_])"
+        },
+        {
           "name": "keyword.operator.logical.zamak",
           "match": "\\b(?:and|or|not|is)\\b"
         },

@@ -12,6 +12,7 @@ Zamak 尽可能沿用 Python 的名字和规则。这篇附录列出哪些与 Py
 - `/` 总是得到浮点数，`//` 是整除，`%` 的符号与除数相同，`**` 是乘方。
 - `len`、`str`、`int`、`float`、`abs`、`round`、`divmod`、`pow`、`hex`、`oct`、`bin`、`min`、`max`、`sum` 和 `sorted`，包括 `key=`、`reverse=` 和 `default=`：`sorted(people, key=fn(p): p.age, reverse=True)`、`sorted(words, key=len)`、`max(xs, default=0)`。
 - `enumerate`、`zip`、`reversed`、`map` 和 `filter`，可以走列表、字符串、集合、字典和 range。要存下来就写 `list(...)`。
+- 字典的方法和运算符：`get`、`setdefault`、`pop`、`popitem`、`update`、`copy`、`dict.fromkeys(keys, 0)`、`a | b`、`d.setdefault(k, []).append(x)`。集合的运算符和方法：`|`、`&`、`-`、`^`、`<=`、`union`、`isdisjoint` 等。`del d[k]`、`del xs[i]`、`del xs[1:3]`。
 - 循环体里给正在走的列表或字典的元素赋值：`for i, x in enumerate(xs): xs[i] = x * 2`。
 - `t[0]`、`t[-1]` 取元组的一项。下标要直接写数字，因为每一项的类型可以不同。
 - 元组和列表逐项比较，所以 `(1, "b") < (1, "c")`、`sorted(pairs)`、`key=fn(p): (-p.age, p.name)` 都和 Python 一样，`(r, c) in seen` 也是。
@@ -53,6 +54,8 @@ Zamak 尽可能沿用 Python 的名字和规则。这篇附录列出哪些与 Py
 | `import threading`、`queue`、`concurrent.futures` | `thread` | `thread.spawn(f, x)` 后 `t.join()?`；`thread.Queue[T]`。 |
 | `import re`、`json`、`csv`、`zlib`、`gzip`、`subprocess`、`hashlib`、`base64` | `re`、`json`、`csv`、`zlib`、`process`、`hashlib`、`base64` | 函数名同 Python；`re` 不支持反向引用与环视。 |
 | `r"\d+"`、`"""..."""`、`r"""..."""` | 相同 | 三引号字符串（`"""..."""`、`r"""..."""`、`b"""..."""`）支持跨行并原样保留换行。 |
+| `d.get(k)` | `d.get(k)` 是 `Option`；值是列表时写 `d.get(k, [])` | `d.get(k, [])` 给出字典里的那个列表，不复制。 |
+| `d.get(k, []).append(x)` | `d.setdefault(k, []).append(x)` | 在 Python 里，键不存在时这个改动会丢掉。 |
 | `{1, 2}`、`set()` | `{1, 2}`；空集合：`let s: {i64} = {}` | 字典能用什么当键，集合里就能放什么。 |
 | `def f(x, n=1)`、`f(x, n=2)` | `fn f(x: i64, n: i64 = 1)`、`f(x, n=2)` | 默认值只能是常量，如 `1`、`[]`、`{}`。 |
 | `b"\x00"`、`s.encode()`、`b.decode()` | 写法相同，类型叫 `bytes` | 下标读出 0–255 的整数。 |

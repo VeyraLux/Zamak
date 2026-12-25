@@ -293,10 +293,6 @@ fn list_and_map_methods() {
             "sort needs elements with an order, but P defines no __lt__; pass a key",
         ),
         (
-            "let m: {string: P} = {}\n    let v = m.values()",
-            "struct values cannot be copied",
-        ),
-        (
             "let mut xs: [i64] = [1]\n    xs.shuffle()",
             "lists support len, push, pop, insert",
         ),
@@ -1485,7 +1481,7 @@ fn main():
         ),
         (
             "print({1: 2} < {1: 3})",
-            "type mismatch: < compares numbers, strings, tuples and lists; structs, enums and maps only support == and !=",
+            "type mismatch: < does not work on dicts",
         ),
         (
             "print(max([{1: 2}]))",

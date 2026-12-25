@@ -12,6 +12,7 @@ Zamak keeps Python's names and rules wherever it can. This appendix lists what s
 - `/` always gives a float, `//` is floor division, `%` takes the sign of the divisor, and `**` is a power.
 - `len`, `str`, `int`, `float`, `abs`, `round`, `divmod`, `pow`, `hex`, `oct`, `bin`, `min`, `max`, `sum`, and `sorted`, including `key=`, `reverse=`, and `default=`: `sorted(people, key=fn(p): p.age, reverse=True)`, `sorted(words, key=len)`, `max(xs, default=0)`.
 - `enumerate`, `zip`, `reversed`, `map`, and `filter`, over lists, strings, sets, dicts, and ranges. Store the values with `list(...)`.
+- Dict methods and operators: `get`, `setdefault`, `pop`, `popitem`, `update`, `copy`, `dict.fromkeys(keys, 0)`, `a | b`, and `d.setdefault(k, []).append(x)`. Set operators and methods: `|`, `&`, `-`, `^`, `<=`, `union`, `isdisjoint`, and the rest. `del d[k]`, `del xs[i]`, and `del xs[1:3]`.
 - Assigning to elements of the list or dict that a loop walks: `for i, x in enumerate(xs): xs[i] = x * 2`.
 - `t[0]` and `t[-1]` read an item of a tuple. The index has to be a plain number, because each item can have its own type.
 - Tuples and lists compare item by item, so `(1, "b") < (1, "c")`, `sorted(pairs)`, and `key=fn(p): (-p.age, p.name)` work as in Python. So does `(r, c) in seen`.
@@ -53,6 +54,8 @@ Zamak keeps Python's names and rules wherever it can. This appendix lists what s
 | `import threading`, `queue`, `concurrent.futures` | `thread` | `thread.spawn(f, x)`, then `t.join()?`; `thread.Queue[T]`. |
 | `import re`, `json`, `csv`, `zlib`, `gzip`, `subprocess`, `hashlib`, `base64` | `re`, `json`, `csv`, `zlib`, `process`, `hashlib`, `base64` | Same function names; `re` has no backreferences or lookaround. |
 | `r"\d+"`, `"""..."""`, `r"""..."""` | The same | Multi-line triple-quoted strings (`"""..."""`, `r"""..."""`, `b"""..."""`) keep newlines as written. |
+| `d.get(k)` | `d.get(k)` is an `Option`; for a list, `d.get(k, [])` | `d.get(k, [])` gives the list inside the dict without copying it. |
+| `d.get(k, []).append(x)` | `d.setdefault(k, []).append(x)` | In Python the change is lost when the key is missing. |
 | `{1, 2}`, `set()` | `{1, 2}`; an empty set: `let s: {i64} = {}` | A set holds the same types that a map takes as keys. |
 | `def f(x, n=1)`, `f(x, n=2)` | `fn f(x: i64, n: i64 = 1)`, `f(x, n=2)` | A default value is a constant, such as `1`, `[]`, or `{}`. |
 | `b"\x00"`, `s.encode()`, `b.decode()` | The same, and the type is `bytes` | Indexing gives an integer from 0 to 255. |
