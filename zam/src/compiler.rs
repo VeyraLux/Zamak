@@ -44,6 +44,13 @@ fn called(name: &str) -> String {
     match name {
         "std/string:parse_i64" => "int".into(),
         "std/string:parse_f64" => "float".into(),
+        // `s.split(sep, n)` 改写成的 `std/string:$split_n`。
+        _ if name.starts_with("std/string:$") => {
+            match crate::strings::written_as(&name["std/string:".len()..]) {
+                Some(method) => format!("string.{method}"),
+                None => name["std/".len()..].replace(':', "."),
+            }
+        }
         // `sorted(xs, key=f)` 改写成的 `std/_sort:sorted_key`：用户写的是 sorted。
         _ if name.starts_with("std/_sort:") => {
             let helper = name.rsplit(':').next().unwrap_or(name);
@@ -1153,6 +1160,8 @@ pub fn string_alias(method: &str) -> &str {
         "strip" => "trim",
         "startswith" => "starts_with",
         "endswith" => "ends_with",
+        "casefold" => "lower",
+        "isdecimal" | "isnumeric" => "isdigit",
         "ljust" => "pad_right",
         "rjust" => "pad_left",
         method => method,
@@ -10814,7 +10823,7 @@ pub fn encode(module: &Module) -> Vec<u8> {
         .map(|(name, constant)| (name, constant.public, &constant.value))
         .collect();
     format!(
-        "ZAM-IR-50\n{declarations:?}\n{constants:?}\n{:?}\n{:?}\n{:?}\n",
+        "ZAM-IR-51\n{declarations:?}\n{constants:?}\n{:?}\n{:?}\n{:?}\n",
         module.type_names, module.imports, module.functions
     )
     .into_bytes()

@@ -191,6 +191,126 @@ fn python_string_methods_match_python() {
 }
 
 #[test]
+fn string_methods_take_the_arguments_python_takes() {
+    // 期望值是 Python 3 对同样程序的输出。
+    let out = run_source(
+        "text-parsing",
+        include_str!("../../examples/values/text_parsing.zm"),
+    );
+    assert_eq!(
+        out,
+        "host: [example.org]\npath: [/a=b/]\ndebug: []\nTrue True\n['https://example.org/docs', 'index.html'] example.org\n19 24 1\n['move', 'box 3  to shelf'] ['move', 'box', '3  to shelf']\na+b-c done\nname    age hELLO True\n"
+    );
+    let out = run_source(
+        "method-arguments",
+        r#"fn main():
+    print("a,b,c,d".split(",", 1), "a,b".split(",", 0), "a,b,c".split(",", -1), "a--b--c".split("--", maxsplit=1))
+    print("  a b  c  ".split(None, 1), " x ".split(maxsplit=0), " a b ".split(None), "a,b".split(sep=","))
+    print("a,b,c".rsplit(",", 1), "aaa".rsplit("aa"), " a b  c ".rsplit(None, 1), "  a b".rsplit(maxsplit=5), " a ".rsplit())
+    print("a\nb\r\nc\rd\u2028e\n".splitlines(), "a\r\nb".splitlines(True), "".splitlines(), "\n\n".splitlines(keepends=True))
+    print("k=v=w".partition("="), "k=v=w".rpartition("="), "kv".partition("="), "kv".rpartition("="))
+    print("éxé".strip("é"), "xyhiyx".lstrip("xy"), "xyhiyx".rstrip("xy"), "hi".strip(""), " hi ".strip(None))
+    print("aaaa".replace("a", "b", 2), "aaa".replace("a", "", count=1), "éa".replace("", "."), "abc".replace("", "-", 2), "a".replace("a", "b", 0))
+    let s = "éaéa"
+    print(s.find("a", 2), s.find("a", 2, 3), s.find("a", -1), s.find("", 4), s.find("", 5), s.find("a", None, 1))
+    print(s.rfind("é", 0, 2), s.rfind("a", 2), s.index("a", 2), s.rindex("é"), s.count("a", 2), s.count("", 1), s.count("", 5))
+    print(s.startswith("é", 2), s.startswith("éa", 2, 3), s.endswith("é", 0, 3), s.startswith("", 4), s.startswith("", 5))
+    let ends = ("x", "a")
+    print(s.endswith(ends), s.startswith(ends, 1), s.startswith(("b", s[0])), ends)
+    print("a\tb\n\tcd\t|".expandtabs(4), "é\tb".expandtabs(), "a\tb".expandtabs(tabsize=0))
+    print("Hello World".istitle(), "HELLO".istitle(), "é".isascii(), "".isascii(), "a_1".isidentifier(), "1a".isidentifier())
+    print("a b".isprintable(), "a\n".isprintable(), "12".isdecimal(), "1.5".isnumeric(), "aB1".swapcase(), "ABC".casefold())
+    let rows = [["a=1", "b=2"]]
+    let pair = ("x y z", 1)
+    print(rows[0][1].partition("="), pair[0].split(" ", 1), pair[0].rpartition(" ")[-1], rows[0][0][0].startswith(("a", "b")))
+    print("é".encode("utf-8"), string.digits, "x" in string.ascii_letters, string.punctuation, len(string.whitespace))
+"#,
+    );
+    assert_eq!(
+        out,
+        "['a', 'b,c,d'] ['a,b'] ['a', 'b', 'c'] ['a', 'b--c']\n['a', 'b  c  '] ['x '] ['a', 'b'] ['a', 'b']\n['a,b', 'c'] ['a', ''] [' a b', 'c'] ['a', 'b'] ['a']\n['a', 'b', 'c', 'd', 'e'] ['a\\r\\n', 'b'] [] ['\\n', '\\n']\n('k', '=', 'v=w') ('k=v', '=', 'w') ('kv', '', '') ('', '', 'kv')\nx hiyx xyhi hi hi\nbbaa aa .é.a. -a-bc a\n3 -1 3 4 -1 -1\n0 3 3 2 1 4 0\nTrue False True True False\nTrue True True ('x', 'a')\na   b\n    cd  | é       b ab\nTrue False False True True False\nTrue False True False Ab1 abc\n('b', '=', '2') ['x', 'y z'] z True\nb'\\xc3\\xa9' 0123456789 True !\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~ 6\n"
+    );
+}
+
+#[test]
+fn string_method_misuse_says_what_to_write() {
+    for (i, (call, message)) in [
+        (
+            "\"a b\".split(\" \", 1, 2)",
+            "split is called as s.split(), s.split(sep), s.split(sep, maxsplit)",
+        ),
+        ("\"a b\".upper(1)", "upper is called as s.upper()"),
+        (
+            "\"a b\".replace(\"a\")",
+            "replace is called as s.replace(old, new), ",
+        ),
+        (
+            "\"a b\".strip(chars=\"a\")",
+            "strip takes no keyword arguments; it is called as s.strip(), s.strip(chars)",
+        ),
+        (
+            "\"a b\".split(max=1)",
+            "split got an unexpected keyword argument max; it takes only sep=, maxsplit=",
+        ),
+        (
+            "\"a b\".split(\" \", sep=\" \")",
+            "split got multiple values for argument sep",
+        ),
+        (
+            "\"a b\".split(1, 2)",
+            "this value is i64, but string is expected",
+        ),
+        (
+            "\"a b\".startswith([\"a\", \"b\"])",
+            "startswith takes a string or a tuple of strings, but this value is [string]",
+        ),
+        (
+            "\"a b\".endswith((\"a\", 1))",
+            "endswith takes a string or a tuple of strings, but this item is i64",
+        ),
+        (
+            "\"a b\".encode(\"latin-1\")",
+            "strings are UTF-8, so encode and decode take no other encoding",
+        ),
+        (
+            "string.letters",
+            "unknown variable string.letters; std/string has the constants ascii_lowercase, ",
+        ),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let stderr = rejected(
+            &format!("misuse-{i}"),
+            &format!("fn main():\n    print({call})\n"),
+        );
+        assert!(stderr.contains(message), "{call}\n{stderr}");
+    }
+    for (i, (call, message)) in [
+        ("\"abc\".split(\"\")", "the separator is empty"),
+        ("\"abc\".rsplit(\"\", 1)", "the separator is empty"),
+        ("\"abc\".partition(\"\")", "the separator is empty"),
+        (
+            "\"abc\".index(\"a\", 1)",
+            "s.index(sub): sub is not in the string",
+        ),
+        (
+            "\"abc\".rindex(\"z\")",
+            "s.rindex(sub): sub is not in the string",
+        ),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let case = common::Case::new("strings", &format!("stops-{i}"));
+        let output = case.run(&format!("fn main():\n    print({call})\n"));
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(!output.status.success(), "{call}");
+        assert!(stderr.contains(message), "{call}\n{stderr}");
+    }
+}
+
+#[test]
 fn split_without_a_separator_splits_on_whitespace() {
     // 期望值是 Python 3 的输出：不带参数的 split() 按连续空白切分、丢掉空项，带分隔符时保留空项。
     let out = run_source(

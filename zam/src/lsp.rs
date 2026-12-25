@@ -651,6 +651,10 @@ pub(crate) fn std_functions(module: &str) -> Vec<(String, String)> {
     native::builtin_functions()
         .filter_map(|(name, function)| {
             let short = name.strip_prefix(&prefix)?.to_owned();
+            // `$split_n` 这类只由编译器自己改写出来。
+            if short.starts_with('$') {
+                return None;
+            }
             let params: Vec<String> = function.params.iter().map(|(_, ty)| show(*ty)).collect();
             let mut text = format!("{module}.{short}({})", params.join(", "));
             if function.result != compiler::Type::Unit {
@@ -818,6 +822,11 @@ fn member_items(context: &Context, owner: &str) -> Vec<Value> {
             if module == "math" {
                 for constant in ["pi", "e", "tau", "inf", "nan"] {
                     items.push(item(constant, CONSTANT, "f64"));
+                }
+            }
+            if module == "string" {
+                for (constant, _) in crate::strings::CONSTANTS {
+                    items.push(item(constant, CONSTANT, "string"));
                 }
             }
         }

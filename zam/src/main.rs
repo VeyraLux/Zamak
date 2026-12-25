@@ -9,6 +9,7 @@ mod package;
 mod project;
 mod python;
 mod registry;
+mod strings;
 mod zh;
 
 use std::path::Path;
@@ -720,6 +721,11 @@ fn classify(message: &str) -> (&'static str, &'static str, Option<&'static str>)
         "merges two dicts",
         "needs a set on both sides",
         "does not work on dicts",
+        "is called as",
+        "it takes only sep=, maxsplit=",
+        "a string or a tuple of strings",
+        "strings are UTF-8, so encode",
+        "std/string has the constants",
     ]
     .iter()
     .any(|text| message.contains(text))

@@ -9,6 +9,7 @@ and this file is the source for the text of each GitHub release.
 
 ### Breaking changes
 
+- **`s.split("")` stops the program, and `s.replace("", x)` puts `x` before every character and at the end**, as in Python. `split` used to return the whole string as one item, and `replace` used to return it unchanged. For the characters of a string, write `list(s)`.
 - **`s.remove(x)` and `s.discard(x)` of a set return nothing, and `s.remove(x)` stops the program when `x` isn't in the set**, as in Python. Both used to return whether `x` was there. Test it with `x in s` first, or use `s.discard(x)`. `m.remove(k)` of a dict still returns a `bool`.
 - **Adding or removing keys of `d` inside `for v in d.values()` is an error**, as it is in Python. The loop used to walk a copy of the values. To keep doing that, write `for v in list(d.values())`.
 - **`for k, v in d` over a dict is an error; write `for k, v in d.items()`.** Python loops over the keys and takes each key apart, so the short form means something else there. `for k, v in &mut d`, which changes the values in place, stays.
@@ -27,6 +28,7 @@ and this file is the source for the text of each GitHub release.
 
 ### New
 
+- **String methods take the arguments they take in Python:** `s.split(",", 1)`, `s.split(None, 1)`, `s.strip("/")`, `s.replace(a, b, 1)`, `s.find(sub, start, end)`, and `s.startswith(("http://", "https://"))`. New methods: `partition`, `rpartition`, `rsplit`, `splitlines`, `rindex`, `expandtabs`, `swapcase`, `casefold`, `isascii`, `isdecimal`, `isnumeric`, `istitle`, `isidentifier`, and `isprintable`. `string.digits` and the other constants of Python's `string` module work. A call with the wrong arguments shows how the method is called. See `examples/values/text_parsing.zm`.
 - **Python's dict methods:** `d.get(k)`, `d.setdefault(k, []).append(x)`, `d.pop(k)`, `d.pop(k, default)`, `d.popitem()`, `d.update(other)`, `a | b`, `a |= b`, `dict(d)`, and `dict.fromkeys(keys, 0)`. `d.get(k, [])` and `d.get(a, {}).get(b, 0)` work for lists, sets, dicts, and structs inside a dict, and don't copy them. `d.values()` works for every value type, and `for v in d.values()` doesn't build a list. See `examples/collections/groups.zm`.
 - **Set operators and methods:** `|`, `&`, `-`, `^`, `<`, `<=`, `>`, `>=`, `|=`, `&=`, `-=`, `^=`, `pop`, `update`, `symmetric_difference`, `issuperset`, `isdisjoint`, and the `_update` methods. Methods take lists, strings, and several arguments: `a.union(xs, "abc")`. `d.keys() & e.keys()` works too.
 - **`del d[k]`, `del xs[i]`, and `del xs[1:3]`**, with several targets on one line and at any depth: `del grid[0][1]`.
@@ -491,6 +493,7 @@ this preview.
 
 ### 不兼容
 
+- **`s.split("")` 会让程序停下，`s.replace("", x)` 在每个字符前和末尾各放一个 `x`**，同 Python。以前 `split` 把整个字符串当成一项，`replace` 原样返回。要取出每个字符，写 `list(s)`。
 - **集合的 `s.remove(x)` 和 `s.discard(x)` 不再有返回值，`x` 不在集合里时 `s.remove(x)` 会让程序停下**，同 Python。以前两个都返回 `x` 原来在不在。要知道在不在，先写 `x in s`；不在乎在不在，就用 `s.discard(x)`。字典的 `m.remove(k)` 仍然返回 `bool`。
 - **在 `for v in d.values()` 里给 `d` 增删键会报错**，同 Python。以前这个循环走的是值的一份副本，想要原来的行为就写 `for v in list(d.values())`。
 - **对字典写 `for k, v in d` 会报错，请写 `for k, v in d.items()`。** Python 遍历的是键，两个名字会去拆每个键，和 Zamak 以前的意思不同。就地修改值的 `for k, v in &mut d` 保留。
@@ -509,6 +512,7 @@ this preview.
 
 ### 新增
 
+- **字符串方法收的参数同 Python：** `s.split(",", 1)`、`s.split(None, 1)`、`s.strip("/")`、`s.replace(a, b, 1)`、`s.find(sub, start, end)`、`s.startswith(("http://", "https://"))`。新方法：`partition`、`rpartition`、`rsplit`、`splitlines`、`rindex`、`expandtabs`、`swapcase`、`casefold`、`isascii`、`isdecimal`、`isnumeric`、`istitle`、`isidentifier`、`isprintable`。`string.digits` 等 Python `string` 模块的常量也能用。参数写错时，报错会列出这个方法的写法。见 `examples/values/text_parsing.zm`。
 - **Python 的字典方法：** `d.get(k)`、`d.setdefault(k, []).append(x)`、`d.pop(k)`、`d.pop(k, 默认值)`、`d.popitem()`、`d.update(other)`、`a | b`、`a |= b`、`dict(d)`、`dict.fromkeys(keys, 0)`。字典里的值是列表、集合、字典、结构体时，也能写 `d.get(k, [])`、`d.get(a, {}).get(b, 0)`，不会复制。`d.values()` 不再限制值的类型，`for v in d.values()` 不会建列表。见 `examples/collections/groups.zm`。
 - **集合的运算符和方法：** `|`、`&`、`-`、`^`、`<`、`<=`、`>`、`>=`、`|=`、`&=`、`-=`、`^=`、`pop`、`update`、`symmetric_difference`、`issuperset`、`isdisjoint` 和几个 `_update` 方法。方法的参数可以是列表、字符串，也可以写几个：`a.union(xs, "abc")`。`d.keys() & e.keys()` 也行。
 - **`del d[k]`、`del xs[i]`、`del xs[1:3]`**，一行可以删几处，也能删里层的：`del grid[0][1]`。

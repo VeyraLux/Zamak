@@ -12,7 +12,7 @@ use std::time::Instant;
 
 pub type Result<T> = std::result::Result<T, String>;
 static TEMP_ID: AtomicU64 = AtomicU64::new(0);
-const VERSION: &str = concat!("zam-", env!("CARGO_PKG_VERSION"), "-native-c-111");
+const VERSION: &str = concat!("zam-", env!("CARGO_PKG_VERSION"), "-native-c-112");
 
 pub fn hash(parts: &[&[u8]]) -> String {
     let mut digest = Sha256::new();
@@ -2048,6 +2048,29 @@ impl Project {
                         return Err(format!(
                             "unknown variable math.{name}; std/math has the constants pi, e, tau, inf and nan"
                         ))
+                    }
+                });
+            }
+            // `string.digits` 这类常量，同 Python 的 string 模块。
+            Expr::Field(root, name)
+                if root == "string"
+                    && !locals.contains("string")
+                    && self.modules[module]
+                        .module
+                        .imports
+                        .iter()
+                        .any(|path| path == "std/string") =>
+            {
+                let constants = crate::strings::CONSTANTS;
+                let found = constants.iter().find(|(constant, _)| constant == name);
+                *expr = Expr::Text(match found {
+                    Some((_, text)) => (*text).to_owned(),
+                    None => {
+                        let names: Vec<&str> = constants.iter().map(|(name, _)| *name).collect();
+                        return Err(format!(
+                            "unknown variable string.{name}; std/string has the constants {}",
+                            names.join(", ")
+                        ));
                     }
                 });
             }

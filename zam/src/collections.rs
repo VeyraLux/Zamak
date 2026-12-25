@@ -19,7 +19,7 @@ pub const CUT: &str = "$cut";
 pub const PUT: &str = "$put";
 
 /// 方法调用的名字和实参。
-fn method_of(expr: &Expr) -> Option<(&str, &[Expr])> {
+pub fn method_of(expr: &Expr) -> Option<(&str, &[Expr])> {
     match expr {
         Expr::Method(_, method, args)
         | Expr::ElementMethod(_, _, _, method, args)
@@ -88,7 +88,7 @@ fn settles(scope: &dyn Scope, expr: &Expr) -> bool {
         && dict_value(scope, &receiver_of(expr)).is_some()
 }
 
-fn is_none(expr: &Expr) -> bool {
+pub fn is_none(expr: &Expr) -> bool {
     match expr {
         Expr::Variant(name, variant, args) => {
             name == OPTION && variant == "None" && args.is_empty()
@@ -125,14 +125,14 @@ fn fresh(scope: &dyn Scope, kind: &str, lets: &[Instruction]) -> String {
         .expect("a free name")
 }
 
-fn keep(scope: &dyn Scope, kind: &str, value: Expr, lets: &mut Vec<Instruction>) -> String {
+pub fn keep(scope: &dyn Scope, kind: &str, value: Expr, lets: &mut Vec<Instruction>) -> String {
     let name = fresh(scope, kind, lets);
     lets.push(Instruction::Let(name.clone(), true, None, value));
     name
 }
 
 /// 接收者写成能反复用的位置：要算的下标和临时值先存进隐藏变量。
-fn steady(scope: &dyn Scope, receiver: &Expr, lets: &mut Vec<Instruction>) -> Expr {
+pub fn steady(scope: &dyn Scope, receiver: &Expr, lets: &mut Vec<Instruction>) -> Expr {
     match receiver {
         Expr::Variable(_) | Expr::Field(..) | Expr::Borrow(..) => receiver.clone(),
         Expr::BorrowIndex(path, index, field, mutable) => {
@@ -210,7 +210,7 @@ pub fn inner_borrow(scope: &dyn Scope, expr: &Expr) -> bool {
 pub const INNER_BORROW: &str = "borrow escape: this value stays inside the dict that get or setdefault reads; store the outer part first, such as let inner = d.get(k, {}), then use inner, or write copy(...) to take a copy";
 
 /// 位置里的一个字段。
-fn part(place: Expr, field: &str) -> Expr {
+pub fn part(place: Expr, field: &str) -> Expr {
     match place {
         Expr::BorrowIndex(path, index, outer, mutable) => {
             let dot = if outer.is_empty() { "" } else { "." };

@@ -256,7 +256,15 @@ True
 ababab
 ```
 
-`find` 返回第一个匹配的字符位置，找不到时返回 `-1`；`s.find(sub, start)` 从第 `start` 个字符开始找，`rfind` 找最后一个匹配。`s.index(sub)` 和 `find` 一样，只是找不到时程序停下，与 Python 相同。Python 的方法名都能用：`strip`、`lstrip`、`rstrip`、`startswith`、`endswith`、`removeprefix`、`removesuffix`、`capitalize`、`title`、`center`、`zfill`、`isdigit`、`isalpha`、`isspace`、`isupper`、`islower`、`ljust` 和 `rjust`。
+方法的名字和参数都同 Python：
+
+- `find(sub)` 返回第一个匹配的字符位置，找不到时返回 `-1`，`rfind` 找最后一个匹配。`index` 和 `rindex` 也是找位置，只是找不到时程序会停下。`count(sub)` 数有几处。这五个都能给范围：`s.find(sub, start, end)`。
+- `startswith` 和 `endswith` 收一个字符串或一个元组：`url.startswith(("http://", "https://"))`。
+- `strip`、`lstrip`、`rstrip` 去掉空白，或者去掉你给的那些字符：`"--x--".strip("-")`。`removeprefix` 和 `removesuffix` 去掉一整段。
+- `replace(old, new)` 替换每一处，`replace(old, new, 1)` 只换第一处。
+- `lower`、`upper`、`casefold`、`swapcase`、`capitalize`、`title` 只改 ASCII 字母，别的字母原样留着。`ljust`、`rjust`、`center`、`zfill`、`expandtabs` 用来对齐。
+- `isdigit`、`isalpha`、`isalnum`、`isspace`、`isupper`、`islower`、`istitle`、`isascii`、`isidentifier`、`isprintable` 返回 `bool`。`isdigit`、`isdecimal`、`isnumeric` 只认 `0` 到 `9`。
+- `string.digits`、`string.ascii_letters`、`string.punctuation` 等 Python `string` 模块里的常量都是字符串，可以写 `ch in string.digits`。
 
 ## 切分与连接
 
@@ -279,10 +287,28 @@ red | green |  | blue
 ['line 1', 'line 2']
 ```
 
-- `split(sep)` 保留空字段，与 Python 相同。
+- `split(sep)` 保留空字段，与 Python 相同。分隔符是空串时程序会停下。
 - 不带分隔符的 `split()` 按连续的空白切分，丢掉空的片段，与 Python 相同。`words()` 效果一样。空白按 Python 的定义：除了空格、制表符和换行，还包括中文里常见的全角空格 `\u3000`，所以 `"甲\u3000乙".split()` 是 `["甲", "乙"]`。`strip`、`lstrip`、`rstrip` 和 `isspace` 用同样的定义。
-- `lines()` 按换行切分，去掉行尾的 `\r`，末尾的换行之后不会多出一个空行。
+- `lines()` 按换行切分，去掉行尾的 `\r`，末尾的换行之后不会多出一个空行。`splitlines()` 还认 Python 的其他换行符，例如 `\u2028`；`splitlines(True)` 保留换行符。
 - `sep.join(list)` 连接一个字符串列表。
+
+只想切一两次时，给 `split` 第二个参数，或者用 `partition`：它返回分隔符前面的文字、分隔符、后面的文字。`rsplit` 和 `rpartition` 从右边开始：
+
+```zamak
+fn main():
+    let key, _, value = "path = /a=b/".partition("=")
+    print(key.strip(), value.strip(), value.strip(" /"))
+    print("a,b,c".split(",", 1), "a,b,c".rsplit(",", 1), "1  2  3".split(None, 1))
+    print("one\ntwo\r\nthree\n".splitlines())
+```
+
+```text
+path /a=b/ a=b
+['a', 'b,c'] ['a,b', 'c'] ['1', '2  3']
+['one', 'two', 'three']
+```
+
+找不到分隔符时，`partition` 给出整段文字和两个空串。`examples/values/text_parsing.zm` 用这种写法读一个小配置文件。
 
 ## 解析数字
 

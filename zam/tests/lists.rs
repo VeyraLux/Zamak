@@ -57,13 +57,13 @@ fn string_helpers_return_lists() {
     let output = run_with(
         &case,
         "main.zm",
-        "use std/env\nuse std/string\nfn main():\n    let text = \"  the quick\\tbrown  fox\\n\"\n    let words = string.words(&text)\n    let comma = \", \"\n    println(string.join(&words, &comma))\n    let csv = \"a,b,,c\"\n    let sep = \",\"\n    let parts = string.split(&csv, &sep)\n    for part in &parts:\n        println(f\"[{part}]\")\n    let body = \"one\\r\\ntwo\\n\\nthree\\n\"\n    let lines = string.lines(&body)\n    for line in &lines:\n        println(f\"<{line}>\")\n    let empty = \"\"\n    let a = string.lines(&empty)\n    let b = string.words(&empty)\n    let c = string.split(&empty, &sep)\n    let d = string.split(&csv, &empty)\n    println(a.len())\n    println(b.len())\n    println(c.len())\n    println(d.len())\n    let none: [string] = []\n    println(f\"[{string.join}]\")\n".replace("let none: [string] = []\n    println(f\"[{string.join}]\")\n", "let none: [string] = []\n    let joined = string.join(&none, &comma)\n    println(f\"[{joined}]\")\n    let args = env.args()\n    for arg in &args:\n        println(f\"({arg})\")\n    let copied = string.copy(&args[0])\n    println(copied)\n").as_str(),
+        "use std/env\nuse std/string\nfn main():\n    let text = \"  the quick\\tbrown  fox\\n\"\n    let words = string.words(&text)\n    let comma = \", \"\n    println(string.join(&words, &comma))\n    let csv = \"a,b,,c\"\n    let sep = \",\"\n    let parts = string.split(&csv, &sep)\n    for part in &parts:\n        println(f\"[{part}]\")\n    let body = \"one\\r\\ntwo\\n\\nthree\\n\"\n    let lines = string.lines(&body)\n    for line in &lines:\n        println(f\"<{line}>\")\n    let empty = \"\"\n    let a = string.lines(&empty)\n    let b = string.words(&empty)\n    let c = string.split(&empty, &sep)\n    println(a.len())\n    println(b.len())\n    println(c.len())\n    let none: [string] = []\n    println(f\"[{string.join}]\")\n".replace("let none: [string] = []\n    println(f\"[{string.join}]\")\n", "let none: [string] = []\n    let joined = string.join(&none, &comma)\n    println(f\"[{joined}]\")\n    let args = env.args()\n    for arg in &args:\n        println(f\"({arg})\")\n    let copied = string.copy(&args[0])\n    println(copied)\n").as_str(),
         &["x", "y z", "中文"],
         b"",
     );
     assert_eq!(
         stdout(&output),
-        "the, quick, brown, fox\n[a]\n[b]\n[]\n[c]\n<one>\n<two>\n<>\n<three>\n0\n0\n1\n1\n[]\n(x)\n(y z)\n(中文)\nx\n"
+        "the, quick, brown, fox\n[a]\n[b]\n[]\n[c]\n<one>\n<two>\n<>\n<three>\n0\n0\n1\n[]\n(x)\n(y z)\n(中文)\nx\n"
     );
 }
 

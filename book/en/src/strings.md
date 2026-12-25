@@ -256,7 +256,15 @@ True
 ababab
 ```
 
-`find` returns the character position of the first match, or `-1`; `s.find(sub, start)` starts looking at character `start`, and `rfind` finds the last match. `s.index(sub)` is like `find`, but stops the program when there's no match, as in Python. Python's names work: `strip`, `lstrip`, `rstrip`, `startswith`, `endswith`, `removeprefix`, `removesuffix`, `capitalize`, `title`, `center`, `zfill`, `isdigit`, `isalpha`, `isspace`, `isupper`, `islower`, `ljust`, and `rjust`.
+The methods have Python's names and take the same arguments:
+
+- `find(sub)` returns the character position of the first match, or `-1`, and `rfind` finds the last match. `index` and `rindex` are the same, but stop the program when there's no match. `count(sub)` counts matches. All five take a range: `s.find(sub, start, end)`.
+- `startswith` and `endswith` take one string or a tuple: `url.startswith(("http://", "https://"))`.
+- `strip`, `lstrip`, and `rstrip` remove whitespace, or the characters you name: `"--x--".strip("-")`. `removeprefix` and `removesuffix` remove a whole string.
+- `replace(old, new)` replaces every match, and `replace(old, new, 1)` only the first.
+- `lower`, `upper`, `casefold`, `swapcase`, `capitalize`, and `title` change ASCII letters and leave other letters as they are. `ljust`, `rjust`, `center`, `zfill`, and `expandtabs` align text.
+- `isdigit`, `isalpha`, `isalnum`, `isspace`, `isupper`, `islower`, `istitle`, `isascii`, `isidentifier`, and `isprintable` return a `bool`. `isdigit`, `isdecimal`, and `isnumeric` accept only `0` to `9`.
+- `string.digits`, `string.ascii_letters`, `string.punctuation`, and the other constants of Python's `string` module are strings, so `ch in string.digits` works.
 
 ## Split and join
 
@@ -279,10 +287,28 @@ red | green |  | blue
 ['line 1', 'line 2']
 ```
 
-- `split(sep)` keeps empty fields, as in Python.
+- `split(sep)` keeps empty fields, as in Python. An empty separator stops the program.
 - `split()` with no separator splits on any run of whitespace and drops empty pieces, as in Python. `words()` does the same. Whitespace is Python's: besides spaces, tabs, and newlines, it includes the full-width space `\u3000` common in Chinese text, so `"甲\u3000乙".split()` is `["甲", "乙"]`. `strip`, `lstrip`, `rstrip`, and `isspace` use the same definition.
-- `lines()` splits on newlines, drops a trailing `\r`, and doesn't add an empty line after a final newline.
+- `lines()` splits on newlines, drops a trailing `\r`, and doesn't add an empty line after a final newline. `splitlines()` also splits on Python's other line endings, such as `\u2028`, and `splitlines(True)` keeps the endings.
 - `sep.join(list)` joins a list of strings.
+
+To split only once or twice, give `split` a second argument, or use `partition`, which returns the text before the separator, the separator, and the text after it. `rsplit` and `rpartition` start from the right:
+
+```zamak
+fn main():
+    let key, _, value = "path = /a=b/".partition("=")
+    print(key.strip(), value.strip(), value.strip(" /"))
+    print("a,b,c".split(",", 1), "a,b,c".rsplit(",", 1), "1  2  3".split(None, 1))
+    print("one\ntwo\r\nthree\n".splitlines())
+```
+
+```text
+path /a=b/ a=b
+['a', 'b,c'] ['a,b', 'c'] ['1', '2  3']
+['one', 'two', 'three']
+```
+
+When the separator isn't there, `partition` gives the whole text and two empty strings. `examples/values/text_parsing.zm` reads a small config file this way.
 
 ## Parse numbers
 

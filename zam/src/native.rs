@@ -107,6 +107,8 @@ static const char *zam_zh(const char *en) {
         {"list.index(x): x is not in the list", "list.index(x)：列表里没有 x"},
         {"date value out of range: years go from 1 to 9999", "日期超出范围：年份只能是 1 到 9999"},
         {"s.index(sub): sub is not in the string", "s.index(sub)：字符串里没有 sub"},
+        {"s.rindex(sub): sub is not in the string", "s.rindex(sub)：字符串里没有 sub"},
+        {"the separator is empty", "分隔符是空的"},
         {"called unwrap on Option.None", "对 Option.None 调用了 unwrap"},
         {"byte must be in range(0, 256)", "字节必须在 range(0, 256) 之内"},
         {"negative count", "数量不能为负"},
@@ -3433,6 +3435,61 @@ static S zam_pad_with(S *s, int64_t width, int where, S *fill) {
     for (i = left; i < extra; i++, at += fill->len) memcpy(out.data + at, fill->data, fill->len);
     return out;
 }
+// 从字节位置 at 起找 q[0..m)（m > 0），返回它的位置；到 n 为止没有时是 SIZE_MAX。
+static size_t zam_seek(const unsigned char *p, size_t n, const unsigned char *q, size_t m, size_t at) {
+    while (at < n && n - at >= m) {
+        const unsigned char *hit = (const unsigned char*)memchr(p + at, q[0], n - at - m + 1);
+        if (!hit) return SIZE_MAX;
+        at = (size_t)(hit - p);
+        if (memcmp(hit, q, m) == 0) return at;
+        at++;
+    }
+    return SIZE_MAX;
+}
+// p[at..end) 里最后一处 q[0..m)（m > 0）的位置，没有时是 SIZE_MAX。
+static size_t zam_seek_last(const unsigned char *p, size_t at, size_t end, const unsigned char *q, size_t m) {
+    size_t i;
+    if (end < at || end - at < m) return SIZE_MAX;
+    for (i = end - m + 1; i-- > at;) if (p[i] == q[0] && memcmp(p + i, q, m) == 0) return i;
+    return SIZE_MAX;
+}
+// Python 的 [a:b] 范围：负数从末尾数，越界收拢。范围是空的（a > b）时返回 0。
+static int zam_range(int64_t n, int64_t *a, int64_t *b) {
+    if (*b > n) *b = n; else if (*b < 0 && (*b += n) < 0) *b = 0;
+    if (*a < 0 && (*a += n) < 0) *a = 0;
+    return *a <= *b;
+}
+static void zam_need_separator(S *sep) { if (!sep->len) { zam_panic_one("the separator is empty"); exit(1); } }
+// s.replace(from, to, limit)：limit 为负时全部替换。from 是空串时在每个字符前和末尾各插一个 to。
+static S zam_replace(S *s, S *from, S *to, int64_t limit) {
+    size_t i = 0, at = 0, n, m, count = 0, step = from->len, most = limit < 0 ? SIZE_MAX : (size_t)limit;
+    unsigned char *p; S out; int64_t c;
+    if (!step) { count = zam_chars(s) + 1; if (count > most) count = most; }
+    else while (count < most && (i = zam_seek(s->data, s->len, from->data, step, i)) != SIZE_MAX) { count++; i += step; }
+    if (!count) return copy(s);
+    if (to->len > step && count > (SIZE_MAX - s->len) / (to->len - step)) zam_alloc_failed();
+    n = s->len - count * step + count * to->len;
+    p = (unsigned char*)malloc(n ? n : 1);
+    if (!p) zam_alloc_failed();
+    for (i = 0; count; count--) {
+        if (step) {
+            m = zam_seek(s->data, s->len, from->data, step, i) - i;
+            if (m) memcpy(p + at, s->data + i, m);
+            at += m; i += m + step;
+        }
+        if (to->len) memcpy(p + at, to->data, to->len);
+        at += to->len;
+        if (!step && i < s->len) {
+            m = zam_utf8_next(s->data + i, s->len - i, &c);
+            if (!m) m = 1;
+            memcpy(p + at, s->data + i, m);
+            at += m; i += m;
+        }
+    }
+    if (i < s->len) memcpy(p + at, s->data + i, s->len - i);
+    out.data = p; out.len = n; out.chars = 0;
+    return out;
+}
 static S zam_message(const char *text, S *detail) {
     S head = own((const unsigned char*)text, strlen(text));
     return detail ? cat(head, copy(detail)) : head;
@@ -4639,20 +4696,7 @@ return 0;"#,
         params: &[Type::Shared, Type::Shared, Type::Shared],
         result: Type::Owned,
         fallible: false,
-        body: r#"size_t i = 0, count = 0, n, at = 0; unsigned char *p; S s;
-if (!p1->len) return copy(p0);
-while (i + p1->len <= p0->len) { if (memcmp(p0->data + i, p1->data, p1->len) == 0) { count++; i += p1->len; } else i++; }
-if (p2->len > p1->len && count > (SIZE_MAX - p0->len) / (p2->len - p1->len)) zam_alloc_failed();
-n = p0->len - count * p1->len + count * p2->len;
-p = (unsigned char*)malloc(n ? n : 1);
-if (!p) zam_alloc_failed();
-i = 0;
-while (i < p0->len) {
-    if (i + p1->len <= p0->len && memcmp(p0->data + i, p1->data, p1->len) == 0) { if (p2->len) memcpy(p + at, p2->data, p2->len); at += p2->len; i += p1->len; }
-    else p[at++] = p0->data[i++];
-}
-s.data = p; s.len = n; s.chars = 0;
-return s;"#,
+        body: "return zam_replace(p0, p1, p2, -1);",
     },
     Builtin {
         name: "std/string:lower",
@@ -4681,8 +4725,7 @@ return s;"#,
         result: Type::List(Elem::Str),
         fallible: false,
         body: r#"Ls out = {0}; size_t start = 0, i = 0;
-// 空分隔符不切分，整串作为唯一一项。
-if (!p1->len) { pushLs(&out, copy(p0)); return out; }
+zam_need_separator(p1);
 while (i + p1->len <= p0->len) {
     if (memcmp(p0->data + i, p1->data, p1->len) == 0) { pushLs(&out, own(p0->data + start, i - start)); i += p1->len; start = i; }
     else i++;
@@ -5358,6 +5401,266 @@ for (i = 0; i < p0->len; i++) {
     if (p0->data[i] >= 'a' && p0->data[i] <= 'z') cased = 1;
 }
 return cased;"#,
+    },
+    // `s.split(sep, n)`：最多切 n 次，n 为负时不限。改写见 strings.rs。
+    Builtin {
+        name: "std/string:$split_n",
+        params: &[Type::Shared, Type::Shared, Type::Int],
+        result: Type::List(Elem::Str),
+        fallible: false,
+        body: r#"Ls out = {0}; size_t start = 0, at;
+zam_need_separator(p1);
+while (p2 != 0 && (at = zam_seek(p0->data, p0->len, p1->data, p1->len, start)) != SIZE_MAX) {
+    pushLs(&out, own(p0->data + start, at - start));
+    start = at + p1->len;
+    if (p2 > 0) p2--;
+}
+pushLs(&out, own(p0->data + start, p0->len - start));
+return out;"#,
+    },
+    Builtin {
+        name: "std/string:$rsplit_n",
+        params: &[Type::Shared, Type::Shared, Type::Int],
+        result: Type::List(Elem::Str),
+        fallible: false,
+        // 从右往左切，最后倒过来。
+        body: r#"Ls out = {0}; size_t end = p0->len, at, i; S swap;
+zam_need_separator(p1);
+while (p2 != 0 && (at = zam_seek_last(p0->data, 0, end, p1->data, p1->len)) != SIZE_MAX) {
+    pushLs(&out, own(p0->data + at + p1->len, end - at - p1->len));
+    end = at;
+    if (p2 > 0) p2--;
+}
+pushLs(&out, own(p0->data, end));
+for (i = 0; i < out.len / 2; i++) { swap = out.data[i]; out.data[i] = out.data[out.len - 1 - i]; out.data[out.len - 1 - i] = swap; }
+return out;"#,
+    },
+    // `s.split(None, n)`：按空白切 n 次，剩下的原样留着（只去掉开头的空白）。
+    Builtin {
+        name: "std/string:$words_n",
+        params: &[Type::Shared, Type::Int],
+        result: Type::List(Elem::Str),
+        fallible: false,
+        body: r#"Ls out = {0}; size_t i = 0, start, m; int64_t c;
+for (;;) {
+    while (i < p0->len && (m = zam_space_at(p0->data + i, p0->len - i))) i += m;
+    if (i == p0->len) return out;
+    start = i;
+    if (p1 == 0) { pushLs(&out, own(p0->data + start, p0->len - start)); return out; }
+    while (i < p0->len && !zam_space_at(p0->data + i, p0->len - i)) { m = zam_utf8_next(p0->data + i, p0->len - i, &c); i += m ? m : 1; }
+    pushLs(&out, own(p0->data + start, i - start));
+    if (p1 > 0) p1--;
+}"#,
+    },
+    Builtin {
+        name: "std/string:$rwords_n",
+        params: &[Type::Shared, Type::Int],
+        result: Type::List(Elem::Str),
+        fallible: false,
+        body: r#"Ls out = {0}; size_t end = p0->len, i, m; S swap;
+for (;;) {
+    while (end > 0 && (m = zam_space_before(p0->data, end))) end -= m;
+    if (!end) break;
+    if (p1 == 0) { pushLs(&out, own(p0->data, end)); break; }
+    for (i = end; i > 0 && !zam_space_before(p0->data, i);) { i--; while (i > 0 && (p0->data[i] & 0xC0) == 0x80) i--; }
+    pushLs(&out, own(p0->data + i, end - i));
+    end = i;
+    if (p1 > 0) p1--;
+}
+for (i = 0; i < out.len / 2; i++) { swap = out.data[i]; out.data[i] = out.data[out.len - 1 - i]; out.data[out.len - 1 - i] = swap; }
+return out;"#,
+    },
+    // `s.splitlines(keepends)`：认 Python 的全部换行（\n、\r、\r\n、\v、\f、U+001C–U+001E、U+0085、
+    // U+2028、U+2029）；末尾换行之后不再多一行。
+    Builtin {
+        name: "std/string:$splitlines",
+        params: &[Type::Shared, Type::Bool],
+        result: Type::List(Elem::Str),
+        fallible: false,
+        body: r#"Ls out = {0}; size_t start = 0, i = 0, end, m; int64_t c = 0;
+while (i < p0->len) {
+    m = zam_utf8_next(p0->data + i, p0->len - i, &c);
+    if (!m) { i++; continue; }
+    end = i;
+    i += m;
+    if (!((c >= 0x0A && c <= 0x0D) || (c >= 0x1C && c <= 0x1E) || c == 0x85 || c == 0x2028 || c == 0x2029)) continue;
+    if (c == '\r' && i < p0->len && p0->data[i] == '\n') i++;
+    pushLs(&out, own(p0->data + start, (p1 ? i : end) - start));
+    start = i;
+}
+if (start < p0->len) pushLs(&out, own(p0->data + start, p0->len - start));
+return out;"#,
+    },
+    // `s.partition(sep)` 切在哪个字节：-1 是没找到（整串在前），-2 是 rpartition 没找到（整串在后）。
+    Builtin {
+        name: "std/string:$cut_at",
+        params: &[Type::Shared, Type::Shared, Type::Bool],
+        result: Type::Int,
+        fallible: false,
+        body: r#"size_t at;
+zam_need_separator(p1);
+at = p2 ? zam_seek_last(p0->data, 0, p0->len, p1->data, p1->len) : zam_seek(p0->data, p0->len, p1->data, p1->len, 0);
+return at == SIZE_MAX ? (p2 ? -2 : -1) : (int64_t)at;"#,
+    },
+    // `$cut_at` 切出的第 p3 段：0 是分隔符前面，1 是分隔符，2 是后面。
+    Builtin {
+        name: "std/string:$part",
+        params: &[Type::Shared, Type::Shared, Type::Int, Type::Int],
+        result: Type::Owned,
+        fallible: false,
+        body: r#"if (p2 < 0) return (p2 == -1 && p3 == 0) || (p2 == -2 && p3 == 2) ? copy(p0) : own(p0->data, 0);
+if (p3 == 0) return own(p0->data, (size_t)p2);
+if (p3 == 1) return copy(p1);
+return own(p0->data + p2 + p1->len, p0->len - (size_t)p2 - p1->len);"#,
+    },
+    // `s.strip(chars)`：去掉两头属于 chars 的字符。p2 的第 0 位管左边，第 1 位管右边。
+    Builtin {
+        name: "std/string:$strip",
+        params: &[Type::Shared, Type::Shared, Type::Int],
+        result: Type::Owned,
+        fallible: false,
+        body: r#"size_t a = 0, b = p0->len, m; int64_t c;
+while ((p2 & 1) && a < b) {
+    m = zam_utf8_next(p0->data + a, b - a, &c);
+    if (!m || zam_seek(p1->data, p1->len, p0->data + a, m, 0) == SIZE_MAX) break;
+    a += m;
+}
+while ((p2 & 2) && b > a) {
+    m = 1;
+    while (m < b - a && (p0->data[b - m] & 0xC0) == 0x80) m++;
+    if (zam_seek(p1->data, p1->len, p0->data + b - m, m, 0) == SIZE_MAX) break;
+    b -= m;
+}
+return own(p0->data + a, b - a);"#,
+    },
+    Builtin {
+        name: "std/string:$replace_n",
+        params: &[Type::Shared, Type::Shared, Type::Shared, Type::Int],
+        result: Type::Owned,
+        fallible: false,
+        body: "return zam_replace(p0, p1, p2, p3);",
+    },
+    // `s.find(sub, start, end)` 一类，位置按字符算。p4：0 find、1 rfind、2 index、3 rindex、4 count。
+    Builtin {
+        name: "std/string:$find_in",
+        params: &[Type::Shared, Type::Shared, Type::Int, Type::Int, Type::Int],
+        result: Type::Int,
+        fallible: false,
+        body: r#"size_t from, to, at = SIZE_MAX; int64_t count = 0;
+if (zam_range((int64_t)zam_chars(p0), &p2, &p3)) {
+    if (!p1->len) return p4 == 4 ? p3 - p2 + 1 : p4 & 1 ? p3 : p2;
+    from = zam_byte_of(p0, (size_t)p2);
+    to = zam_byte_of(p0, (size_t)p3);
+    if (p4 == 4) {
+        while ((at = zam_seek(p0->data, to, p1->data, p1->len, from)) != SIZE_MAX) { count++; from = at + p1->len; }
+        return count;
+    }
+    at = p4 & 1 ? zam_seek_last(p0->data, from, to, p1->data, p1->len) : zam_seek(p0->data, to, p1->data, p1->len, from);
+}
+if (at != SIZE_MAX) return (int64_t)zam_char_of(p0, at);
+if (p4 == 2) { zam_panic_one("s.index(sub): sub is not in the string"); exit(1); }
+if (p4 == 3) { zam_panic_one("s.rindex(sub): sub is not in the string"); exit(1); }
+return p4 == 4 ? 0 : -1;"#,
+    },
+    // `s.startswith(prefix, start, end)`；p4 为真时是 endswith。
+    Builtin {
+        name: "std/string:$match_in",
+        params: &[Type::Shared, Type::Shared, Type::Int, Type::Int, Type::Bool],
+        result: Type::Bool,
+        fallible: false,
+        body: r#"size_t from, to;
+if (!zam_range((int64_t)zam_chars(p0), &p2, &p3)) return 0;
+from = zam_byte_of(p0, (size_t)p2);
+to = zam_byte_of(p0, (size_t)p3);
+if (p1->len > to - from) return 0;
+return !p1->len || memcmp(p0->data + (p4 ? to - p1->len : from), p1->data, p1->len) == 0;"#,
+    },
+    // 大小写互换（ASCII 字母）。
+    Builtin {
+        name: "std/string:swapcase",
+        params: &[Type::Shared],
+        result: Type::Owned,
+        fallible: false,
+        body: "S s = copy(p0); size_t i; for (i = 0; i < s.len; i++) if ((s.data[i] >= 'a' && s.data[i] <= 'z') || (s.data[i] >= 'A' && s.data[i] <= 'Z')) s.data[i] ^= 32; return s;",
+    },
+    // 制表符换成空格，补到下一个 p1 的倍数列；换行后重新数。p1 不大于 0 时去掉制表符。
+    Builtin {
+        name: "std/string:expandtabs",
+        params: &[Type::Shared, Type::Int],
+        result: Type::Owned,
+        fallible: false,
+        body: r#"size_t i, n = 0, column, wide, tab = p1 > 0 ? (size_t)p1 : 0; int pass; S s; unsigned char c;
+s.data = NULL; s.len = 0; s.chars = 0;
+// 第一遍数长度，第二遍写。
+for (pass = 0; pass < 2; pass++) {
+    if (pass) { s.len = n; s.data = (unsigned char*)malloc(n ? n : 1); if (!s.data) zam_alloc_failed(); }
+    for (i = 0, n = 0, column = 0; i < p0->len; i++) {
+        c = p0->data[i];
+        if (c == '\t') {
+            wide = tab ? tab - column % tab : 0;
+            if (wide > SIZE_MAX - n) zam_alloc_failed();
+            if (pass && wide) memset(s.data + n, ' ', wide);
+            n += wide; column += wide;
+            continue;
+        }
+        if (pass) s.data[n] = c;
+        n++;
+        if (c == '\n' || c == '\r') column = 0; else if ((c & 0xC0) != 0x80) column++;
+    }
+}
+return s;"#,
+    },
+    Builtin {
+        name: "std/string:isascii",
+        params: &[Type::Shared],
+        result: Type::Bool,
+        fallible: false,
+        body: "size_t i; for (i = 0; i < p0->len; i++) if (p0->data[i] >= 0x80) return 0; return 1;",
+    },
+    // 每个词都是首字母大写、其余小写，至少有一个字母（ASCII）。
+    Builtin {
+        name: "std/string:istitle",
+        params: &[Type::Shared],
+        result: Type::Bool,
+        fallible: false,
+        body: r#"size_t i; int cased = 0, inside = 0;
+for (i = 0; i < p0->len; i++) {
+    unsigned char c = p0->data[i];
+    if (c >= 'A' && c <= 'Z') { if (inside) return 0; inside = cased = 1; }
+    else if (c >= 'a' && c <= 'z') { if (!inside) return 0; }
+    else inside = 0;
+}
+return cased;"#,
+    },
+    // 能不能当 Python 的变量名：字母或下划线开头，后面是字母、数字、下划线。同 isalpha，非 ASCII
+    // 字符算作字母（空白除外）。
+    Builtin {
+        name: "std/string:isidentifier",
+        params: &[Type::Shared],
+        result: Type::Bool,
+        fallible: false,
+        body: r#"size_t i, m; int64_t c = 0;
+for (i = 0; i < p0->len; i += m) {
+    m = zam_utf8_next(p0->data + i, p0->len - i, &c);
+    if (!m || (c >= 0x80 && (c < 0xAA || zam_space_code(c)))) return 0;
+    if (c < 0x80 && !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_' || (i && c >= '0' && c <= '9'))) return 0;
+}
+return p0->len != 0;"#,
+    },
+    // 没有控制字符，除了空格没有别的空白，同 Python；空串也是。
+    Builtin {
+        name: "std/string:isprintable",
+        params: &[Type::Shared],
+        result: Type::Bool,
+        fallible: false,
+        body: r#"size_t i, m; int64_t c = 0;
+for (i = 0; i < p0->len; i += m) {
+    m = zam_utf8_next(p0->data + i, p0->len - i, &c);
+    if (!m || c < 0x20 || (c >= 0x7F && c < 0xA0) || c == 0xAD || (c != ' ' && zam_space_code(c))) return 0;
+    if ((c >= 0x200B && c <= 0x200F) || (c >= 0x202A && c <= 0x202E) || (c >= 0x2060 && c <= 0x206F) || c == 0xFEFF) return 0;
+    if ((c >= 0xE000 && c <= 0xF8FF) || (c >= 0xFFF0 && c <= 0xFFFB) || c == 0xFFFE || c == 0xFFFF || c >= 0xE0000) return 0;
+}
+return 1;"#,
     },
     Builtin {
         name: "std/string:byte_find",
@@ -10222,9 +10525,14 @@ pub fn generate_with(
                     // 字符串上的方法就是 std/string 的同名函数：把它的 C 实现一并带上
                     // （按实参个数选的版本，如 find_from，见 compiler::string_function）。
                     let string = crate::compiler::string_function(method, args.len());
-                    if module.functions.contains_key(&string) {
-                        needed.insert(string);
-                    }
+                    let helpers = crate::strings::helpers(method, args)
+                        .iter()
+                        .map(|helper| format!("std/string:{helper}"));
+                    needed.extend(
+                        std::iter::once(string)
+                            .chain(helpers)
+                            .filter(|name| module.functions.contains_key(name)),
+                    );
                     // `s[i].upper()`、`len(s[i])`：s 是字符串时接收者是 string.char_at 的结果。
                     if matches!(expr, Expr::ElementMethod(_, _, field, _, _) if field.is_empty())
                         && module.functions.contains_key("std/string:char_at")

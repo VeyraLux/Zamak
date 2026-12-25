@@ -19,7 +19,7 @@ Zamak 尽可能沿用 Python 的名字和规则。这篇附录列出哪些与 Py
 - `print(*xs)`、`[*xs, y]`、`{*xs, y}`、`{**a, "k": v}`。其他函数的参数个数是固定的，`f(*xs)` 会报错。
 - `xs + ys`、`[0] * n`、`"-" * 20`、`xs += ys`。`[[0] * 3] * 2` 会报错，因为在 Python 里每一行都是同一个列表。
 - 负数下标和切片：`xs[-1]`、`xs[1:3]`、`s[:5]`、`s[::-1]`。
-- `f"..."` 字符串，以及 `strip`、`split`、`join`、`startswith`、`replace`、`lower` 等字符串方法。
+- `f"..."` 字符串，以及参数也相同的字符串方法：`s.split(",", 1)`、`s.strip("/")`、`s.partition("=")`、`s.startswith(("a", "b"))`、`s.find("x", 2, 9)`、`s.splitlines()`。`upper` 这类改大小写的方法只改 ASCII 字母。
 - 布尔值是 `True` 和 `False`，也可以写 `true` 和 `false`。
 - 值打印出来的样子与 Python 相同：`True`、`['a', 'b']`、`{'n': 1}`、`(1,)`；结构体像 dataclass 一样显示成 `Point(x=1, y=2)`。
 

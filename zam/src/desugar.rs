@@ -28,7 +28,7 @@ pub trait Scope {
     fn type_name(&self, ty: Type) -> String;
 }
 
-use crate::collections;
+use crate::{collections, strings};
 
 /// 解析器给 zip、reversed 的每个来源套上的记号：`let $for0 = $seq(来源)`，见 `sequence`。
 pub const SEQUENCE: &str = "$seq";
@@ -334,7 +334,7 @@ pub fn rewrite(scope: &dyn Scope, expr: &Expr) -> Rewritten {
         Expr::Chain(value, method, _) if call_field(method).is_some() => {
             tuple_access(scope, expr).or_else(|| taken_field(scope, value, method).map(Ok))
         }
-        _ => tuple_access(scope, expr),
+        _ => tuple_access(scope, expr).or_else(|| strings::rewrite(scope, expr)),
     }
 }
 

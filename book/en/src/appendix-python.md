@@ -19,7 +19,7 @@ Zamak keeps Python's names and rules wherever it can. This appendix lists what s
 - `print(*xs)`, `[*xs, y]`, `{*xs, y}`, and `{**a, "k": v}`. `f(*xs)` is an error for other functions, because they take a fixed number of arguments.
 - `xs + ys`, `[0] * n`, `"-" * 20`, and `xs += ys`. `[[0] * 3] * 2` is an error, because in Python every row would be the same list.
 - Negative indexes and slices: `xs[-1]`, `xs[1:3]`, `s[:5]`, `s[::-1]`.
-- `f"..."` strings, and string methods such as `strip`, `split`, `join`, `startswith`, `replace`, and `lower`.
+- `f"..."` strings, and string methods with the same arguments: `s.split(",", 1)`, `s.strip("/")`, `s.partition("=")`, `s.startswith(("a", "b"))`, `s.find("x", 2, 9)`, `s.splitlines()`. Case methods such as `upper` change only ASCII letters.
 - `True` and `False` are the boolean values; `true` and `false` work too.
 - Values print as they do in Python: `True`, `['a', 'b']`, `{'n': 1}`, `(1,)`, and `Point(x=1, y=2)` for a struct, as for a dataclass.
 

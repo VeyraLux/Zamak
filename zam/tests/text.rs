@@ -118,7 +118,7 @@ fn string_search_replace_and_case() {
     );
     assert_eq!(
         stdout(&output),
-        "4\n4\n-1\n7\nTrue\nFalse\nTrue\nFalse\nTrue\nFalse\na + b + a + b\n-\na-b-a-b\n文文\nhello, 世界 abc\nHELLO, 世界 ABC\n"
+        "4\n4\n-1\n7\nTrue\nFalse\nTrue\nFalse\nTrue\nFalse\na + b + a + b\n-\nxax-xbx-xax-xbx\n文文\nhello, 世界 abc\nHELLO, 世界 ABC\n"
     );
     // 与 Python 相同：起点超过末尾时找不到，不报错。
     let output = case.run("use std/string\nfn main():\n    let s = \"ab\"\n    println(string.find_from(&s, \"a\", 3))\n");

@@ -1,0 +1,28 @@
+# 拆解文字的常用写法：partition、只切几次的 split、去掉指定的字符、成组的前后缀。名字和结果都同 Python。
+fn parse(line: &string) -> (string, string):
+    let key, _, value = line.partition("=")
+    return key.strip(), value.strip().strip("\"")
+
+fn main():
+    let config = """
+# server
+host = "example.org"
+path=/a=b/
+debug
+"""
+
+    for line in config.splitlines():
+        if not line or line.startswith(("#", ";")):
+            continue
+
+        let key, value = parse(line)
+        print(f"{key}: [{value}]")
+
+    let url = "https://example.org/docs/index.html"
+    print(url.startswith(("http://", "https://")), url.endswith((".md", ".html")))
+    print(url.rsplit("/", 1), url.partition("://")[2].split("/", maxsplit=1)[0])
+    print(url.find("/", 8), url.rfind("/"), url.count("/", 8, 24))
+    let command = "move   box 3  to shelf"
+    print(command.split(None, 1), command.split(maxsplit=2))
+    print("a-b-c".replace("-", "+", 1), "...done!".strip(string.punctuation))
+    print("name\tage".expandtabs(8), "Hello".swapcase(), "max_size".isidentifier())
