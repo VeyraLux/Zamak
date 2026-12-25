@@ -6298,6 +6298,199 @@ pub fn fallback_fits(found: Type, success: Type) -> bool {
         || (success == Type::Owned && is_string(found))
         || matches!((found, success), (Type::RecordRef(a, _), Type::Record(b)) if a == b && copied(success))
 }
+/// 元素（或元素里 `field` 路径上的值）的路径。
+fn element_path(path: &str, field: &str) -> String {
+    match field {
+        "" => format!("{path}.{STEP}"),
+        field => format!("{path}.{STEP}.{field}"),
+    }
+}
+/// `for` 的各个循环变量指着 `place` 里的哪里；序号不指着任何东西。
+fn each_origins(place: &str, container: Type, pair: bool, walk: Walk) -> Vec<Option<String>> {
+    let map = matches!(container, Type::Map(..));
+    let item = Some(match map {
+        true => format!("{place}.{KEY}"),
+        false => format!("{place}.{STEP}"),
+    });
+    match (walk, pair) {
+        (Walk::Enumerate, _) => vec![None, item],
+        (Walk::Items, _) if map => vec![item, Some(format!("{place}.{STEP}"))],
+        (_, false) => vec![item],
+        (_, true) => (0..2)
+            .map(|at| item.as_ref().map(|item| format!("{item}.{at}")))
+            .collect(),
+    }
+}
+/// 位置表达式的路径（`grid[r]` 是 `grid.[]`）；不是位置时是 None。
+fn place_path(expr: &Expr) -> Option<String> {
+    Some(match expr {
+        Expr::Variable(path) | Expr::Borrow(path, false) => path.clone(),
+        Expr::Field(root, field) => format!("{root}.{field}"),
+        Expr::Index(path, _) => format!("{path}.{STEP}"),
+        Expr::BorrowIndex(path, _, field, false) if field.is_empty() => format!("{path}.{STEP}"),
+        Expr::IndexField(path, _, field) | Expr::BorrowIndex(path, _, field, false) => {
+            format!("{path}.{STEP}.{field}")
+        }
+        Expr::Call(name, args) if name == crate::desugar::SEQUENCE => place_path(args.first()?)?,
+        _ => return None,
+    })
+}
+/// `for i, w in enumerate(ws): ws[i] = w.upper()`：循环体换掉正在走的元素。Python 的循环变量一直是
+/// 换之前的那个值，借来的循环变量做不到，所以先复制一份。只看写法；借用检查另外保证安全，
+/// 这里漏掉的写法会报错，不会出错。`places` 是各个名字借自哪里。
+fn own_items(body: &mut Block, places: &mut BTreeMap<String, String>) {
+    fn origin(places: &BTreeMap<String, String>, path: &str) -> String {
+        let (root, rest) = path.split_at(path.find('.').unwrap_or(path.len()));
+        match places.get(root) {
+            Some(place) => format!("{place}{rest}"),
+            None => path.to_owned(),
+        }
+    }
+    // 循环体里有没有换掉 `list` 的元素。`d[k] = ...`（k 是循环自己的键）不算：键没有变。
+    fn replaces(
+        body: &[(Instruction, SourcePosition)],
+        places: &BTreeMap<String, String>,
+        list: &str,
+        keys: &[&String],
+    ) -> bool {
+        let own = |index: &Expr| match index {
+            Expr::Variable(name) => keys == [name],
+            Expr::Tuple(items) => {
+                items.len() == keys.len()
+                    && items
+                        .iter()
+                        .zip(keys)
+                        .all(|(item, key)| matches!(item, Expr::Variable(name) if name == *key))
+            }
+            _ => false,
+        };
+        body.iter().any(|(instruction, _)| match instruction {
+            Instruction::AssignIndex(path, index, _) => {
+                origin(places, path) == list && !own(index_steps(path, index).1)
+            }
+            // `xs[i], xs[j] = xs[j], xs[i]`
+            Instruction::Call(Expr::Call(name, _)) => name
+                .strip_suffix(SWAP)
+                .and_then(|path| path.strip_suffix('.'))
+                .is_some_and(|path| origin(places, path) == list),
+            Instruction::Call(Expr::ElementMethod(path, _, field, method, _)) if method == SWAP => {
+                origin(places, &element_path(path, field)) == list
+            }
+            Instruction::If(_, yes, no) => {
+                replaces(yes, places, list, keys) || replaces(no, places, list, keys)
+            }
+            Instruction::While(_, nested)
+            | Instruction::For(_, _, _, nested)
+            | Instruction::Each(_, _, _, _, _, nested) => replaces(nested, places, list, keys),
+            Instruction::Match(_, arms) => arms
+                .iter()
+                .any(|(_, arm)| replaces(arm, places, list, keys)),
+            _ => false,
+        })
+    }
+    // `name` 是 `item` 的一份副本，用起来和借来的一样。
+    fn copied(name: &str, item: Expr) -> [Instruction; 2] {
+        let own = format!("{OWN}{name}");
+        let copy = Expr::Call("$copy".into(), vec![item]);
+        [
+            Instruction::Let(own.clone(), false, None, copy),
+            Instruction::Let(name.to_owned(), false, None, Expr::Borrow(own, false)),
+        ]
+    }
+    let mut index = 0;
+    while index < body.len() {
+        let (before, rest) = body.split_at_mut(index + 1);
+        let (instruction, at) = &mut before[index];
+        let at = *at;
+        match instruction {
+            Instruction::Let(name, mutable, _, value) => {
+                let place = match mutable {
+                    true => None,
+                    false => place_path(value).map(|path| origin(places, &path)),
+                };
+                let stepped = matches!(&*value, Expr::BorrowIndex(_, step, field, false) if field.is_empty() && hidden_step(step));
+                let list = place
+                    .as_deref()
+                    .and_then(|place| place.strip_suffix(STEP)?.strip_suffix('.'));
+                if stepped && list.is_some_and(|list| replaces(rest, places, list, &[])) {
+                    let name = name.clone();
+                    let item = std::mem::replace(value, Expr::Bool(false));
+                    places.remove(&name);
+                    let copies = copied(&name, item).map(|instruction| (instruction, at));
+                    body.splice(index..=index, copies);
+                    index += 2;
+                    continue;
+                }
+                match place {
+                    Some(place) => places.insert(name.clone(), place),
+                    None => places.remove(name),
+                };
+            }
+            Instruction::Unpack(names, _, value) => {
+                let place = place_path(value).map(|path| origin(places, &path));
+                for (at, name) in names.iter().enumerate() {
+                    match &place {
+                        Some(place) => places.insert(name.clone(), format!("{place}.{at}")),
+                        None => places.remove(name),
+                    };
+                }
+            }
+            Instruction::If(_, yes, no) => {
+                own_items(yes, places);
+                own_items(no, places);
+            }
+            Instruction::Match(_, arms) => {
+                for (_, arm) in arms {
+                    own_items(arm, places);
+                }
+            }
+            Instruction::While(_, nested) => own_items(nested, places),
+            Instruction::For(name, _, _, nested) => {
+                places.remove(name);
+                own_items(nested, places);
+            }
+            Instruction::Each(first, second, path, mutable, walk, nested) => {
+                let list = origin(places, path);
+                // 元素绑定到哪些名字上：`enumerate` 的序号、`items()` 的键不是。
+                let items: Vec<&mut String> = match (*walk, second) {
+                    (Walk::Each, None) => vec![first],
+                    (Walk::Each, Some(second)) => vec![first, second],
+                    (_, second) => {
+                        places.remove(first);
+                        second.iter_mut().collect()
+                    }
+                };
+                let keys: Vec<&String> = match walk {
+                    Walk::Items => Vec::new(),
+                    _ => items.iter().map(|name| &**name).collect(),
+                };
+                let copies = !*mutable && replaces(nested, places, &list, &keys);
+                let split = items.len() == 2;
+                let mut first = Vec::new();
+                for (at, name) in items.into_iter().enumerate() {
+                    if copies {
+                        let item = format!("{EACH}{name}");
+                        places.remove(name);
+                        first.extend(copied(name, Expr::Variable(item.clone())));
+                        *name = item;
+                    } else if *mutable {
+                        places.remove(name);
+                    } else {
+                        let place = match split {
+                            true => format!("{list}.{STEP}.{at}"),
+                            false => format!("{list}.{STEP}"),
+                        };
+                        places.insert(name.clone(), place);
+                    }
+                }
+                own_items(nested, places);
+                nested.splice(0..0, first.into_iter().map(|instruction| (instruction, at)));
+            }
+            _ => {}
+        }
+        index += 1;
+    }
+}
 fn untail(body: &mut Block, tail: bool, implicit: &BTreeSet<SourcePosition>) {
     let last = body.len().saturating_sub(1);
     for (index, (instruction, position)) in body.iter_mut().enumerate() {
@@ -8334,6 +8527,7 @@ impl Parser {
         self.result = result;
         let mut body = self.suite(imports, result, "fn")?;
         untail(&mut body, true, &self.implicit);
+        own_items(&mut body, &mut BTreeMap::new());
         if !self.suspects.is_empty() {
             let mut scope: BTreeSet<String> = self.constants.keys().cloned().collect();
             scope.extend(params.iter().map(|(name, _)| name.clone()));
@@ -10400,7 +10594,46 @@ struct Binding {
     ty: Type,
     mutable: bool,
     live: bool,
+    // 借来的局部变量和循环变量指着哪里：`for row in grid` 的 `row` 是 `grid.[]`，字典的键是
+    // `d.$key`。别的变量是 None。
+    origin: Option<String>,
 }
+/// 循环或借用正在用的位置，从这里到循环或代码块结束。
+#[derive(Clone)]
+struct Held {
+    place: String,
+    kind: Hold,
+}
+#[derive(Clone, Copy, PartialEq)]
+enum Hold {
+    /// 这个位置上的值不能换掉、增删或移走；它里面的元素和字段另算。
+    Shared,
+    /// `for x in &mut xs`：借走期间别处什么也不能改。
+    Exclusive,
+    /// 循环变量是元素的一份副本（见 `own_items`）：元素可以整个换掉，但不能就地改它的一部分，
+    /// 因为 Python 里循环变量会跟着变，副本不会。
+    Copied,
+}
+impl Held {
+    /// 改写 `place`（`replaces`：整个换成新值，而不是就地改）会不会碰到正在用的东西。
+    fn stops(&self, place: &str, replaces: bool) -> bool {
+        let (held, place): (Vec<&str>, Vec<&str>) =
+            (self.place.split('.').collect(), place.split('.').collect());
+        if held.iter().zip(&place).any(|(a, b)| a != b) {
+            return false;
+        }
+        match self.kind {
+            Hold::Shared => place.len() <= held.len(),
+            Hold::Exclusive => true,
+            Hold::Copied => place.len() > held.len() || place.len() == held.len() && !replaces,
+        }
+    }
+}
+/// 字典的键在路径里的写法：`for k in d` 的 `k` 指着 `d.$key`。
+const KEY: &str = "$key";
+/// 只用来复制出循环变量的隐藏元素（见 `own_items`）。
+const EACH: &str = "$each_";
+const OWN: &str = "$own_";
 pub fn record_id(name: &str) -> u64 {
     RECORD_IDS.with_borrow_mut(|known| {
         if let Some(id) = known.ids.get(name) {
@@ -10483,8 +10716,8 @@ struct Checker<'a> {
     error: Option<Type>,
     // 当前函数的成功类型；`catch` 的代码块按它检查 return。
     result: Type,
-    // 正被 `for x in &items` 遍历的根绑定：循环体内不能修改、移走或独占借用它们。
-    frozen: Vec<String>,
+    // 循环正在走、局部变量正借着的位置：这期间不能换掉、增删或移走它们。
+    frozen: Vec<Held>,
     // 当前函数所在的模块：调用别的模块的方法要求它是 pub。
     module: &'a str,
     // 正在检查单独成句的 `f() catch e:`：调用的值没人用，catch 块处理完可以接着往下走。
@@ -10506,14 +10739,75 @@ struct Checker<'a> {
     derived: bool,
 }
 impl<'a> Checker<'a> {
-    fn thawed(&self, root: &str) -> Result<(), String> {
+    /// 就地改 `place` 上的值、独占借用它或移走它之前调用。
+    fn thawed(&self, place: &str) -> Result<(), String> {
+        self.write(place, false)
+    }
+    /// 改 `place` 之前调用：没有循环或借用正在用它。`replaces` 是整个换成新值。
+    fn write(&self, place: &str, replaces: bool) -> Result<(), String> {
+        let root = place.split('.').next().unwrap_or(place);
         self.written.borrow_mut().insert(root.to_owned());
-        if self.frozen.iter().any(|name| name == root) {
-            Err(format!(
+        match self.frozen.iter().find(|held| held.stops(place, replaces)) {
+            Some(held) if held.kind == Hold::Copied => Err(format!(
+                "borrow conflict: this loop replaces elements of {root}, so its loop variable is a copy, and changing part of an element would not show in it"
+            )),
+            Some(_) => Err(format!(
                 "borrow conflict: {root} is borrowed by an enclosing for loop or a borrowed local such as let x = &{root}[i]"
-            ))
-        } else {
-            Ok(())
+            )),
+            None => Ok(()),
+        }
+    }
+    /// 路径换成它借自的位置：`row` 借自 `grid[0]` 时，`row.[]` 是 `grid.[].[]`。
+    fn origin(&self, path: &str) -> String {
+        let (root, rest) = path.split_at(path.find('.').unwrap_or(path.len()));
+        match self
+            .locals
+            .get(root)
+            .and_then(|binding| binding.origin.as_ref())
+        {
+            Some(place) => format!("{place}{rest}"),
+            None => path.to_owned(),
+        }
+    }
+    fn hold(&mut self, place: String, kind: Hold) {
+        self.frozen.push(Held { place, kind });
+    }
+    /// `root` 和它借自的变量，在这条语句里已经借出去的方式。
+    fn lent(&self, loans: &BTreeMap<String, Type>, root: &str) -> Option<Type> {
+        let origin = self.origin(root);
+        let source = origin.split('.').next().unwrap_or(root);
+        let found = [loans.get(root), loans.get(source)];
+        match found.contains(&Some(&Type::Mutable)) {
+            true => Some(Type::Mutable),
+            false => found.into_iter().flatten().next().copied(),
+        }
+    }
+    /// 在这条语句里借出 `root`；它是借来的时候，连同它借自的变量。
+    fn lend(&self, loans: &mut BTreeMap<String, Type>, root: &str, mutable: bool) {
+        let origin = self.origin(root);
+        for name in [root, origin.split('.').next().unwrap_or(root)] {
+            match mutable {
+                true => loans.insert(name.to_owned(), Type::Mutable),
+                false => Some(*loans.entry(name.to_owned()).or_insert(Type::Shared)),
+            };
+        }
+    }
+    /// `d[k] = v` 会不会加进新的键：`k` 是正在走 `d` 的循环自己的键时，一定已经在里面。
+    fn own_key(&self, path: &str, index: &Expr) -> bool {
+        let key = format!("{path}.{KEY}");
+        let named = |expr: &Expr, place: &str| match expr {
+            Expr::Variable(name) | Expr::Borrow(name, false) => self
+                .locals
+                .get(name)
+                .is_some_and(|binding| binding.origin.as_deref() == Some(place)),
+            _ => false,
+        };
+        match index_steps(path, index).1 {
+            Expr::Tuple(items) => items
+                .iter()
+                .enumerate()
+                .all(|(at, item)| named(item, &format!("{key}.{at}"))),
+            index => named(index, &key),
         }
     }
     /// 局部变量或字段路径的根名与类型；根必须仍然有效。
@@ -10680,21 +10974,31 @@ impl<'a> Checker<'a> {
         mutable: bool,
         loans: &BTreeMap<String, Type>,
     ) -> Result<Type, String> {
+        self.container_for(path, mutable.then_some((path, false)), loans)
+    }
+    /// 同 `container`；`change` 是要改的位置（在 `path` 里面），和它是不是整个换成新值。
+    fn container_for(
+        &self,
+        path: &str,
+        change: Option<(&str, bool)>,
+        loans: &BTreeMap<String, Type>,
+    ) -> Result<Type, String> {
+        let mutable = change.is_some();
         let (root, ty) = self.place(path)?;
         let (Some(base), Some((_, by_ref))) = (ty.container(), ty.borrowable()) else {
             return Err(not_indexable(path));
         };
-        if mutable {
+        if let Some((place, replaces)) = change {
             if !by_ref.unwrap_or(self.writable(&root)) {
                 let name = if stepped(path) { &root } else { path };
                 return Err(format!("cannot mutably borrow immutable value {name}"));
             }
             self.writable_path(path)?;
-            self.thawed(&root)?;
+            self.write(place, replaces)?;
         }
-        if loans
-            .get(&root)
-            .is_some_and(|old| *old == Type::Mutable || mutable)
+        if self
+            .lent(loans, &root)
+            .is_some_and(|old| old == Type::Mutable || mutable)
         {
             return Err(format!("borrow conflict: {path}"));
         }
@@ -10710,10 +11014,31 @@ impl<'a> Checker<'a> {
         let (outer, last) = index_steps(path, index);
         for ((at, _), step) in path.match_indices(STEP).zip(outer) {
             let (key, _) = self.element(&path[..at - 1], "")?;
-            self.expr(step, key, loans)?;
+            self.key(step, key, loans)?;
         }
         let (key, _) = self.element(path, "")?;
-        self.expr(last, key, loans)
+        self.key(last, key, loans)
+    }
+    /// 一层下标。键只在查找时用一下：`for k in d: d[k] += 1` 里，借自 `d` 的 `k` 不算占着 `d`。
+    fn key(
+        &mut self,
+        key: &Expr,
+        ty: Type,
+        loans: &mut BTreeMap<String, Type>,
+    ) -> Result<(), String> {
+        let source = match key {
+            Expr::Variable(name) | Expr::Borrow(name, false) => {
+                let place = self.origin(name);
+                let source = place.split('.').next().unwrap_or(name).to_owned();
+                (source != *name && !loans.contains_key(&source)).then_some(source)
+            }
+            _ => None,
+        };
+        self.expr(key, ty, loans)?;
+        if let Some(source) = source {
+            loans.remove(&source);
+        }
+        Ok(())
     }
     /// 容器下标的（键类型, 元素类型）：列表用 i64 下标，字典用键。
     fn subscript(container: Type) -> (Type, Elem) {
@@ -10744,7 +11069,7 @@ impl<'a> Checker<'a> {
             _ => self.ty(expr),
         }
     }
-    /// 检查 match 的被匹配值：变量、字段与元素只借用（返回匹配期间要冻结的根绑定），
+    /// 检查 match 的被匹配值：变量、字段与元素只借用（返回匹配期间要冻结的位置），
     /// 其他表达式求值成临时值。
     fn scrutinee(
         &mut self,
@@ -10758,27 +11083,26 @@ impl<'a> Checker<'a> {
         };
         let id = record_id(name);
         let root = match expr {
-            Expr::Variable(name) | Expr::Field(name, _) => {
-                Some(name.split('.').next().unwrap_or(name).to_owned())
-            }
+            Expr::Variable(_) | Expr::Field(..) => place_path(expr),
             Expr::Index(path, index) | Expr::IndexField(path, index, _)
                 if self.place(path)?.1.container().is_some() =>
             {
                 self.container(path, false, loans)?;
                 self.index(path, index, loans)?;
-                Some(path.split('.').next().unwrap_or(path).to_owned())
+                place_path(expr)
             }
             _ => {
                 self.expr(expr, ty, loans)?;
                 None
             }
         };
-        if let Some(root) = &root {
-            if loans.get(root) == Some(&Type::Mutable) {
+        if let Some(place) = &root {
+            let root = place.split('.').next().unwrap_or(place);
+            if self.lent(loans, root) == Some(Type::Mutable) {
                 return Err(format!("borrow conflict: {root}"));
             }
         }
-        Ok((id, root))
+        Ok((id, root.map(|place| self.origin(&place))))
     }
     /// 一个分支绑定的变量：标量载荷按值，其他载荷是只读借用。`owned` 时（match 语句匹配的是
     /// 调用结果之类的临时值）载荷归绑定所有：可以修改、移走，分支结束时释放。
@@ -11395,6 +11719,7 @@ impl<'a> Checker<'a> {
                     ty: captured_view(binding.ty, writable)?,
                     mutable: binding.mutable,
                     live: true,
+                    origin: binding.origin.clone(),
                 },
             );
         }
@@ -11405,6 +11730,7 @@ impl<'a> Checker<'a> {
                     ty: *ty,
                     mutable: false,
                     live: true,
+                    origin: None,
                 },
             );
         }
@@ -11427,6 +11753,7 @@ impl<'a> Checker<'a> {
                     ty: Type::FuncRef(id),
                     mutable: false,
                     live: true,
+                    origin: None,
                 },
             );
         }
@@ -11518,7 +11845,7 @@ impl<'a> Checker<'a> {
             if *writes {
                 self.thawed(name)?;
             }
-            match loans.get(name) {
+            match self.lent(loans, name) {
                 Some(Type::Mutable) => {
                     return Err(format!("borrow conflict: {name} (the fn {user} uses it)"))
                 }
@@ -11529,11 +11856,7 @@ impl<'a> Checker<'a> {
                 }
                 _ => {}
             }
-            if *writes {
-                loans.insert(name.clone(), Type::Mutable);
-            } else {
-                loans.entry(name.clone()).or_insert(Type::Shared);
-            }
+            self.lend(loans, name, *writes);
         }
         Ok(())
     }
@@ -11765,6 +12088,7 @@ impl<'a> Checker<'a> {
                             ty,
                             mutable: false,
                             live: true,
+                            origin: None,
                         },
                     );
                 }
@@ -12376,10 +12700,13 @@ impl<'a> Checker<'a> {
                                 ty: *ty,
                                 mutable: false,
                                 live: true,
+                                origin: None,
                             },
                         );
                     }
-                    self.frozen.extend(root.clone());
+                    if let Some(place) = &root {
+                        self.hold(place.clone(), Hold::Shared);
+                    }
                     self.expr(value, expected, &mut loans.clone())?;
                     if root.is_some() {
                         self.frozen.pop();
@@ -12923,23 +13250,16 @@ impl<'a> Checker<'a> {
                 }
                 if requested {
                     self.writable_path(name)?;
-                    self.thawed(&root)?;
+                    self.thawed(name)?;
                 }
-                if loans
-                    .get(&root)
-                    .is_some_and(|old| *old == Type::Mutable || requested)
+                if self
+                    .lent(loans, &root)
+                    .is_some_and(|old| old == Type::Mutable || requested)
                 {
                     return Err(format!("borrow conflict: {name}"));
                 }
                 // ponytail: loans cover the root; split field loans if disjoint mutation is needed.
-                loans.insert(
-                    root,
-                    if requested {
-                        Type::Mutable
-                    } else {
-                        Type::Shared
-                    },
-                );
+                self.lend(loans, &root, requested);
                 Ok(())
             }
             Expr::BorrowIndex(path, index, field, mutable) => {
@@ -12953,17 +13273,10 @@ impl<'a> Checker<'a> {
                 if borrowed != expected {
                     return Err(format!("borrow type mismatch for {path}[..]"));
                 }
-                self.container(path, *mutable, loans)?;
+                let item = element_path(path, field);
+                self.container_for(path, mutable.then_some((&item, false)), loans)?;
                 self.index(path, index, loans)?;
-                let root = path.split('.').next().unwrap_or(path).to_owned();
-                loans.insert(
-                    root,
-                    if *mutable {
-                        Type::Mutable
-                    } else {
-                        Type::Shared
-                    },
-                );
+                self.lend(loans, path.split('.').next().unwrap_or(path), *mutable);
                 Ok(())
             }
             Expr::Method(path, method, args) => {
@@ -12994,7 +13307,12 @@ impl<'a> Checker<'a> {
                         "borrow conflict: the fn reads {root} while .{method} changes it"
                     ));
                 }
-                self.container(path, mutable, loans)?;
+                // 交换两个元素：列表的长短、字典的键都不变。
+                let change = match method == SWAP {
+                    true => (element_path(path, ""), true),
+                    false => (path.clone(), false),
+                };
+                self.container_for(path, mutable.then_some((&change.0, change.1)), loans)?;
                 Ok(())
             }
             // 调用结果（临时结构体）借给 `&T` 参数：只活到语句结束，比如 `make().norm()`。
@@ -13073,7 +13391,12 @@ impl<'a> Checker<'a> {
                     self.expr(arg, *ty, &mut frame)?;
                 }
                 self.index(path, index, loans)?;
-                self.container(path, mutable, loans)?;
+                let item = element_path(path, field);
+                let change = match method == SWAP {
+                    true => (element_path(&item, ""), true),
+                    false => (item, false),
+                };
+                self.container_for(path, mutable.then_some((&change.0, change.1)), loans)?;
                 Ok(())
             }
             Expr::Call(name, args) if name == COPY => {
@@ -13260,6 +13583,7 @@ impl<'a> Checker<'a> {
                         ty: error,
                         mutable: false,
                         live: true,
+                        origin: None,
                     },
                 );
                 // 多行的块以单独的值结尾：前面几行先执行，最后的值是出错时的值。
@@ -13597,10 +13921,10 @@ impl<'a> Checker<'a> {
             }
         })
     }
-    /// 循环结束：循环前的隐藏变量不再借用这些变量。
-    fn thaw(&mut self, roots: &mut Vec<String>) {
-        for root in roots.drain(..) {
-            if let Some(at) = self.frozen.iter().rposition(|name| *name == root) {
+    /// 循环结束：循环前的隐藏变量不再借用这些位置。
+    fn thaw(&mut self, places: &mut Vec<String>) {
+        for place in places.drain(..) {
+            if let Some(at) = self.frozen.iter().rposition(|held| held.place == place) {
                 self.frozen.remove(at);
             }
         }
@@ -13614,6 +13938,7 @@ impl<'a> Checker<'a> {
                     ty,
                     mutable: false,
                     live: true,
+                    origin: None,
                 },
             );
         };
@@ -13704,7 +14029,7 @@ impl<'a> Checker<'a> {
         self.position = position;
         site_at(position);
         for name in roots {
-            let conflict = match loans.get(&name) {
+            let conflict = match self.lent(loans, &name) {
                 Some(Type::Mutable) => true,
                 Some(_) => wrote.contains(&name),
                 None => false,
@@ -13816,9 +14141,21 @@ impl<'a> Checker<'a> {
                     }
                     let names = each_bindings(container, second.is_some(), *mutable, *walk)?;
                     let bound: Vec<&String> = std::iter::once(local).chain(second).collect();
-                    for (name, (ty, assignable)) in bound.iter().zip(names) {
+                    let place = self.origin(path);
+                    let origins = each_origins(&place, container, second.is_some(), *walk);
+                    let kind = match mutable {
+                        true => Hold::Exclusive,
+                        false => Hold::Shared,
+                    };
+                    let mut held = vec![(place, kind)];
+                    for ((name, (ty, assignable)), origin) in bound.iter().zip(names).zip(origins) {
                         if self.locals.contains_key(*name) {
                             return Err(format!("duplicate binding {name}"));
+                        }
+                        // `&mut` 的循环变量自己就能写，别处不能；隐藏元素只用来复制一次。
+                        let origin = origin.filter(|_| !*mutable);
+                        if ty.is_reference() && !name.starts_with(EACH) {
+                            held.extend(origin.clone().map(|place| (place, Hold::Shared)));
                         }
                         self.locals.insert(
                             (*name).clone(),
@@ -13826,15 +14163,18 @@ impl<'a> Checker<'a> {
                                 ty,
                                 mutable: assignable,
                                 live: true,
+                                origin,
                             },
                         );
                     }
                     let before = self.locals.clone();
-                    let root = path.split('.').next().unwrap_or(path).to_owned();
                     self.loops.push((before.clone(), Expr::Bool(true)));
-                    self.frozen.push(root);
+                    let outer_frozen = self.frozen.len();
+                    for (place, kind) in held {
+                        self.hold(place, kind);
+                    }
                     let returns = self.block(nested, result)?;
-                    self.frozen.pop();
+                    self.frozen.truncate(outer_frozen);
                     self.loops.pop();
                     if !returns {
                         for (name, binding) in &before {
@@ -13869,10 +14209,13 @@ impl<'a> Checker<'a> {
                                     ty: *ty,
                                     mutable: owned,
                                     live: true,
+                                    origin: None,
                                 },
                             );
                         }
-                        self.frozen.extend(root.clone());
+                        if let Some(place) = &root {
+                            self.hold(place.clone(), Hold::Shared);
+                        }
                         let returns = self.block(body, result)?;
                         if root.is_some() {
                             self.frozen.pop();
@@ -13904,6 +14247,7 @@ impl<'a> Checker<'a> {
                             ty: Type::Int,
                             mutable: false,
                             live: true,
+                            origin: None,
                         },
                     );
                     let before = self.locals.clone();
@@ -13962,13 +14306,13 @@ impl<'a> Checker<'a> {
                             ));
                         }
                         let ty = self.local_borrow(expr)?;
-                        let root = path.split('.').next().unwrap_or(path).to_owned();
+                        let place = self.origin(&place_path(expr).expect("a place"));
                         if !ty.is_reference() {
                             self.expr(&borrowed_value(expr), ty, &mut loans)?;
                             // `for a, b in zip(xs, ys):`：循环体里不能增删 xs，同 `for a in xs:`。
                             if matches!(expr, Expr::BorrowIndex(_, index, _, _) if hidden_step(index))
                             {
-                                self.frozen.push(root);
+                                self.hold(self.origin(path), Hold::Shared);
                             }
                             self.locals.insert(
                                 local.clone(),
@@ -13976,21 +14320,23 @@ impl<'a> Checker<'a> {
                                     ty,
                                     mutable: false,
                                     live: true,
+                                    origin: None,
                                 },
                             );
                             continue;
                         }
                         self.expr(expr, ty, &mut loans)?;
                         if local.starts_with("$for") {
-                            hidden.push(root.clone());
+                            hidden.push(place.clone());
                         }
-                        self.frozen.push(root);
+                        self.hold(place.clone(), Hold::Shared);
                         self.locals.insert(
                             local.clone(),
                             Binding {
                                 ty,
                                 mutable: false,
                                 live: true,
+                                origin: Some(place),
                             },
                         );
                         continue;
@@ -14028,6 +14374,7 @@ impl<'a> Checker<'a> {
                                     ty: Type::FuncRef(id),
                                     mutable: false,
                                     live: true,
+                                    origin: None,
                                 },
                             );
                             self.closures.insert(local.clone(), captures);
@@ -14042,6 +14389,7 @@ impl<'a> Checker<'a> {
                                 ty: Type::Func(id),
                                 mutable: false,
                                 live: true,
+                                origin: None,
                             },
                         );
                         continue;
@@ -14064,12 +14412,21 @@ impl<'a> Checker<'a> {
                         });
                     }
                     self.expr(expr, ty, &mut loans)?;
+                    // 循环变量的副本：列表和结构体能就地改，那样的改动副本看不见。
+                    if let (true, Expr::Call(_, args)) = (local.starts_with(OWN), expr) {
+                        if matches!(ty, Type::Record(_) | Type::List(_) | Type::Map(..)) {
+                            if let Some(place) = args.first().and_then(place_path) {
+                                self.hold(self.origin(&place), Hold::Copied);
+                            }
+                        }
+                    }
                     self.locals.insert(
                         local.clone(),
                         Binding {
                             ty,
                             mutable: *mutable,
                             live: true,
+                            origin: None,
                         },
                     );
                 }
@@ -14082,7 +14439,15 @@ impl<'a> Checker<'a> {
                     }
                     let (_, elem) = Self::subscript(container);
                     self.index(local, index, &mut loans)?;
-                    self.container(local, true, &loans)?;
+                    let item = element_path(local, "");
+                    // `d[k] = v` 可能加一个键，字典的存储会搬家。
+                    let grows = matches!(container, Type::Map(..)) && !self.own_key(local, index);
+                    if grows && self.write(&item, true).is_ok() && self.thawed(local).is_err() {
+                        let name = local.split('.').next().unwrap_or(local);
+                        return Err(format!("borrow conflict: a loop is walking {name}, so {name}[...] = ... could add a key"));
+                    }
+                    let change = if grows { local } else { &item };
+                    self.container_for(local, Some((change, true)), &loans)?;
                     self.expr(expr, elem.ty(), &mut loans)?;
                     self.place(local)?;
                 }
@@ -14092,7 +14457,8 @@ impl<'a> Checker<'a> {
                         self.read_only(Self::subscript(container).1.ty(), field)?;
                     }
                     self.index(local, index, &mut loans)?;
-                    self.container(local, true, &loans)?;
+                    let item = element_path(local, field);
+                    self.container_for(local, Some((&item, true)), &loans)?;
                     self.expr(expr, target, &mut loans)?;
                     self.place(local)?;
                 }
@@ -14135,7 +14501,7 @@ impl<'a> Checker<'a> {
                             }
                         ));
                     }
-                    self.thawed(local)?;
+                    self.write(&format!("{local}.{field}"), true)?;
                     let ty = self.ty(&Expr::Field(local.clone(), field.clone()))?;
                     self.read_only(self.locals[local].ty, field)?;
                     self.expr(expr, ty, &mut loans)?;
@@ -14258,20 +14624,27 @@ impl<'a> Checker<'a> {
                             names.len()
                         ));
                     }
+                    let mut place = None;
                     if let Expr::Borrow(path, false) = expr {
                         self.binding(path.split('.').next().unwrap_or(path))?;
-                        self.frozen
-                            .push(path.split('.').next().unwrap_or(path).to_owned());
+                        place = Some(self.origin(path));
+                        self.hold(self.origin(path), Hold::Shared);
                     } else {
                         let ty = self.ty(expr)?;
                         self.expr(expr, ty, &mut loans)?;
                     }
-                    for (name, field) in names.iter().zip(fields) {
+                    for (at, (name, field)) in names.iter().zip(fields).enumerate() {
                         if name == "_" {
                             continue;
                         }
                         if self.locals.contains_key(name) {
                             return Err(format!("duplicate binding {name}"));
+                        }
+                        let origin = place.as_ref().map(|place| format!("{place}.{at}"));
+                        if field.is_reference() {
+                            if let Some(origin) = &origin {
+                                self.hold(origin.clone(), Hold::Shared);
+                            }
                         }
                         self.locals.insert(
                             name.clone(),
@@ -14279,6 +14652,7 @@ impl<'a> Checker<'a> {
                                 ty: field,
                                 mutable: *mutable,
                                 live: true,
+                                origin,
                             },
                         );
                     }
@@ -14472,6 +14846,7 @@ pub fn check(module: &Module, entry: &str) -> Result<(), String> {
                         ty: *ty,
                         mutable: false,
                         live: true,
+                        origin: None,
                     },
                 );
             }
@@ -14547,6 +14922,7 @@ pub fn local_type(module: &Module, line: usize, name: &str) -> Option<String> {
                 ty: *ty,
                 mutable: false,
                 live: true,
+                origin: None,
             },
         );
     }

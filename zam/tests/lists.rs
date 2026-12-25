@@ -157,7 +157,7 @@ fn checker_rejects_list_misuse() {
             "borrowed by an enclosing for loop",
         ),
         (
-            "let mut xs: [i64] = [1]\n    for x in &xs:\n        xs[0] = 2",
+            "let mut xs = [\"a\"]\n    let x = &xs[0]\n    xs[0] = \"b\"\n    print(x)",
             "borrowed by an enclosing for loop",
         ),
         (
@@ -750,6 +750,126 @@ fn main():
         ),
     ] {
         let source = format!("fn main():\n    {body}\n");
+        rejected(&case.run(&source), message, &source);
+    }
+}
+
+/// 循环体给正在走的列表或字典换元素：循环变量一直是换之前的值，其余的改动看得见，同 Python（结果用
+/// CPython 核对过）。会动到存储的改法（增删、加键、换掉被借着的东西）仍然拒绝。
+#[test]
+fn loops_change_elements_in_place() {
+    let case = Case::new("lists", "in-place");
+    assert_eq!(
+        stdout(&case.run(include_str!("../../examples/values/in_place.zm"))),
+        "['pen', 'cup', 'bag']\n{'pen': 3.0, 'cup': 8.0}\n#.#\n.#.\n{'pen': 0, 'cup': 0, 'bag': 1} 2 ['sold pen', 'sold bag']\n"
+    );
+    let source = r#"struct P:
+    tags: [string]
+    n: i64
+
+fn main():
+    let mut xs = [1, 2, 3]
+    for i, x in enumerate(xs):
+        xs[i] += x
+        print(x, xs[i], end="; ")
+    for x in reversed(xs):
+        xs[0] += x
+    for a, b in zip(xs, xs[1:]):
+        xs[1] = a + b
+    print(xs)
+    let mut ws = ["b", "a", "c"]
+    for i, w in enumerate(ws):
+        ws[i] += "!"
+        ws[i], ws[0] = ws[0], ws[i]
+        print(w, end="; ")
+    for i, x in enumerate(ws):
+        for j, y in enumerate(ws):
+            if x < y:
+                ws[j] = x + y
+    print(ws)
+    let mut ps = [P(["a"], 1), P(["b"], 2)]
+    for i, p in enumerate(ps):
+        ps[i].n += 5
+        ps[i].tags[0] = "q"
+        ps[i].tags.append("w")
+        print(p.tags, p.n, end="; ")
+    for i, p in enumerate(ps):
+        ps[i] = P(p.tags[:1], p.n * 2)
+        print(p.tags, p.n, ps[i].n)
+    let mut rows = [[3, 1], [2, 1]]
+    for r, row in enumerate(rows):
+        rows[r] = sorted(row)
+        print(row, end="; ")
+    for r, row in enumerate(rows):
+        for c, v in enumerate(row):
+            rows[r][c] = v * 10
+        print(row)
+    let mut pairs = [("a", 1), ("b", 2)]
+    for i, (name, n) in enumerate(pairs):
+        pairs[i] = (name + name, n * 2)
+        print(name, n, end="; ")
+    print(pairs)
+    let mut d = {"a": "x", "b": "y"}
+    for k, v in d.items():
+        d[k] = v.upper()
+        print(k, v, end="; ")
+    for k in d:
+        d[k] = d[k] + "!"
+    print(d)
+    let mut cells = {(0, 1): 1, (2, 3): 5}
+    for r, c in cells:
+        cells[r, c] += r + c
+    let mut groups = {"a": [1], "b": [2]}
+    for k in groups:
+        groups[k].append(9)
+        groups[k][0] = 5
+    for k in list(groups):
+        groups[k + k] = []
+    print(cells, groups)
+    let row = rows[0]
+    rows[0][1] = 7
+    print(row)
+"#;
+    assert_eq!(
+        stdout(&case.run(source)),
+        "1 2; 2 4; 3 6; [24, 34, 6]\nb; a; c; ['a!b!c!', 'a!b!', 'a!']\n['q', 'w'] 6; ['q', 'w'] 7; ['q', 'w'] 6 12\n['q', 'w'] 7 14\n[3, 1]; [2, 1]; [10, 30]\n[10, 20]\na 1; b 2; [('aa', 2), ('bb', 4)]\na x; b y; {'a': 'X!', 'b': 'Y!'}\n{(0, 1): 2, (2, 3): 10} {'a': [5, 9], 'b': [5, 9], 'aa': [], 'bb': []}\n[10, 7]\n"
+    );
+    const HEAD: &str = "struct P:\n    tags: [string]\n    n: i64\n\nfn grow(xs: &mut [string], ys: &[string]):\n    for y in ys:\n        xs.append(y)\n\nfn main():\n    let mut ps = [P([\"a\"], 1)]\n    let mut rows = [[1, 2], [3, 4]]\n    let mut d = {\"a\": \"b\"}\n";
+    for (body, message) in [
+        (
+            "for i, row in enumerate(rows): rows[i].append(1)",
+            "rows is borrowed by an enclosing for loop",
+        ),
+        (
+            "for x in rows[0]: rows[0] = [x]",
+            "rows is borrowed by an enclosing for loop",
+        ),
+        (
+            "for p in ps:\n        for t in p.tags: ps[0].tags.append(t)",
+            "ps is borrowed by an enclosing for loop",
+        ),
+        (
+            "for p in ps: grow(&mut ps[0].tags, p.tags)",
+            "borrow conflict: p.tags",
+        ),
+        (
+            "for x in &mut rows: rows[0][0] = 5",
+            "rows is borrowed by an enclosing for loop",
+        ),
+        (
+            "for i, p in enumerate(ps):\n        ps[i] = P([], 0)\n        ps[i].n = 5",
+            "this loop replaces elements of ps, so its loop variable is a copy",
+        ),
+        (
+            "for k, v in d.items(): d[v] = k",
+            "a loop is walking d, so d[...] = ... could add a key",
+        ),
+        (
+            "for k in d: d.clear()",
+            "d is borrowed by an enclosing for loop",
+        ),
+    ] {
+        let source = format!("{HEAD}    {body}\n");
         rejected(&case.run(&source), message, &source);
     }
 }

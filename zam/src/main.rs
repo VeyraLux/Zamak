@@ -814,6 +814,20 @@ fn classify(message: &str) -> (&'static str, &'static str, Option<&'static str>)
             "ownership",
             Some("finish the loop or the borrow first: collect the changes in another list, then apply them after the loop"),
         )
+    } else if message.contains("so its loop variable is a copy") {
+        (
+            "ZM421",
+            "ownership",
+            Some("walk the indexes instead: for i in range(len(xs)):"),
+        )
+    } else if message.contains("could add a key") {
+        (
+            "ZM421",
+            "ownership",
+            Some(
+                "assign only to the loop's own key, or walk a copy of the keys: for k in list(d):",
+            ),
+        )
     } else if message.contains("borrow") || message.contains("borrowed") {
         (
             "ZM421",

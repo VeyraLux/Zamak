@@ -240,7 +240,26 @@ c x
 
 这四个和 `range` 一样，一次只给一个值。要把值存下来，写 `list(zip(a, b))`、`list(map(f, xs))`。会失败的函数放进 `map` 里就没有地方写 `?` 了，改用推导式：`[int(s)? for s in line.split()]`。
 
-`for` 循环借用集合，所以循环结束后还能继续用它。循环进行期间不能增删元素。[列表、字典、集合与元组](collections.md)一章会讲怎样用 `for x in &mut list` 就地修改元素。
+`for` 循环借用集合，所以循环结束后还能继续用它。循环体里可以给同一个列表的元素赋值，也可以给字典已有的键赋值：
+
+```zamak
+fn main():
+    let mut names = [" Ada", "Grace "]
+    for i, name in enumerate(names):
+        names[i] = name.strip()
+    print(names)
+    let mut stock = {"pen": 3, "cup": 0}
+    for item in stock:
+        stock[item] += 10
+    print(stock)
+```
+
+```text
+['Ada', 'Grace']
+{'pen': 13, 'cup': 10}
+```
+
+循环进行期间不能增删元素：在上面的循环里写 `names.append(...)` 或 `stock["bag"] = 1` 会报错。需要增删时，走一份副本，例如 `for item in list(stock):`。
 
 ## 循环后面的 else
 

@@ -263,8 +263,8 @@ fn checker_rejects_map_misuse() {
             "cannot mutably borrow immutable value m",
         ),
         (
-            "let mut m: {string: i64} = {\"a\": 1}\n    for k in &m:\n        m[k] = 2",
-            "borrowed by an enclosing for loop",
+            "let mut m: {string: i64} = {\"a\": 1}\n    for k in &m:\n        m[\"b\"] = 2",
+            "could add a key",
         ),
         (
             "let mut m: {string: i64} = {\"a\": 1}\n    for k in &m:\n        m.remove(k)",

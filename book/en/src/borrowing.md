@@ -99,13 +99,13 @@ Ada
 ada@example.com
 ```
 
-The borrow lasts until the end of the block. Until then, the borrowed value can't be changed or moved, so the local always points at valid data. Writing `let first = &users[0]` means the same.
+The borrow lasts until the end of the block. Until then, you can change numbers and fields inside the borrowed value, and the local shows the change, as in Python. You can't replace, move, or grow the value itself, so the local always points at valid data. Writing `let first = &users[0]` means the same.
 
 To change the part without changing the original, take a copy: `let mut first = copy(users[0])`. A `let mut` without `copy` is an error, because in Python the change would show up in the list, and here it wouldn't.
 
-## While something is borrowed, it can't change
+## While something is borrowed, it can't be resized or replaced
 
-The checker stops you from changing a value while another part of the program is reading it. A common case is changing a list inside a loop over the same list:
+The checker stops you from replacing or resizing a value while another part of the program is reading it. A common case is adding to a list inside a loop over the same list:
 
 ```zamak,fails
 fn main():

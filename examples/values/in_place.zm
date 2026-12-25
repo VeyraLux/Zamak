@@ -1,0 +1,41 @@
+# Changing elements while a loop walks the same list or dict, as in Python.
+struct Shop:
+    names: [string]
+    stock: {string: i64}
+    sold: i64
+    log: [string]
+
+    fn sell_one_of_each(&mut self):
+        for name in self.names:
+            if self.stock[name] > 0:
+                self.stock[name] -= 1
+                self.sold += 1
+                self.log.append("sold " + name)
+
+fn main():
+    let mut names = [" Pen", "cup ", " bag "]
+
+    for i, name in enumerate(names):
+        names[i] = name.strip().lower()
+
+    print(names)
+
+    let mut prices = {"pen": 1.5, "cup": 4.0}
+
+    for name in prices:
+        prices[name] *= 2
+
+    print(prices)
+
+    let mut board = [[".", "#", "."], ["#", ".", "#"]]
+
+    for r, row in enumerate(board):
+        for c, cell in enumerate(row):
+            board[r][c] = "." if cell == "#" else "#"
+
+    for row in board:
+        print("".join(row))
+
+    let mut shop = Shop(names, {"pen": 1, "cup": 0, "bag": 2}, 0, [])
+    shop.sell_one_of_each()
+    print(shop.stock, shop.sold, shop.log)

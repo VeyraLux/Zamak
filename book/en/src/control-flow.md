@@ -240,7 +240,26 @@ c x
 
 Like `range`, these four give one value at a time. To store the values, write `list(zip(a, b))` or `list(map(f, xs))`. A function that can fail has no place for its `?` inside `map`, so write a comprehension instead: `[int(s)? for s in line.split()]`.
 
-A `for` loop borrows the collection, so you can still use it after the loop. While the loop runs, you can't add or remove elements. [Lists, maps, sets, and tuples](collections.md) shows how to change elements in place with `for x in &mut list`.
+A `for` loop borrows the collection, so you can still use it after the loop. Inside the loop, you can assign to elements of the same list, and to the keys that the dict already has:
+
+```zamak
+fn main():
+    let mut names = [" Ada", "Grace "]
+    for i, name in enumerate(names):
+        names[i] = name.strip()
+    print(names)
+    let mut stock = {"pen": 3, "cup": 0}
+    for item in stock:
+        stock[item] += 10
+    print(stock)
+```
+
+```text
+['Ada', 'Grace']
+{'pen': 13, 'cup': 10}
+```
+
+You can't add or remove elements while the loop runs: `names.append(...)` or `stock["bag"] = 1` in those loops is an error. To do that, loop over a copy, such as `for item in list(stock):`.
 
 ## else after a loop
 

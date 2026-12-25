@@ -12,6 +12,7 @@ Zamak 尽可能沿用 Python 的名字和规则。这篇附录列出哪些与 Py
 - `/` 总是得到浮点数，`//` 是整除，`%` 的符号与除数相同，`**` 是乘方。
 - `len`、`str`、`int`、`float`、`abs`、`round`、`divmod`、`pow`、`hex`、`oct`、`bin`、`min`、`max`、`sum` 和 `sorted`，包括 `key=`、`reverse=` 和 `default=`：`sorted(people, key=fn(p): p.age, reverse=True)`、`sorted(words, key=len)`、`max(xs, default=0)`。
 - `enumerate`、`zip`、`reversed`、`map` 和 `filter`，可以走列表、字符串、集合、字典和 range。要存下来就写 `list(...)`。
+- 循环体里给正在走的列表或字典的元素赋值：`for i, x in enumerate(xs): xs[i] = x * 2`。
 - `t[0]`、`t[-1]` 取元组的一项。下标要直接写数字，因为每一项的类型可以不同。
 - 元组和列表逐项比较，所以 `(1, "b") < (1, "c")`、`sorted(pairs)`、`key=fn(p): (-p.age, p.name)` 都和 Python 一样，`(r, c) in seen` 也是。
 - `print(*xs)`、`[*xs, y]`、`{*xs, y}`、`{**a, "k": v}`。其他函数的参数个数是固定的，`f(*xs)` 会报错。

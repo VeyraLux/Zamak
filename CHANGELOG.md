@@ -25,6 +25,7 @@ and this file is the source for the text of each GitHub release.
 
 ### New
 
+- **A loop body can assign to elements of the list or dict it walks:** `for i, x in enumerate(xs): xs[i] = x * 2`, `for k in d: d[k] += 1`, `grid[r][c] = "."` inside two nested `enumerate` loops, and `xs[i], xs[j] = xs[j], xs[i]`. As in Python, the loop variable keeps the old value. A method can also change other fields while it walks one: `for p in self.prices: self.total += p`. Adding or removing elements or keys is still an error.
 - **Strings, sets, dicts, and ranges work wherever Python takes something to loop over:** `sorted("cab")`, `max(d)`, `zip(a, b)` over two strings, `reversed(s)`, `", ".join(d)`, and `xs.extend("ab")`. These used to take only lists. `min` and `max` take `default=` for an empty list, and `default=None` gives an `Option`.
 - **`map` and `filter`**, as in Python: `sum(map(len, words))`, `list(map(str.strip, parts))`, `filter(None, xs)`. They work out one value at a time. A built-in function or a string method can be passed as a value, so `key=len`, `key=str.lower`, and `key=counts.get` work. See `examples/values/iterables.zm`.
 - **`round`, `divmod`, `pow`, `hex`, `oct`, `bin`, and `int(text, base)`**, as in Python: `round(2.5)` is `2`, `round(2.675, 2)` is `2.67`, `let q, r = divmod(n, 60)`, and `pow(a, b, m)` works for any modulus, with a negative exponent too. `min` and `max` take more than two values and any type with an order, such as `max("pear", "fig")`; with a NaN they keep the first value, as Python does. `sum(xs, start)` adds to a start value, and `sum(x > 1 for x in xs)` counts. See `examples/values/numbers.zm`.
@@ -498,6 +499,7 @@ this preview.
 
 ### 新增
 
+- **循环体里可以给正在走的列表或字典的元素赋值：** `for i, x in enumerate(xs): xs[i] = x * 2`、`for k in d: d[k] += 1`、两层 `enumerate` 里的 `grid[r][c] = "."`、`xs[i], xs[j] = xs[j], xs[i]`。同 Python，循环变量仍是原来的值。方法走一个字段时也能改别的字段：`for p in self.prices: self.total += p`。增删元素和加新键仍会报错。
 - **字符串、集合、字典和 range 可以用在 Python 收可遍历值的所有地方**：`sorted("cab")`、`max(d)`、两个字符串的 `zip(a, b)`、`reversed(s)`、`", ".join(d)`、`xs.extend("ab")`。以前这些只收列表。`min` 和 `max` 可以写 `default=`，空列表时用它；`default=None` 时结果是 `Option`。
 - **`map` 和 `filter`**，同 Python：`sum(map(len, words))`、`list(map(str.strip, parts))`、`filter(None, xs)`，一次算一个值。内置函数和字符串方法可以当值传，所以 `key=len`、`key=str.lower`、`key=counts.get` 都能用。见 `examples/values/iterables.zm`。
 - **`round`、`divmod`、`pow`、`hex`、`oct`、`bin` 和 `int(text, base)`**，同 Python：`round(2.5)` 是 `2`，`round(2.675, 2)` 是 `2.67`，`let q, r = divmod(n, 60)`，`pow(a, b, m)` 的模数可以是任意 `i64`，指数也可以是负数。`min` 和 `max` 可以给两个以上的值，也能比任何有大小的类型，例如 `max("pear", "fig")`；其中有 NaN 时留下前面的，同 Python。`sum(xs, start)` 从起始值加起，`sum(x > 1 for x in xs)` 用来计数。示例见 `examples/values/numbers.zm`。

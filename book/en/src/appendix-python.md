@@ -12,6 +12,7 @@ Zamak keeps Python's names and rules wherever it can. This appendix lists what s
 - `/` always gives a float, `//` is floor division, `%` takes the sign of the divisor, and `**` is a power.
 - `len`, `str`, `int`, `float`, `abs`, `round`, `divmod`, `pow`, `hex`, `oct`, `bin`, `min`, `max`, `sum`, and `sorted`, including `key=`, `reverse=`, and `default=`: `sorted(people, key=fn(p): p.age, reverse=True)`, `sorted(words, key=len)`, `max(xs, default=0)`.
 - `enumerate`, `zip`, `reversed`, `map`, and `filter`, over lists, strings, sets, dicts, and ranges. Store the values with `list(...)`.
+- Assigning to elements of the list or dict that a loop walks: `for i, x in enumerate(xs): xs[i] = x * 2`.
 - `t[0]` and `t[-1]` read an item of a tuple. The index has to be a plain number, because each item can have its own type.
 - Tuples and lists compare item by item, so `(1, "b") < (1, "c")`, `sorted(pairs)`, and `key=fn(p): (-p.age, p.name)` work as in Python. So does `(r, c) in seen`.
 - `print(*xs)`, `[*xs, y]`, `{*xs, y}`, and `{**a, "k": v}`. `f(*xs)` is an error for other functions, because they take a fixed number of arguments.
