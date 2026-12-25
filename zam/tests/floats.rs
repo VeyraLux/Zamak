@@ -322,3 +322,13 @@ fn integers_where_floats_are_expected() {
         "1.0\n3.0\n2\n"
     );
 }
+
+/// 要小数的地方给了整数，存的就是小数：之后加上的小数部分不能丢。期望值用 CPython 核对过。
+#[test]
+fn a_whole_number_becomes_a_float_where_one_is_wanted() {
+    let case = Case::new("floats", "whole");
+    let output = case.run(
+        "fn main():\n    let mut total: f64 = 0\n    for x in [0.5, 0.25]:\n        total += x\n    let n = 3\n    let mut half: f64 = n\n    half /= 2\n    let mut pick: f64 = 1 if n > 2 else 2\n    pick -= 0.75\n    total = total + 1\n    let mut best: f64 = -1\n    best = 2\n    best /= 8\n    print(total, half, pick, best)\n",
+    );
+    assert_eq!(stdout(&output), "1.75 1.5 0.25 0.25\n");
+}

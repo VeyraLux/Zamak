@@ -7727,6 +7727,16 @@ impl<'a> Generator<'a> {
                 return self.scalar(&format!("*{pointer}"), ty);
             }
         }
+        // 要小数、给的是整数（`let mut total: f64 = 0`）：按小数存，不然之后加上的小数部分就没了。
+        if ty == Type::Float {
+            if let Expr::Int(value) = expr {
+                return self.expr(&Expr::Float(*value as f64));
+            }
+            if self.known_type(expr) == Some(Type::Int) {
+                let value = self.expr(expr);
+                return self.scalar(&value, ty);
+            }
+        }
         if let Some(whole) = crate::narrow::whole(self, expr, ty) {
             return self.expr_as(&whole, ty);
         }
