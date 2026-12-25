@@ -24,6 +24,7 @@ and this file is the source for the text of each GitHub release.
 
 ### New
 
+- **A struct is built by position, as a Python dataclass is.** `Point(1, 2)` gives the values to the fields in the order they're declared, and `Point(1, y=2)` names the rest. An error for the wrong number of values lists the fields.
 - **Comprehensions.** `[f(x) for x in xs if x > 0]`, `{k: v for ...}`, and `{x for ...}`, with any number of `for` and `if` parts, build a list, map, or set as in Python. `?` works inside and leaves the function at the first error. As the only argument of a call, a comprehension needs no brackets: `sum(x * x for x in xs)`, `", ".join(str(x) for x in xs)`. They compile to plain loops, with no closure and no intermediate objects (#38).
 - **`enumerate`, `zip`, `reversed`, `range` with a step, `any`, and `all`**, as in Python. `for i, (name, age) in enumerate(zip(names, ages), start=1)` works, and so do three or more loop variables and nested ones. `list(...)`, `set(...)`, and `dict(...)` store what a loop would give, such as `dict(zip(keys, values))` (#40).
 - **Standard library modules need no `use`.** Write `json.loads(text)?` or `math.pi` directly. A variable, a parameter, or a module of your own with the same name takes precedence, and `use std/json` still works. Python's `import json, math` is accepted too.
@@ -475,6 +476,7 @@ this preview.
 
 ### 新增
 
+- **结构体可以按位置构造，同 Python 的 dataclass。** `Point(1, 2)` 按声明的顺序把值给各个字段，`Point(1, y=2)` 可以给后面的写出名字。值的个数不对时，报错会列出字段名。
 - **推导式。** `[f(x) for x in xs if x > 0]`、`{k: v for ...}`、`{x for ...}` 同 Python 一样做出列表、字典、集合，`for` 和 `if` 可以有好几个。里面可以写 `?`，遇到第一个错误就离开所在的函数。推导式当唯一的实参时不用写方括号：`sum(x * x for x in xs)`、`", ".join(str(x) for x in xs)`。它们编译成普通循环，没有闭包，也没有中间对象（#38）。
 - **`enumerate`、`zip`、`reversed`、带步长的 `range`、`any` 和 `all`**，同 Python。可以写 `for i, (name, age) in enumerate(zip(names, ages), start=1)`，循环变量可以有三个以上，也可以嵌套。`list(...)`、`set(...)`、`dict(...)` 把循环会给出的值存起来，例如 `dict(zip(keys, values))`（#40）。
 - **标准库模块不用写 `use`。** 直接写 `json.loads(text)?`、`math.pi`。同名的变量、参数和你自己的模块优先，`use std/json` 照常能用。Python 的 `import json, math` 也可以写。

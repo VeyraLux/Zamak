@@ -2226,6 +2226,61 @@ pub fn bind_args(
         .collect()
 }
 
+/// `Point(1, y=2)` 的实参：没写名字的记成 `$0`、`$1`……，写了名字的照旧。
+fn positional_fields(name: &str, args: Vec<Expr>) -> Result<Vec<(String, Expr)>, String> {
+    let mut named = false;
+    args.into_iter()
+        .enumerate()
+        .map(|(i, arg)| {
+            if let Some((key, value)) = keyword_arg(&arg) {
+                named = true;
+                return Ok((key.to_owned(), value.clone()));
+            }
+            if named {
+                return Err(format!(
+                    "positional argument follows keyword argument in the call to {name}; write positional arguments first"
+                ));
+            }
+            Ok((format!("${i}"), arg))
+        })
+        .collect()
+}
+
+/// 名字解析时：把 `$0`、`$1`…… 换成结构体声明里对应的字段名。
+pub fn name_fields(
+    name: &str,
+    declaration: &Struct,
+    fields: &mut [(String, Expr)],
+) -> Result<(), String> {
+    let given = fields.iter().filter(|(f, _)| f.starts_with('$')).count();
+    if given == 0 {
+        return Ok(());
+    }
+    if !declaration.variants.is_empty() {
+        return Err(format!(
+            "type mismatch: {name} is an enum; construct a variant with {name}.Variant(...)"
+        ));
+    }
+    let declared: Vec<&str> = declaration
+        .fields
+        .iter()
+        .map(|(field, _)| field.as_str())
+        .collect();
+    if given > declared.len() {
+        return Err(format!(
+            "type mismatch: {name} takes {} value(s) ({}), but {given} are given",
+            declared.len(),
+            declared.join(", ")
+        ));
+    }
+    for (field, name) in fields.iter_mut().zip(declared) {
+        if field.0.starts_with('$') {
+            field.0 = name.to_owned();
+        }
+    }
+    Ok(())
+}
+
 /// 默认值的写法：常量（字面量、前面的常量与运算）或 `Option.None`。
 fn default_value(expr: &Expr, constants: &BTreeMap<String, Constant>) -> Result<Expr, String> {
     match expr {
@@ -6762,11 +6817,9 @@ impl Parser {
             .next()
             .is_some_and(|n| n.starts_with(char::is_uppercase))
         {
-            // `Point(x: 1, y: 2)`，也可以像 Python 的关键字实参那样写 `Point(x=1, y=2)`。
+            // `Point(x: 1, y: 2)`；像 Python 那样写的 `Point(1, 2)`、`Point(x=1, y=2)` 在下面。
             let named = matches!(self.peek(), Some(Token::Word(_)))
-                && (self.tokens.get(self.position + 1) == Some(&Token::Symbol(':'))
-                    || (self.tokens.get(self.position + 1) == Some(&Token::Symbol('='))
-                        && self.tokens.get(self.position + 2) != Some(&Token::Symbol('='))));
+                && self.tokens.get(self.position + 1) == Some(&Token::Symbol(':'));
             if named {
                 let mut fields = Vec::new();
                 loop {
@@ -6787,14 +6840,17 @@ impl Parser {
                 return self.after_call(Expr::Record(name, fields));
             }
             let args = self.arguments()?;
+            let keywords = args.iter().any(|arg| keyword_arg(arg).is_some());
             return match name.rsplit_once('.') {
-                Some((enumeration, variant)) => {
+                Some((enumeration, variant)) if !keywords => {
                     self.after_call(Expr::Variant(enumeration.into(), variant.into(), args))
                 }
-                None if args.is_empty() => self.after_call(Expr::Record(name, Vec::new())),
-                None => Err(format!(
-                    "expected field names in the struct literal, such as {name}(x: 1, y: 2)"
-                )),
+                // `Point(1, 2)`、`Point(1, y=2)`：没写名字的值先记成第几个，名字解析时按声明的
+                // 顺序换成字段名（见 `positional_fields`）。
+                _ => {
+                    let fields = positional_fields(&name, args)?;
+                    self.after_call(Expr::Record(name, fields))
+                }
             };
         }
         if matches!(name.as_str(), "list" | "set" | "dict" | "any" | "all")
@@ -9310,7 +9366,7 @@ pub fn encode(module: &Module) -> Vec<u8> {
         .map(|(name, constant)| (name, constant.public, &constant.value))
         .collect();
     format!(
-        "ZAM-IR-41\n{declarations:?}\n{constants:?}\n{:?}\n{:?}\n{:?}\n",
+        "ZAM-IR-42\n{declarations:?}\n{constants:?}\n{:?}\n{:?}\n{:?}\n",
         module.type_names, module.imports, module.functions
     )
     .into_bytes()
@@ -11103,8 +11159,14 @@ impl<'a> Checker<'a> {
                         .1;
                     self.expr(value, ty, loans)?;
                 }
-                if seen.len() != declaration.len() {
-                    return Err("missing struct field".into());
+                let missing: Vec<&str> = declaration
+                    .iter()
+                    .map(|(field, _)| field)
+                    .filter(|field| !seen.contains(field))
+                    .map(String::as_str)
+                    .collect();
+                if !missing.is_empty() {
+                    return Err(format!("missing struct field {}", missing.join(", ")));
                 }
                 Ok(())
             }

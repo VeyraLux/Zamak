@@ -4,7 +4,7 @@ A struct groups related values under one name. Each value is a field with its ow
 
 ## Declare and create a struct
 
-Declare the fields one per line, and create a value by naming every field:
+Declare the fields one per line, and create a value with one value per field:
 
 ```zamak
 struct Point:
@@ -12,15 +12,19 @@ struct Point:
     y: f64
 
 fn main():
-    let p = Point(x: 3, y: 4)
+    let p = Point(3, 4)
     println(p.x)
     println(p)
+    println(p == Point(x=3, y=4))
 ```
 
 ```text
 3.0
 Point(x=3.0, y=4.0)
+True
 ```
+
+Values go to the fields in the order they're declared, as in a Python dataclass. Name the fields when the order isn't obvious: `Point(x=3, y=4)`, or `Point(x: 3, y: 4)`. You can start with positional values and name the rest: `Point(3, y=4)`.
 
 `println` shows the struct's name and fields, as Python does for a dataclass. Two structs compare with `==` field by field.
 

@@ -36,7 +36,7 @@ fn struct_declarations_and_rejections() {
         ("struct Person: pass\nfn main(): let p = Person()", true),
         (
             "struct Person:\n    x: i64\nfn main(): let p = Person(1)",
-            false,
+            true,
         ),
         (
             "struct Person:\n    x: i64\nfn main(): let p = Person(x: 1 y: 2)",

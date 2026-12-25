@@ -151,6 +151,41 @@ fn checker_rejects_struct_list_misuse() {
     }
 }
 
+/// `Point(1, 2)`、`Point(1, y=2)`：按声明的顺序给字段，同 Python 的 dataclass；个数、名字不对时
+/// 报错里写出字段名。私有字段也不能这样绕过去（#57）。
+#[test]
+fn structs_are_built_by_position() {
+    let case = Case::new("struct-lists", "positional");
+    let output = case.run("struct Point:\n    x: i64\n    y: i64\nstruct User:\n    name: string\n    at: Point\nfn main():\n    println(Point(1, 2), Point(3, y=4), Point(x: 5, y: 6))\n    println(User(\"ada\", Point(7, 8)))\n    println([Point(i, i * i) for i in range(3)])\n");
+    assert_eq!(
+        stdout(&output),
+        "Point(x=1, y=2) Point(x=3, y=4) Point(x=5, y=6)\nUser(name='ada', at=Point(x=7, y=8))\n[Point(x=0, y=0), Point(x=1, y=1), Point(x=2, y=4)]\n"
+    );
+    for (value, message) in [
+        ("Point(1)", "missing struct field y"),
+        (
+            "Point(1, 2, 3)",
+            "Point takes 2 value(s) (x, y), but 3 are given",
+        ),
+        ("Point(1, x=2)", "duplicate initializer x"),
+        ("Point(1, z=2)", "unknown field z"),
+        (
+            "Point(x=1, 2)",
+            "positional argument follows keyword argument",
+        ),
+        ("Point(1, \"a\")", "mismatch"),
+        ("Shape(1.0)", "construct a variant with Shape.Variant(...)"),
+        ("Option(1)", "write Option.Some(value) or Option.None"),
+        ("ui.Label(12345)", "ui.Label has private fields"),
+    ] {
+        let source = format!("struct Point:\n    x: i64\n    y: i64\nenum Shape:\n    Dot\n    Circle(r: f64)\nfn main():\n    let p = {value}\n");
+        let output = case.run(&source);
+        assert!(!output.status.success(), "accepted {source}");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(stderr.contains(message), "{source}: {stderr}");
+    }
+}
+
 /// copy(&x) 深复制、== 逐项比较、println 与插值显示结构体、枚举、列表与字典。
 #[test]
 fn compound_values_copy_compare_and_print() {

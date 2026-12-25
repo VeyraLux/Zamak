@@ -12,7 +12,7 @@ use std::time::Instant;
 
 pub type Result<T> = std::result::Result<T, String>;
 static TEMP_ID: AtomicU64 = AtomicU64::new(0);
-const VERSION: &str = concat!("zam-", env!("CARGO_PKG_VERSION"), "-native-c-97");
+const VERSION: &str = concat!("zam-", env!("CARGO_PKG_VERSION"), "-native-c-98");
 
 pub fn hash(parts: &[&[u8]]) -> String {
     let mut digest = Sha256::new();
@@ -1971,6 +1971,9 @@ impl Project {
                     if name == "Option"
                         && !self.modules[module].module.structs.contains_key("Option")
                     {
+                        if !fields.is_empty() {
+                            return Err("type mismatch: write Option.Some(value) or Option.None to build an Option".into());
+                        }
                         *name = compiler::OPTION.into();
                         for (_, value) in fields {
                             self.resolve_expr(module, locals, value)?;
@@ -1987,6 +1990,7 @@ impl Project {
                 if target != module && !declaration.public {
                     return Err("private struct".into());
                 }
+                compiler::name_fields(short, declaration, fields)?;
                 *name = format!("{target}:{short}");
                 for (_, value) in fields {
                     self.resolve_expr(module, locals, value)?;
@@ -2285,16 +2289,26 @@ impl Project {
                             *name = qualified;
                         }
                     }
-                    // `model.Empty()`：没有字段的跨模块结构体，写法和无载荷的变体一样。
+                    // `model.Point(1, 2)`：别的模块里的结构体，写法和枚举的变体一样。
                     Err(error) => {
-                        let mut record = Expr::Record(format!("{name}.{variant}"), Vec::new());
-                        if !args.is_empty()
-                            || self.resolve_expr(module, locals, &mut record).is_err()
-                        {
+                        let path = format!("{name}.{variant}");
+                        let known = self
+                            .resolve_expr(
+                                module,
+                                locals,
+                                &mut Expr::Record(path.clone(), Vec::new()),
+                            )
+                            .is_ok();
+                        if !known {
                             return Err(error);
                         }
-                        *expr = record;
-                        return Ok(());
+                        let fields = std::mem::take(args)
+                            .into_iter()
+                            .enumerate()
+                            .map(|(i, value)| (format!("${i}"), value))
+                            .collect();
+                        *expr = Expr::Record(path, fields);
+                        return self.resolve_expr(module, locals, expr);
                     }
                 }
                 for arg in args {

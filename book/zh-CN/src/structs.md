@@ -4,7 +4,7 @@
 
 ## 声明和创建结构体
 
-每行声明一个字段；创建值时写出每个字段的名字：
+每行声明一个字段；创建值时给每个字段一个值：
 
 ```zamak
 struct Point:
@@ -12,15 +12,19 @@ struct Point:
     y: f64
 
 fn main():
-    let p = Point(x: 3, y: 4)
+    let p = Point(3, 4)
     println(p.x)
     println(p)
+    println(p == Point(x=3, y=4))
 ```
 
 ```text
 3.0
 Point(x=3.0, y=4.0)
+True
 ```
+
+值按声明的顺序对应字段，与 Python 的 dataclass 相同。顺序不明显时写出字段名：`Point(x=3, y=4)` 或 `Point(x: 3, y: 4)`。也可以前面按顺序、后面写名字：`Point(3, y=4)`。
 
 `println` 会显示结构体的名字和各个字段，样子与 Python 的 dataclass 相同。两个结构体用 `==` 比较时逐个字段比较。
 

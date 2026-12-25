@@ -985,6 +985,8 @@ fn classify(message: &str) -> (&'static str, &'static str, Option<&'static str>)
             "name",
             Some("check the field name against the struct declaration"),
         )
+    } else if message.contains("missing struct field ") {
+        ("ZM202", "name", Some("give every field a value"))
     } else if message.contains("unknown variable ")
         || message.contains("unknown function ")
         || message.contains("unknown struct")
