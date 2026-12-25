@@ -101,6 +101,8 @@ fn main():
     println(p.norm())        # 5.0
 ```
 
+A field can have a constant as its default, such as `port: i64 = 8080`.
+
 Methods live in the struct's indented block; the first parameter is `&self`, `&mut self`, or `self`. A function without `self` is an associated function, called through the type name: `Point.new(1, 2)`.
 
 A field whose name starts with `_` is private to the module that defines the struct. Outside that module, the struct can't be built with a literal and its fields are read-only. See [Private fields](modules.md#private-fields).

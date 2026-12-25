@@ -587,6 +587,20 @@ fn cli_reads_options_from_struct_fields() {
         "{}",
         stderr(&output)
     );
+    // 有默认值的字段可以不写；默认打开的开关用 --no- 关掉。
+    let output = case.run("use std/cli\n\nstruct Options:\n    name: string\n    port: i64 = 8080\n    color: bool = true\n    dry_run: bool = false\n    tag: [string] = [\"new\"]\n    user: Option[string] = \"me\"\n    args: [i64] = [1, 2]\n\nfn show(argv: [string]):\n    let o: Options = cli.parse(argv) catch e:\n        print(\"error:\", e)\n        return\n    print(o)\n\nfn main():\n    show([\"--name\", \"a\"])\n    show([\"--name=a\", \"--port\", \"1\", \"--no-color\", \"--dry-run\", \"--tag\", \"x\", \"--tag\", \"y\", \"--user\", \"u\", \"7\"])\n    show([\"--port\", \"1\"])\n    show([\"--name\", \"a\", \"--no-dry-run\"])\n    show([\"--help\"])\n");
+    assert_eq!(
+        stdout(&output),
+        concat!(
+            "Options(name='a', port=8080, color=True, dry_run=False, tag=['new'], user='me', args=[1, 2])\n",
+            "Options(name='a', port=1, color=False, dry_run=True, tag=['x', 'y'], user='u', args=[7])\n",
+            "error: --name is required\n",
+            "error: unknown option --no-dry-run; see --help for the options\n",
+            "usage: main [options] [ARGS...]\n\noptions:\n  --name VALUE  (required)\n  --port N  (default: 8080)\n  --no-color\n  --dry-run\n  --tag VALUE  (default: [\"new\"])\n  --user VALUE  (default: \"me\")\n  -h, --help  show this help\n",
+        ),
+        "{}",
+        stderr(&output)
+    );
     // parse_or_exit 读真正的命令行：对的时候照常往下走，错的时候打印到标准错误并以 2 退出。
     let file = case.path("tool.zm");
     std::fs::write(&file, "use std/cli\nuse std/env\n\nstruct Options:\n    name: string\n    loud: bool\n\nfn main():\n    let o: Options = cli.parse_or_exit(env.args())\n    println(if o.loud: o.name.upper() else: o.name)\n").unwrap();

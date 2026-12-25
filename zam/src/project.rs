@@ -12,7 +12,7 @@ use std::time::Instant;
 
 pub type Result<T> = std::result::Result<T, String>;
 static TEMP_ID: AtomicU64 = AtomicU64::new(0);
-const VERSION: &str = concat!("zam-", env!("CARGO_PKG_VERSION"), "-native-c-118");
+const VERSION: &str = concat!("zam-", env!("CARGO_PKG_VERSION"), "-native-c-119");
 
 pub fn hash(parts: &[&[u8]]) -> String {
     let mut digest = Sha256::new();
@@ -1263,6 +1263,10 @@ impl Project {
                 for (_, ty) in &mut structure.fields {
                     self.resolve_type(id, ty)?;
                 }
+                for (default, position) in structure.defaults.iter_mut().flatten() {
+                    self.resolve_expr(id, &BTreeSet::new(), default)
+                        .map_err(|error| self.located(id, *position, error))?;
+                }
                 linked.structs.insert(format!("{id}:{name}"), structure);
             }
             for (name, function) in &input.module.functions {
@@ -1329,6 +1333,7 @@ impl Project {
                     generics: Vec::new(),
                     handle: None,
                     interface: false,
+                    defaults: Vec::new(),
                 },
             );
         }
@@ -2026,8 +2031,13 @@ impl Project {
                 }
                 compiler::name_fields(short, declaration, fields)?;
                 *name = format!("{target}:{short}");
-                for (_, value) in fields {
+                for (_, value) in fields.iter_mut() {
                     self.resolve_expr(module, locals, value)?;
+                }
+                // 没写的字段用声明里的默认值，默认值里的名字按声明它的模块解析。
+                for (field, mut value) in compiler::default_fields(declaration, fields) {
+                    self.resolve_expr(target, &BTreeSet::new(), &mut value)?;
+                    fields.push((field, value));
                 }
             }
             // `math.pi` 这类常量：别名指向 std/math 且不是局部变量时，直接换成字面量。

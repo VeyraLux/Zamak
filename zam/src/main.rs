@@ -673,8 +673,6 @@ fn classify(message: &str) -> (&'static str, &'static str, Option<&'static str>)
         || message.contains("missing argument")
         || message.contains("multiple values for argument")
         || message.contains("positional argument follows")
-        || message.contains("needs a default value")
-        || message.contains("a default value is a constant")
         || message.contains("positional arguments only")
         || message.contains("a set has no")
         || message.contains("to satisfy the bound")
@@ -734,6 +732,8 @@ fn classify(message: &str) -> (&'static str, &'static str, Option<&'static str>)
         "a type that can be None is written",
         "a borrow can't be None",
         "write None last",
+        "needs a default value because an earlier",
+        "a default value is a constant",
     ]
     .iter()
     .any(|text| message.contains(text))

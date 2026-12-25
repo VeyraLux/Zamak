@@ -375,7 +375,7 @@ fn main() -> !string:
 write
 [0].tags[0]: the JSON value is not a string
 ```
-- A struct is an object whose keys are the field names. A list is an array, a map with `string` or `i64` keys is an object, and `Option` is `null` or the value. A missing key reads as `None` for an `Option` field.
+- A struct is an object whose keys are the field names. A list is an array, a map with `string` or `i64` keys is an object, and `Option` is `null` or the value. A missing key gives the field's default value, or `None` for an `Option` field.
 - An enum variant without data is a string, such as `"Empty"`. A variant with data is an object with a `"type"` key, such as `{"type": "Circle", "r": 1.5}`.
 - When the text doesn't match the type, the error shows where: `[0].tags[0]`, `.shape.h: missing`.
 - `json.to_json(value)` and `json.from_json(j)` convert to and from a `Json` value instead of text.
@@ -464,6 +464,7 @@ True None ['work', 'home'] 3 ['report.txt']
 | `bool` | `--all` is a switch: present means `True`. |
 | `i64`, `f64`, `string` | `--count 3` or `--count=3`. Required, and a value of the wrong type is an error. |
 | `Option[...]` | Optional; a missing option is `None`. |
+| `port: i64 = 8080` | Optional; a missing option gets the default value. Tags given on the command line replace the default of `tag: [string] = ["new"]`. `color: bool = True` is turned off with `--no-color`. |
 | `[...]` | Repeatable: `--tag a --tag b`. |
 | `args: [...]` | Collects the positional arguments. Without this field, a positional argument is an error. Everything after `--` is positional. |
 

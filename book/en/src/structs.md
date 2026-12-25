@@ -26,6 +26,29 @@ True
 
 Values go to the fields in the order they're declared, as in a Python dataclass. Name the fields when the order isn't obvious: `Point(x=3, y=4)`, or `Point(x: 3, y: 4)`. You can start with positional values and name the rest: `Point(3, y=4)`.
 
+Fields can have default values, as in a dataclass:
+
+```zamak
+struct Server:
+    host: string
+    port: i64 = 8080
+    tags: [string] = []
+
+fn main():
+    let mut a = Server("alpha")
+    let b = Server("beta", port=9000)
+    a.tags.append("new")
+    println(a)
+    println(b)
+```
+
+```text
+Server(host='alpha', port=8080, tags=['new'])
+Server(host='beta', port=9000, tags=[])
+```
+
+A default is a constant: a number, a string, `None`, an enum value such as `Level.Info`, or a list, map, set, or tuple of these. Each struct gets its own list or map, so you don't need `field(default_factory=list)`. Fields after a field with a default need one too.
+
 `println` shows the struct's name and fields, as Python does for a dataclass. Two structs compare with `==` field by field.
 
 ## Change fields

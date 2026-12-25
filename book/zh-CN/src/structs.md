@@ -26,6 +26,29 @@ True
 
 值按声明的顺序对应字段，与 Python 的 dataclass 相同。顺序不明显时写出字段名：`Point(x=3, y=4)` 或 `Point(x: 3, y: 4)`。也可以前面按顺序、后面写名字：`Point(3, y=4)`。
 
+字段可以有默认值，同 dataclass：
+
+```zamak
+struct Server:
+    host: string
+    port: i64 = 8080
+    tags: [string] = []
+
+fn main():
+    let mut a = Server("alpha")
+    let b = Server("beta", port=9000)
+    a.tags.append("new")
+    println(a)
+    println(b)
+```
+
+```text
+Server(host='alpha', port=8080, tags=['new'])
+Server(host='beta', port=9000, tags=[])
+```
+
+默认值是常量：数字、字符串、`None`、`Level.Info` 这样的枚举变体，或者由它们组成的列表、字典、集合、元组。每个结构体都有自己的一份列表和字典，不需要写 `field(default_factory=list)`。有默认值的字段后面，其他字段也都要有默认值。
+
 `println` 会显示结构体的名字和各个字段，样子与 Python 的 dataclass 相同。两个结构体用 `==` 比较时逐个字段比较。
 
 ## 修改字段

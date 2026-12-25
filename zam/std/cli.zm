@@ -7,6 +7,8 @@
 #         tag: [string]          # --tag a --tag b：可以写几次
 #         count: i64             # --count 3：必须写，不是整数时报错
 #         args: [string]         # 其余的位置参数
+#         port: i64 = 8080       # --port 9000：不写就是 8080
+#         color: bool = true     # --no-color：关掉
 #
 #     let opts: Options = cli.parse_or_exit(env.args())
 #
@@ -46,12 +48,25 @@ fn explain(e: &string) -> string:
 
     copy(e)
 
+# 有默认值的字段和它的默认值；json.shape 把这样的字段写成 [种类, 默认值]。
+fn defaults(shape: &json.Json) -> {string: json.Json}!string:
+    let mut out: {string: json.Json} = {}
+
+    for field in shape.field_names()?:
+        let entry = shape.get(field)?
+
+        if not entry.is_str():
+            out[field] = entry.item(1)?
+
+    out
+
 # 每个字段的种类（bool、int、float、string，以及 list:种类、option:种类）。
 fn kinds(shape: &json.Json) -> {string: string}!string:
     let mut out: {string: string} = {}
 
     for field in shape.field_names()?:
-        let kind = shape.get(field)?.as_str()?
+        let entry = shape.get(field)?
+        let kind = if entry.is_str(): entry.as_str()? else: entry.item(0)?.as_str()?
         let base = kind.removeprefix("list:").removeprefix("option:")
 
         if base != "bool" and base != "int" and base != "float" and base != "string":
@@ -81,11 +96,16 @@ fn convert(base: &string, text: &string, option: &string) -> json.Json!string:
 
 fn read(shape: &json.Json, args: &[string]) -> json.Json!string:
     let kind = kinds(shape)?
+    let default = defaults(shape)?
     let program = env.program()
     let mut out: {string: json.Json} = {}
     let mut lists: {string: [json.Json]} = {}
 
+    # 没写又有默认值的，from_json 会填上。
     for field, k in kind.items():
+        if field in default:
+            continue
+
         if k == "bool":
             out[copy(field)] = json.Json.Bool(false)
         elif k.starts_with("list:"):
@@ -107,7 +127,8 @@ fn read(shape: &json.Json, args: &[string]) -> json.Json!string:
                 fail f"unexpected argument {a}; this program takes only options, see --help"
 
             let base = kind["args"].removeprefix("list:")
-            lists["args"].append(convert(base, a, "an argument")?)
+            let value = convert(base, a, "an argument")?
+            lists.setdefault("args", []).append(value)
             continue
 
         if a == "-h" or a == "--help":
@@ -121,6 +142,14 @@ fn read(shape: &json.Json, args: &[string]) -> json.Json!string:
         let name = if eq < 0: a[2:] else: a[2:eq]
         let field = name.replace("-", "_")
         let option = f"--{name}"
+
+        # `--no-color`：默认是 true 的开关这样关掉。
+        if field not in kind and field.starts_with("no_") and eq < 0:
+            let base = field.removeprefix("no_")
+
+            if is_on(base, default):
+                out[base] = json.Json.Bool(false)
+                continue
 
         if field not in kind or field == "args":
             fail f"unknown option {option}; see --help for the options"
@@ -148,7 +177,7 @@ fn read(shape: &json.Json, args: &[string]) -> json.Json!string:
         let value = convert(base, text, option)?
 
         if k.starts_with("list:"):
-            lists[field].append(value)
+            lists.setdefault(field, []).append(value)
         else:
             if field in out:
                 fail f"{option} is given more than once"
@@ -160,8 +189,16 @@ fn read(shape: &json.Json, args: &[string]) -> json.Json!string:
 
     json.Json.Object(out)
 
+# 默认是 true 的开关。
+fn is_on(field: &string, default: &{string: json.Json}) -> bool:
+    if field not in default:
+        return false
+
+    default[field].as_bool() catch e: false
+
 fn describe(shape: &json.Json, program: &string) -> string!string:
     let kind = kinds(shape)?
+    let default = defaults(shape)?
     let positional = if "args" in kind: " [ARGS...]" else: ""
     let mut lines: [string] = [f"usage: {program} [options]{positional}", "", "options:"]
 
@@ -169,9 +206,20 @@ fn describe(shape: &json.Json, program: &string) -> string!string:
         if field == "args":
             continue
 
+        if is_on(field, default):
+            lines.append(f"  --no-{field.replace("_", "-")}")
+            continue
+
         let base = k.removeprefix("list:").removeprefix("option:")
         let value = if base == "int": " N" elif base == "float": " X" elif base == "bool": "" else: " VALUE"
-        let note = if k.starts_with("list:"): "  (can repeat)" elif k.starts_with("option:") or k == "bool": "" else: "  (required)"
+        let mut note = if k.starts_with("list:"): "  (can repeat)" elif k.starts_with("option:") or k == "bool": "" else: "  (required)"
+
+        if field in default and k != "bool":
+            let text = json.dumps(default[field])?
+
+            if text != "null" and text != "[]":
+                note = f"  (default: {text})"
+
         lines.append(f"  {option_name(field)}{value}{note}")
 
     lines.append("  -h, --help  show this help")

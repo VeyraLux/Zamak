@@ -1,5 +1,16 @@
+mod common;
+
 use std::fs;
 use std::process::Command;
+
+fn stdout(output: &std::process::Output) -> String {
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    String::from_utf8_lossy(&output.stdout).replace("\r\n", "\n")
+}
 
 #[test]
 fn struct_declarations_and_rejections() {
@@ -370,4 +381,97 @@ fn private_fields_belong_to_their_module() {
         String::from_utf8_lossy(&output.stderr)
     );
     fs::remove_dir_all(root).unwrap();
+}
+
+/// 字段的默认值，同 Python 的 dataclass：列表和字典每次都是新的一份。期望值用 CPython 3.13 核对过。
+#[test]
+fn fields_take_default_values() {
+    let case = common::Case::new("structs", "defaults");
+    let output = case.run(include_str!("../../examples/structs/defaults.zm"));
+    assert_eq!(
+        stdout(&output),
+        "Server(host='alpha', port=8080, tags=['new'], level=Level.Info, note=None)\nServer(host='beta', port=9000, tags=[], level=Level.Debug, note=None)\ngamma 8080 ['old'] None\nOptions(name='world', times=2, color=False)\n"
+    );
+    let output = case.run(
+        r#"const LIMIT: i64 = 10
+
+enum Shape:
+    Dot
+    Named(name: string, sides: i64)
+
+struct Plain:
+    a: i64 = 1
+    b: string = "z"
+    size: (i64, string) = (0, "x")
+    limits: {string: i64} = {"a": LIMIT, "b": LIMIT * 2}
+    seen: {i64} = {1}
+    angle: f64 = math.pi
+
+struct Stack[T]:
+    items: [T] = []
+    top: T | None = None
+
+struct More:
+    empty: {string} = set()
+    ratio: f64 = 2
+    power: i64 = 2 ** 10
+    count: i64 | None = 3
+    shape: Shape = Shape.Named("box", 4)
+    shapes: [Shape] = [Shape.Dot]
+
+fn area(size: (i64, i64) = (2, 3), shape: Shape = Shape.Dot) -> i64:
+    return size[0] * size[1]
+
+fn main():
+    let mut p = Plain()
+    let q = Plain(2, b="y")
+    p.limits["c"] = 3
+    print(p, q)
+    print(Plain(b="w") == Plain(1, "w"))
+    let s: Stack[i64] = Stack()
+    print(s, Stack(["q"]), More())
+    print(area(), area((1, 1)))
+"#,
+    );
+    assert_eq!(
+        stdout(&output),
+        "Plain(a=1, b='z', size=(0, 'x'), limits={'a': 10, 'b': 20, 'c': 3}, seen={1}, angle=3.141592653589793) Plain(a=2, b='y', size=(0, 'x'), limits={'a': 10, 'b': 20}, seen={1}, angle=3.141592653589793)\nTrue\nStack(items=[], top=None) Stack(items=['q'], top=None) More(empty=set(), ratio=2.0, power=1024, count=3, shape=Shape.Named('box', 4), shapes=[Shape.Dot])\n6 1\n"
+    );
+    // JSON 里的 null 不算没有：类型对不上照样报错。
+    let output = case.run("struct P:\n    a: i64 = 1\n    b: string | None = \"x\"\nfn main() -> !string:\n    let p: P = json.decode(\"{}\")?\n    let q: P = json.decode(\"{\\\"b\\\": null, \\\"a\\\": 2}\")?\n    print(p, q)\n    let r: P = json.decode(\"{\\\"a\\\": null}\") catch e:\n        print(e)\n        return\n");
+    assert_eq!(
+        stdout(&output),
+        "P(a=1, b='x') P(a=2, b=None)\na: the JSON value is not a number\n"
+    );
+    for (fields, message) in [
+        (
+            "a: i64 = 1\n    b: i64",
+            "field b needs a default value because an earlier field has one",
+        ),
+        ("a: i64 = \"x\"", "the default value of a is not i64"),
+        ("a: i64 | None = \"x\"", "the default value of a is not"),
+        (
+            "a: (i64, i64) = (1, \"x\")",
+            "the default value of a is not (i64, i64)",
+        ),
+        (
+            "a: {string} = {1}",
+            "the default value of a is not {string}",
+        ),
+        ("a: C = C.Blue", "unknown variant Blue of C"),
+        ("a: C = D.Red", "the default value of a is not C"),
+        ("a: i64 = f()", "a default value is a constant"),
+        ("a: [P] = [P()]", "a default value is a constant"),
+    ] {
+        // 默认值在声明处就检查，没有用到也报。
+        let output = case.run(&format!(
+            "enum C:\n    Red\nenum D:\n    Red\nfn f() -> i64: 1\nstruct P:\n    {fields}\nfn main(): pass\n"
+        ));
+        assert!(!output.status.success(), "accepted {fields}");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(stderr.contains(message), "{fields}: {stderr}");
+    }
+    let output = case.run("struct P:\n    a: i64\n    b: i64 = 2\nfn main(): print(P(b=1))\n");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("missing struct field a"), "{stderr}");
 }

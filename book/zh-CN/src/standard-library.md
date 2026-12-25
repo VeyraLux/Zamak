@@ -375,7 +375,7 @@ fn main() -> !string:
 write
 [0].tags[0]: the JSON value is not a string
 ```
-- 结构体是对象，键就是字段名；列表是数组，键为 `string` 或 `i64` 的字典是对象，`Option` 是 `null` 或值。`Option` 字段缺少这个键时读成 `None`。
+- 结构体是对象，键就是字段名；列表是数组，键为 `string` 或 `i64` 的字典是对象，`Option` 是 `null` 或值。缺少某个键时，用字段的默认值；`Option` 字段没有默认值时是 `None`。
 - 没有数据的枚举变体是字符串（如 `"Empty"`），带数据的是带 `"type"` 键的对象（如 `{"type": "Circle", "r": 1.5}`）。
 - 文字和类型对不上时，错误里带着位置：`[0].tags[0]`、`.shape.h: missing`。
 - `json.to_json(value)` 与 `json.from_json(j)` 在值和 `Json` 之间转换（不经过文字）。
@@ -464,6 +464,7 @@ True None ['work', 'home'] 3 ['report.txt']
 | `bool` | `--all` 是开关：写了就是 `True`。 |
 | `i64`、`f64`、`string` | `--count 3` 或 `--count=3`。必须写，类型不对时报错。 |
 | `Option[...]` | 可以不写，没写时是 `None`。 |
+| `port: i64 = 8080` | 可以不写，没写时用默认值。`tag: [string] = ["new"]` 这样的列表，命令行上写了就换掉默认值。`color: bool = True` 用 `--no-color` 关掉。 |
 | `[...]` | 可以写几次：`--tag a --tag b`。 |
 | `args: [...]` | 收集位置参数。没有这个字段时，出现位置参数就报错。`--` 之后的都算位置参数。 |
 

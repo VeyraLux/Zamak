@@ -31,6 +31,7 @@ Zamak keeps Python's names and rules wherever it can. This appendix lists what s
 | `x = 1` | `let x = 1` or `let mut x = 1` | `mut` marks what can change. |
 | `class Shape(Protocol):`, abstract base classes | `interface Shape:` listing the methods | Any type with the methods satisfies it; no inheritance. |
 | `class Point:` with `__init__`, `@dataclass` | `struct Point:` with fields, then `Point(1, 2)` or `Point(x=1, y=2)` | Fields are declared once; no constructor to write. |
+| `tags: list[str] = field(default_factory=list)` | `tags: [string] = []` | Each struct gets a new list. |
 | `self._cents`, private by convention | `_cents: i64`, private to the module | Other modules can't touch it or build the struct, so its methods keep it valid. |
 | `def norm(self):` | `fn norm(&self) -> f64:` | `&self`, `&mut self`, or `self` says how the method uses the value. |
 | `None`, `x is None`, `int \| None` | The same: `i64 \| None`, or `Option[i64]` | After `if x is not None:`, use `x` as the value. Using it without a test is an error. |

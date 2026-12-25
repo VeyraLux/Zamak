@@ -2886,20 +2886,44 @@ pub fn name_fields(
     Ok(())
 }
 
-/// 默认值的写法：常量（字面量、前面的常量与运算）或 `Option.None`。
+/// 构造时没写、声明里有默认值的字段。
+pub fn default_fields(declaration: &Struct, given: &[(String, Expr)]) -> Vec<(String, Expr)> {
+    let fields = declaration.fields.iter().map(|(field, _)| field);
+    fields
+        .filter(|field| given.iter().all(|(name, _)| name != *field))
+        .filter_map(|field| Some((field.clone(), declaration.default_of(field)?.clone())))
+        .collect()
+}
+
+/// 参数和字段的默认值：常量（字面量、前面的常量与运算）、枚举的变体，以及由它们组成的列表、
+/// 字典、集合与元组。每次用到都是新的一份。
 fn default_value(expr: &Expr, constants: &BTreeMap<String, Constant>) -> Result<Expr, String> {
-    match expr {
-        Expr::Variant(owner, variant, args)
-            if owner == "Option" && variant == "None" && args.is_empty() =>
-        {
-            Ok(expr.clone())
+    let each = |items: &[Expr]| {
+        let items = items.iter().map(|item| default_value(item, constants));
+        items.collect::<Result<Vec<_>, _>>()
+    };
+    Ok(match expr {
+        Expr::Variant(owner, variant, args) => {
+            Expr::Variant(owner.clone(), variant.clone(), each(args)?)
         }
-        // 不带括号的 `Option.None` 解析时还是字段写法，名字解析时才变成变体。
-        Expr::Field(owner, variant) if owner == "Option" && variant == "None" => Ok(expr.clone()),
+        // `Color.Red`、`math.pi`：解析时是字段写法，名字解析时才知道是什么，之后再核对类型。
+        Expr::Field(..) => expr.clone(),
+        Expr::Array(items) => Expr::Array(each(items)?),
+        Expr::SetLit(items) => Expr::SetLit(each(items)?),
+        Expr::Tuple(items) => Expr::Tuple(each(items)?),
+        Expr::MapLit(pairs) => Expr::MapLit(
+            pairs
+                .iter()
+                .map(|(key, value)| {
+                    let key = default_value(key, constants)?;
+                    Ok((key, default_value(value, constants)?))
+                })
+                .collect::<Result<_, String>>()?,
+        ),
         _ => fold(expr, constants).map_err(|_| {
-            "a default value is a constant, such as 5, 2.5, \"text\", true or Option.None".into()
-        }),
-    }
+            "a default value is a constant, such as 5, \"text\", [], (0, 0), Color.Red or None"
+        })?,
+    })
 }
 
 /// `extern fn` 能用的参数与返回类型：数值、布尔、只读字符串参数（C 侧是 `const char *`）、
@@ -3720,15 +3744,16 @@ fn shape_kind(ty: Type, table: &StructTable) -> String {
     }
 }
 
-/// `json.shape[T]` 的函数体：结构体是 `{"字段": "种类", ...}`（按声明顺序），其他类型是种类名。
+/// `json.shape[T]` 的函数体：结构体是 `{"字段": "种类", ...}`（按声明顺序），有默认值的字段是
+/// `["种类", 默认值]`；其他类型是种类名。
 fn derive_shape(ty: Type) -> Block {
     let at: SourcePosition = (1, 1);
     let table = STRUCT_TABLE.read().expect("struct table").clone();
     let json = |variant: &str, args: Vec<Expr>| Expr::Variant(JSON.into(), variant.into(), args);
     let text = |value: &str| Expr::Text(value.to_owned());
     let ret = |expr: Expr| (Instruction::Return(Some(expr)), at);
-    let fields = match ty {
-        Type::Record(id) if shape_kind(ty, &table) == "struct" => table[&id].1.fields.clone(),
+    let structure = match ty {
+        Type::Record(id) if shape_kind(ty, &table) == "struct" => &table[&id].1,
         _ => return vec![ret(json("Str", vec![text(&shape_kind(ty, &table))]))],
     };
     let mut body = vec![(
@@ -3740,13 +3765,19 @@ fn derive_shape(ty: Type) -> Block {
         ),
         at,
     )];
-    for (field, field_ty) in fields {
+    for (field, field_ty) in &structure.fields {
+        let mut shape = json("Str", vec![text(&shape_kind(*field_ty, &table))]);
+        if let Some(default) = structure.default_of(field) {
+            let local = format!("d_{field}");
+            let value = Expr::Call(TO_JSON.into(), vec![Expr::Variable(local.clone())]);
+            body.push((
+                Instruction::Let(local, false, Some(*field_ty), default.clone()),
+                at,
+            ));
+            shape = json("Array", vec![Expr::Array(vec![shape, value])]);
+        }
         body.push((
-            Instruction::AssignIndex(
-                "fields".into(),
-                text(&field),
-                json("Str", vec![text(&shape_kind(field_ty, &table))]),
-            ),
+            Instruction::AssignIndex("fields".into(), text(field), shape),
             at,
         ));
     }
@@ -4143,14 +4174,19 @@ fn derive_json(name: &str, ty: Type) -> Result<Option<Block>, String> {
                 let optional = |field_ty: Type| matches!(field_ty, Type::Record(inner) if table.get(&inner).is_some_and(|(n, _)| n.starts_with(&format!("{OPTION}["))));
                 if structure.variants.is_empty() {
                     // 先确认是对象，否则报的是第一个字段缺少，让人摸不着头脑。
+                    let names = tried(method("value", "field_names", Vec::new()));
                     let mut body = vec![(
-                        Instruction::Call(tried(method("value", "field_names", Vec::new()))),
+                        if structure.defaults.is_empty() {
+                            Instruction::Call(names)
+                        } else {
+                            Instruction::Let("names".into(), false, None, names)
+                        },
                         at,
                     )];
                     let mut fields = Vec::new();
                     for (field, field_ty) in &structure.fields {
                         let local = format!("f_{field}");
-                        body.push((
+                        let json = (
                             Instruction::Let(
                                 format!("j_{field}"),
                                 false,
@@ -4158,13 +4194,37 @@ fn derive_json(name: &str, ty: Type) -> Result<Option<Block>, String> {
                                 field_of(field, optional(*field_ty)),
                             ),
                             at,
-                        ));
-                        body.push(read(
-                            &local,
-                            *field_ty,
-                            var(&format!("j_{field}")),
-                            vec![text(&format!(".{field}"))],
-                        ));
+                        );
+                        let source = var(&format!("j_{field}"));
+                        let place = vec![text(&format!(".{field}"))];
+                        if let Some(default) = structure.default_of(field) {
+                            // 没有这个键时用默认值；有的话照常读，`null` 不算没有。
+                            let given = format!("r_{field}");
+                            body.push((
+                                Instruction::Let(
+                                    local.clone(),
+                                    true,
+                                    Some(*field_ty),
+                                    default.clone(),
+                                ),
+                                at,
+                            ));
+                            body.push((
+                                Instruction::If(
+                                    method("names", "contains", vec![text(field)]),
+                                    vec![
+                                        json,
+                                        read(&given, *field_ty, source, place),
+                                        (Instruction::Assign(local.clone(), var(&given)), at),
+                                    ],
+                                    Vec::new(),
+                                ),
+                                at,
+                            ));
+                        } else {
+                            body.push(json);
+                            body.push(read(&local, *field_ty, source, place));
+                        }
                         fields.push((field.clone(), var(&local)));
                     }
                     body.push(ret(Expr::Record(record.clone(), fields)));
@@ -4731,6 +4791,16 @@ pub struct Struct {
     pub handle: Option<Handle>,
     // `interface Shape:`：接口。没有字段；它的值在 C 里是（数据指针, 虚表指针），方法是分派函数。
     pub interface: bool,
+    // 各字段的默认值（`retries: i64 = 3`）和它的位置；一个都没有时是空表。
+    pub defaults: Vec<Option<(Expr, SourcePosition)>>,
+}
+impl Struct {
+    /// 字段的默认值。
+    pub fn default_of(&self, field: &str) -> Option<&Expr> {
+        let mut pairs = self.fields.iter().zip(&self.defaults);
+        let (_, default) = pairs.find(|((name, _), _)| name == field)?;
+        default.as_ref().map(|(value, _)| value)
+    }
 }
 
 /// C 句柄类型的 C 侧描述。
@@ -5147,6 +5217,7 @@ pub fn option() -> Struct {
         generics: vec!["T".into()],
         handle: None,
         interface: false,
+        defaults: Vec::new(),
     }
 }
 
@@ -5315,6 +5386,22 @@ fn fold(expr: &Expr, constants: &BTreeMap<String, Constant>) -> Result<Expr, Str
             ('f', Expr::Int(n)) => Expr::Float(n as f64),
             _ => return Err("type mismatch in constant".into()),
         },
+        // `2 ** 10`
+        Expr::Call(name, args) if name == "$pow" && args.len() == 2 => {
+            match (fold(&args[0], constants)?, fold(&args[1], constants)?) {
+                (Expr::Int(x), Expr::Int(y)) if y >= 0 => {
+                    let power = u32::try_from(y).ok().and_then(|y| x.checked_pow(y));
+                    // 底数是 0、1、-1 时，指数多大都不会溢出。
+                    Expr::Int(match (power, x) {
+                        (Some(power), _) => power,
+                        (None, 0 | 1) => x,
+                        (None, -1) => 1 - 2 * (y % 2),
+                        _ => return Err(overflow()),
+                    })
+                }
+                _ => return Err(fail()),
+            }
+        }
         Expr::Binary(op, left, right) => {
             let (a, b) = (fold(left, constants)?, fold(right, constants)?);
             let compare = |order: std::cmp::Ordering| {
@@ -6430,6 +6517,29 @@ pub fn literal_list(ty: Type, receiver: &Expr) -> Type {
     }
 }
 
+/// 参数或字段 `name` 的默认值对不上它的类型时的报错。
+fn default_error(
+    name: &str,
+    default: &Expr,
+    ty: Type,
+    structs: &BTreeMap<String, Struct>,
+) -> Option<String> {
+    if default_fits(default, ty, structs) {
+        return None;
+    }
+    if let Expr::Variant(owner, variant, _) = default {
+        let known = |s: &Struct| s.variants.iter().any(|(v, _, _)| v == variant);
+        if structs.get(owner).is_some_and(|s| !known(s)) {
+            let short = owner.rsplit(':').next().unwrap_or(owner);
+            return Some(format!("unknown variant {variant} of {short}"));
+        }
+    }
+    Some(format!(
+        "type mismatch: the default value of {name} is not {}",
+        type_text(ty, structs)
+    ))
+}
+
 /// 默认值的类型：数字、布尔、字符串、`Option.None`，以及由它们组成的列表与字典（`= []`、`= {}`）。
 fn default_fits(default: &Expr, ty: Type, structs: &BTreeMap<String, Struct>) -> bool {
     let owned = temporary_borrow(ty).unwrap_or(ty);
@@ -6441,14 +6551,45 @@ fn default_fits(default: &Expr, ty: Type, structs: &BTreeMap<String, Struct>) ->
         (Expr::Array(items), Type::List(elem)) => items
             .iter()
             .all(|item| default_fits(item, elem.ty(), structs)),
-        (Expr::MapLit(pairs), Type::Map(key, value)) if value != SET => {
-            pairs.iter().all(|(k, v)| {
-                default_fits(k, key.ty(), structs) && default_fits(v, value.ty(), structs)
-            })
+        // `set()` 和 `{}` 都是空的集合。
+        (Expr::MapLit(pairs), Type::Map(_, SET)) => pairs.is_empty(),
+        (Expr::MapLit(pairs), Type::Map(key, value)) => pairs.iter().all(|(k, v)| {
+            default_fits(k, key.ty(), structs) && default_fits(v, value.ty(), structs)
+        }),
+        (Expr::SetLit(items), Type::Map(key, SET)) => {
+            let mut items = items.iter();
+            items.all(|item| default_fits(item, key.ty(), structs))
         }
-        _ => {
-            matches!(ty, Type::Record(id) if struct_of(id, structs).is_some_and(|(n, _)| n.contains(":Option[")))
+        (Expr::Tuple(items), Type::Record(id)) if tuple_fields(id).is_some() => {
+            let fields = tuple_fields(id).unwrap_or_default();
+            let mut pairs = items.iter().zip(&fields);
+            items.len() == fields.len()
+                && pairs.all(|(item, field)| default_fits(item, *field, structs))
         }
+        (Expr::Variant(name, variant, args), Type::Record(id))
+            if name != OPTION && option_inner(owned).is_none() =>
+        {
+            let Some((declared, structure)) = struct_of(id, structs) else {
+                return true;
+            };
+            let declared = instance_of(id).map_or(declared.clone(), |(template, _, _)| template);
+            let found = structure.variants.iter().find(|(v, _, _)| v == variant);
+            *name == declared
+                && found.is_some_and(|(_, first, count)| {
+                    let fields = &structure.fields[*first..first + count];
+                    let mut pairs = args.iter().zip(fields);
+                    args.len() == *count
+                        && pairs.all(|(arg, (_, ty))| default_fits(arg, *ty, structs))
+                })
+        }
+        _ => match option_inner(owned) {
+            Some(inner) => {
+                matches!(default, Expr::Variant(name, variant, _) if name == OPTION && variant == "None")
+                    || default_fits(default, inner, structs)
+            }
+            // 类型参数：用到时才知道是什么。
+            None => matches!(owned, Type::Record(id) if struct_of(id, structs).is_none()),
+        },
     }
 }
 
@@ -10602,6 +10743,7 @@ pub fn parse(source: &str) -> Result<Module, String> {
                                 generics: Vec::new(),
                                 handle: None,
                                 interface: true,
+                                defaults: Vec::new(),
                             },
                         )
                         .is_some()
@@ -10625,6 +10767,7 @@ pub fn parse(source: &str) -> Result<Module, String> {
                 p.owner_generics = generics.clone();
                 p.colon("struct")?;
                 let mut fields = Vec::new();
+                let mut defaults = Vec::new();
                 let mut names = BTreeSet::new();
                 let mut methods = Vec::new();
                 let block = p.peek() == Some(&Token::Newline);
@@ -10661,6 +10804,17 @@ pub fn parse(source: &str) -> Result<Module, String> {
                     if matches!(ty, Type::ArrayInt(_)) {
                         return Err("arrays are only supported as local values".into());
                     }
+                    // `retries: i64 = 3`：默认值，之后的字段也都要有（同 Python 的 dataclass）。
+                    let position = p.at();
+                    if p.symbol('=') {
+                        let value = default_value(&p.expr()?, &p.constants)?;
+                        defaults.resize(fields.len(), None);
+                        defaults.push(Some((value, position)));
+                    } else if !defaults.is_empty() {
+                        return Err(format!(
+                            "field {field} needs a default value because an earlier field has one"
+                        ));
+                    }
                     fields.push((field, ty));
                     if !block {
                         break;
@@ -10680,6 +10834,7 @@ pub fn parse(source: &str) -> Result<Module, String> {
                                 generics,
                                 handle: None,
                                 interface: false,
+                                defaults,
                             },
                         )
                         .is_some()
@@ -10775,6 +10930,7 @@ pub fn parse(source: &str) -> Result<Module, String> {
                                 generics,
                                 handle: None,
                                 interface: false,
+                                defaults: Vec::new(),
                             },
                         )
                         .is_some()
@@ -10841,6 +10997,7 @@ pub fn parse(source: &str) -> Result<Module, String> {
                                 generics: Vec::new(),
                                 handle: Some(Handle { c_type, close }),
                                 interface: false,
+                                defaults: Vec::new(),
                             },
                         )
                         .is_some()
@@ -10907,6 +11064,11 @@ pub fn encode(module: &Module) -> Vec<u8> {
                 &structure.fields,
                 &structure.variants,
                 &structure.generics,
+                structure
+                    .defaults
+                    .iter()
+                    .map(|default| default.as_ref().map(|(value, _)| value))
+                    .collect::<Vec<_>>(),
             )
         })
         .collect();
@@ -10916,7 +11078,7 @@ pub fn encode(module: &Module) -> Vec<u8> {
         .map(|(name, constant)| (name, constant.public, &constant.value))
         .collect();
     format!(
-        "ZAM-IR-52\n{declarations:?}\n{constants:?}\n{:?}\n{:?}\n{:?}\n",
+        "ZAM-IR-53\n{declarations:?}\n{constants:?}\n{:?}\n{:?}\n{:?}\n",
         module.type_names, module.imports, module.functions
     )
     .into_bytes()
@@ -15463,17 +15625,26 @@ pub fn check(module: &mut Module, entry: &str) -> Result<(), String> {
     let mut errors = Vec::new();
     let mut bodies = Vec::new();
     check_operator_overloads(module, &mut errors);
+    // 默认值在声明处就核对类型：没有用到它时也能发现写错。
+    for (name, structure) in &module.structs {
+        if instance_of(record_id(name)).is_some() {
+            continue;
+        }
+        for ((field, ty), default) in structure.fields.iter().zip(&structure.defaults) {
+            let Some((default, (line, column))) = default else {
+                continue;
+            };
+            if let Some(error) = default_error(field, default, *ty, &module.structs) {
+                errors.push(format!("line {line}, column {column}: {name}: {error}"));
+            }
+        }
+    }
     for (name, function) in &module.functions {
-        // 默认值在声明处就核对类型：没有调用用到它时也能发现写错。
         for ((param, ty), default) in function.params.iter().zip(&function.defaults) {
             let Some(default) = default else { continue };
-            let fits = default_fits(default, *ty, &module.structs);
-            if !fits {
+            if let Some(error) = default_error(param, default, *ty, &module.structs) {
                 let (line, column) = function.position;
-                errors.push(format!(
-                    "line {line}, column {column}: {name}: type mismatch: the default value of {param} is not {}",
-                    type_text(*ty, &module.structs)
-                ));
+                errors.push(format!("line {line}, column {column}: {name}: {error}"));
             }
         }
         if function.external {

@@ -31,6 +31,7 @@ Zamak 尽可能沿用 Python 的名字和规则。这篇附录列出哪些与 Py
 | `x = 1` | `let x = 1` 或 `let mut x = 1` | `mut` 标出会改变的值。 |
 | `class Shape(Protocol):`、抽象基类 | `interface Shape:` 列出方法 | 有这些方法的类型自动满足，不用继承。 |
 | `class Point:` 加 `__init__`、`@dataclass` | `struct Point:` 列出字段，然后 `Point(1, 2)` 或 `Point(x=1, y=2)` | 字段只声明一次，不用写构造函数。 |
+| `tags: list[str] = field(default_factory=list)` | `tags: [string] = []` | 每个结构体都有新的一份列表。 |
 | `self._cents`，按约定是私有的 | `_cents: i64`，只属于它的模块 | 别的模块碰不到它，也不能构造这个结构体，所以它的方法能保证值合法。 |
 | `def norm(self):` | `fn norm(&self) -> f64:` | `&self`、`&mut self` 或 `self` 说明方法怎样使用这个值。 |
 | `def __add__(self, other):` | `fn __add__(&self, other: &Vec2) -> Vec2:` | 运算符调用的方法和 Python 相同，`__str__` 决定值显示成什么样。 |
