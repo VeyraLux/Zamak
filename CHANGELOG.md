@@ -83,6 +83,7 @@ and this file is the source for the text of each GitHub release.
 ### Fixes
 
 - **An `f64` variable that starts as a whole number keeps its decimals.** After `let mut total: f64 = 0`, `total += 0.5` left `total` at `0.0`, because the generated C declared the variable as an integer. The same went for assigning a whole number later.
+- A list, dict, or tuple that starts with `None` can be an argument: `f([None, 1])` stopped the compiler with an internal error.
 - `json.decode` and `json.encode` work with a generic struct that has an `Option[T]` or another generic type as a field. They used to report that `Option[string]` can't be converted.
 - A generic struct whose field needs a larger version of itself, such as `more: [Node[[T]]]` in `struct Node[T]`, is reported. The compiler used to hang.
 - `match` and `if` used as a value failed in the C compiler when the first arm was a borrowed string and another was a new one, such as `Named(n): n` followed by `Empty: "none"`.
@@ -581,6 +582,7 @@ this preview.
 ### 修复
 
 - **用整数起头的 `f64` 变量不再丢掉小数部分。** `let mut total: f64 = 0` 之后写 `total += 0.5`，`total` 一直是 `0.0`，因为生成的 C 把它声明成了整数。之后再给它赋整数也一样。
+- 以 `None` 开头的列表、字典、元组可以直接当实参：`f([None, 1])` 以前会让编译器内部出错。
 - 泛型结构体的字段是 `Option[T]` 或别的泛型类型时，`json.decode` 和 `json.encode` 也能用了。以前会说 `Option[string]` 不能转换。
 - 泛型结构体的字段用到更大的自己时会报错，例如 `struct Node[T]` 里的 `more: [Node[[T]]]`。以前编译器会一直卡住。
 - `match` 和 `if` 当值用时，第一个分支是借来的字符串、别的分支是新字符串（例如 `Named(n): n` 后面接 `Empty: "none"`），生成的 C 编译不过。现在可以了。

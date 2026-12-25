@@ -9066,8 +9066,24 @@ impl<'a> Generator<'a> {
         match expr {
             Expr::Record(..) | Expr::Variant(..) => self.constructed(expr).map(Type::Record),
             // `[None]`、`[None] * 3`：元素自己看不出类型，列表也看不出。
-            Expr::Array(items) if !items.is_empty() => {
+            Expr::Array(items) | Expr::SetLit(items) if !items.is_empty() => {
                 self.known_type(&items[0])?;
+                Some(self.value_type(expr))
+            }
+            Expr::Tuple(items) => {
+                for item in items {
+                    self.known_type(item)?;
+                }
+                Some(self.value_type(expr))
+            }
+            Expr::If(_, yes, no) => {
+                self.known_type(yes)?;
+                self.known_type(no)?;
+                Some(self.value_type(expr))
+            }
+            Expr::MapLit(entries) if !entries.is_empty() => {
+                self.known_type(&entries[0].0)?;
+                self.known_type(&entries[0].1)?;
                 Some(self.value_type(expr))
             }
             Expr::Binary(_, left, right) if crate::compiler::literal_sequence(expr) => {
@@ -9128,13 +9144,10 @@ impl<'a> Generator<'a> {
         self.callee_with(name, args, &[])
     }
     fn callee_with(&self, name: &str, args: &[Expr], explicit: &[Type]) -> String {
-        // `Maybe.Nothing` 这类实参自己推断不出类型，和检查器一样不参与推断。
-        let known = |arg: &&Expr| {
-            !matches!(arg, Expr::Record(..) | Expr::Variant(..)) || self.constructed(arg).is_some()
-        };
+        // `Maybe.Nothing`、`[None, 1]` 这类实参自己推断不出类型，和检查器一样不参与推断。
         let typed = |arg: &&Expr| match arg {
             Expr::Lambda(params, _, _) => params.iter().all(|(_, ty)| ty.is_some()),
-            _ => known(arg),
+            _ => self.known_type(arg).is_some(),
         };
         let float_power = name == "std/core:pow"
             && args

@@ -186,3 +186,32 @@ fn main():
         "x none a a!"
     );
 }
+
+/// 以 `None` 开头的列表、字典、元组自己看不出类型，直接当实参时按参数的类型来。
+#[test]
+fn a_literal_that_starts_with_none_can_be_an_argument() {
+    let case = Case::new("enums", "none-first");
+    let output = case.run(
+        r#"fn show(xs: &[i64 | None], d: &{string: i64 | None}, t: (string, i64 | None)):
+    print(xs, d, t)
+
+fn pick(x: i64 | None) -> i64:
+    return x or 7
+
+fn main():
+    let k = 2
+    show([None, 25], {"a": None, "b": 1}, ("t", None))
+    show([None if k == 2 else 3], {"a": 1}, ("t", 4))
+    print(pick(None if k == 2 else 3), pick(3 if k == 2 else None))
+"#,
+    );
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout).replace("\r\n", "\n"),
+        "[None, 25] {'a': None, 'b': 1} ('t', None)\n[None] {'a': 1} ('t', 4)\n7 3\n"
+    );
+}
