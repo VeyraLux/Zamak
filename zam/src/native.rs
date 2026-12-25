@@ -5451,6 +5451,7 @@ struct Generator<'a> {
     called: std::collections::BTreeSet<String>,
     // 确定已被移走并清零的 C 局部变量名（vN/pN/aN）：作用域退出或提前返回时可省去冗余释放。
     moved_out: std::collections::BTreeSet<String>,
+    links: crate::compiler::Links,
 }
 /// 用到的容器：`(元素, None)` 是列表，`(键, Some(值))` 是字典。
 type Containers = std::collections::BTreeSet<(Elem, Option<Elem>)>;
@@ -6284,6 +6285,7 @@ impl<'a> Generator<'a> {
             boxes: Default::default(),
             called: Default::default(),
             moved_out: Default::default(),
+            links: Default::default(),
         }
     }
     fn mark_moved(&mut self, value: &str) {
@@ -6616,6 +6618,7 @@ impl<'a> Generator<'a> {
     /// 推导式里 `$emit` 的各个值的类型，同检查器的 `emitted`。
     fn emitted(&self, body: &Block) -> Vec<Type> {
         let mut inner = self.sub(self.locals.clone(), self.result);
+        inner.links = self.links.handed();
         let mut body = std::borrow::Cow::Borrowed(body);
         loop {
             let mut next = None;
@@ -6994,6 +6997,11 @@ impl<'a> Generator<'a> {
         string_method(&self.module.functions, receiver, method, args)
     }
     fn ty(&self, expr: &Expr) -> Type {
+        self.links
+            .typed(expr, || Ok(self.find_ty(expr)))
+            .expect("checked expression")
+    }
+    fn find_ty(&self, expr: &Expr) -> Type {
         if matches!(expr, Expr::Unary('b', _)) {
             return Type::Bool;
         }
@@ -10431,6 +10439,7 @@ pub fn generate_with(
             boxes: Default::default(),
             called: Default::default(),
             moved_out: Default::default(),
+            links: Default::default(),
         };
         for (i, (param, ty)) in function.params.iter().enumerate() {
             let local = format!("p{i}");

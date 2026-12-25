@@ -72,6 +72,7 @@ and this file is the source for the text of each GitHub release.
 
 ### Fixes
 
+- Long call chains compile in time. Each call in `line.strip().split(",")[0].strip().split(";")[0]...` used to multiply the time to check the expression: four of these pairs took more than 20 seconds. Eight now take 0.2 seconds.
 - A comprehension can use a string from outside it in every round: `[name for _ in range(3)]`, `{k: name for k in keys}`. It used to fail with "loop moves value".
 - After `xs.pop(i)` inside `for i in range(n)`, where `n = len(xs)`, reading `xs[i]` past the new end returned an old value instead of stopping. It now stops with `list index out of bounds`.
 - **`let m = &n` of a number, a boolean, or another value that's read by copy compiles.** The generated C didn't.
@@ -553,6 +554,7 @@ this preview.
 
 ### 修复
 
+- 很长的连续调用不再拖慢编译。`line.strip().split(",")[0].strip().split(";")[0]...` 每多一段，检查的时间以前会翻几倍：这样的四组要 20 多秒，现在八组 0.2 秒。
 - 推导式的每一轮都能用外面的字符串：`[name for _ in range(3)]`、`{k: name for k in keys}`。以前会报“循环移走了 name”。
 - 先写 `n = len(xs)`，再在 `for i in range(n)` 里用 `xs.pop(i)` 取走元素后，读 `xs[i]` 越过新的末尾时会得到旧值，没有停下。现在会停下并报 `list index out of bounds`。
 - **`let m = &n` 里的 n 是数字、布尔这类按值读的值时能编译了。** 以前生成的 C 编译不过。

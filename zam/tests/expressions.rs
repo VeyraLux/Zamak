@@ -50,13 +50,20 @@ fn long_expressions_check_in_linear_time() {
         .collect::<Vec<_>>()
         .join(" and ");
     let deltas = vec!["datetime.timedelta(seconds=1)"; 50].join(" + ");
+    // 调用链和套着的 min(...)：以前每多一段翻几倍，`.strip().split(",")[0]` 连写四次要 20 多秒。
+    let chain = ".strip().split(\",\")[0].replace(\"a\", \"b\")".repeat(8);
+    let nested = format!("{}a{}", "min(5, ".repeat(24), ")".repeat(24));
     let source = format!(
-        "use std/datetime\n\nfn main():\n    let a = 1\n    println({ints})\n    println({mixed})\n    println({conditions})\n    println({deltas})\n"
+        "use std/datetime\n\nfn main():\n    let a = 1\n    println({ints})\n    println({mixed})\n    println({conditions})\n    println({deltas})\n    println(\"a,b\"{chain}, {nested})\n"
     );
     let case = Case::new("expressions", "long");
     let started = std::time::Instant::now();
     let output = case.run(&source);
-    assert_eq!(stdout(&output), "300\n75.0\nTrue\n0:00:50\n");
+    assert_eq!(stdout(&output), "300\n75.0\nTrue\n0:00:50\nb 1\n");
+    let output = Case::new("expressions", "long-broken").run(&format!(
+        "fn main():\n    let a = 1\n    println(a.nope(){chain})\n"
+    ));
+    assert!(!output.status.success());
     // 包括编译 C 在内，正常不到 10 秒；指数级时远远超过。
     assert!(
         started.elapsed().as_secs() < 60,

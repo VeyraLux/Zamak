@@ -1852,6 +1852,61 @@ pub enum Expr {
     Collect(Collect, String, Block),
 }
 
+/// 调用链 `s.strip().split(",")[0].upper()` 里每一段的类型。求一段的类型要先问几次前一段的
+/// （是不是字符串、列表、字典……），不记下来，链每长一段时间就翻几倍。只在回答最外层的一次
+/// `ty` 期间记着：这期间变量的类型不会变。
+#[derive(Default)]
+pub struct Links {
+    known: std::cell::RefCell<BTreeMap<String, Result<Type, String>>>,
+    added: std::cell::RefCell<Vec<String>>,
+    depth: std::cell::Cell<usize>,
+}
+impl Links {
+    pub fn typed(
+        &self,
+        expr: &Expr,
+        find: impl FnOnce() -> Result<Type, String>,
+    ) -> Result<Type, String> {
+        // `min(1, min(2, ...))` 也一样：内置函数按实参的类型选版本。
+        let nested = |arg: &Expr| matches!(arg, Expr::Call(..) | Expr::Chain(..));
+        let long = match expr {
+            Expr::Chain(..) => true,
+            Expr::Call(_, args) => args.iter().any(nested),
+            _ => false,
+        };
+        let key = long.then(|| format!("{expr:?}"));
+        if let Some(known) = key
+            .as_ref()
+            .and_then(|key| self.known.borrow().get(key).cloned())
+        {
+            return known;
+        }
+        self.depth.set(self.depth.get() + 1);
+        let found = find();
+        self.depth.set(self.depth.get() - 1);
+        if let Some(key) = key {
+            self.known.borrow_mut().insert(key.clone(), found.clone());
+            self.added.borrow_mut().push(key);
+        }
+        if self.depth.get() == 0 {
+            for key in self.added.take() {
+                self.known.borrow_mut().remove(&key);
+            }
+        }
+        found
+    }
+    /// 交给变量更多的副本（求推导式的类型时）：已经知道的类型照样能用。报错不带过去，
+    /// 在这里没有的变量，到副本里可能就有了。
+    pub fn handed(&self) -> Links {
+        let known = self.known.borrow();
+        let known = known.iter().filter(|(_, ty)| ty.is_ok());
+        Links {
+            known: std::cell::RefCell::new(known.map(|(k, v)| (k.clone(), v.clone())).collect()),
+            ..Links::default()
+        }
+    }
+}
+
 /// 推导式攒成什么：列表、集合、字典，或 `any(...)`、`all(...)` 的真假。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Collect {
@@ -10913,6 +10968,7 @@ struct Checker<'a> {
     // 正在检查 `json.to_json[T]`/`from_json[T]`/`shape[T]` 合成的函数体：它替调用者读写 T 的
     // 字段，不受私有字段限制；能不能为 T 合成由 `derive_json` 按 T 的所有者决定。
     derived: bool,
+    links: Links,
 }
 impl<'a> Checker<'a> {
     /// 就地改 `place` 上的值、独占借用它或移走它之前调用。
@@ -11791,6 +11847,7 @@ impl<'a> Checker<'a> {
             written: Default::default(),
             closures: self.closures.clone(),
             derived: self.derived,
+            links: self.links.handed(),
         }
     }
     /// 具名函数当值用时的类型。泛型函数、会失败的函数暂时不能当值。
@@ -12225,6 +12282,9 @@ impl<'a> Checker<'a> {
             })
     }
     fn ty(&self, expr: &Expr) -> Result<Type, String> {
+        self.links.typed(expr, || self.find_ty(expr))
+    }
+    fn find_ty(&self, expr: &Expr) -> Result<Type, String> {
         // 条件恒为 bool，不用先算里面的类型（嵌套起来会越算越多）。
         if matches!(expr, Expr::Unary('b', _)) {
             return Ok(Type::Bool);
@@ -12297,6 +12357,7 @@ impl<'a> Checker<'a> {
             written: Default::default(),
             closures: BTreeMap::new(),
             derived: self.derived,
+            links: self.links.handed(),
                 }
                 .ty(value)
             }
@@ -13784,6 +13845,9 @@ impl<'a> Checker<'a> {
                     return Err(format!("duplicate binding {binding}"));
                 }
                 let shadowed = self.locals.remove(binding);
+                if shadowed.is_some() {
+                    self.links = Links::default();
+                }
                 self.caught.push(binding.clone());
                 self.locals.insert(
                     binding.clone(),
@@ -15064,6 +15128,7 @@ pub fn check(module: &Module, entry: &str) -> Result<(), String> {
             caught: Vec::new(),
             discarded: false,
             written: Default::default(),
+            links: Links::default(),
             closures: BTreeMap::new(),
             derived: [TO_JSON, FROM_JSON, SHAPE]
                 .iter()
@@ -15157,6 +15222,7 @@ pub fn local_type(module: &Module, line: usize, name: &str) -> Option<String> {
         caught: Vec::new(),
         discarded: false,
         written: Default::default(),
+        links: Links::default(),
         closures: BTreeMap::new(),
         derived: false,
     };
