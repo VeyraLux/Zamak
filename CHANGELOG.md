@@ -39,6 +39,7 @@ and this file is the source for the text of each GitHub release.
 
 ### Fixes
 
+- **`zam check` no longer slows down with the number of types in a program.** Finding a struct by its internal id hashed the name of every struct, for almost every expression. On the development machine, checking `examples/apps/ledger` with a release build went from 36.0 s to 0.73 s, `examples/apps/todo` from 8.5 s to 0.34 s, and `examples/apps/notes` from 8.3 s to 0.27 s. `zam build`, `zam run`, and the editor gain the same, because they check first.
 - **Errors inside a generic copy with two or more type arguments are translated into Chinese.** `total[i64, string]: type mismatch` stayed in English, because the space after the comma made the name look like part of the sentence. It now reads `total[i64, string]：类型不匹配` (#65).
 - **`true < false` and the other comparisons work on `bool` values**, with `false < true` as in Python. They used to report a type mismatch, while `xs.sort()` already sorted booleans that way. `true + 1` is still an error (#39).
 - **Methods with double-underscore names, such as `__lt__` and `__str__`, work from other modules without `pub`**, as in Python, where they belong to the operators and built-ins that call them. `sorted(apps, key=fn(a): a.version)` compares the keys inside the standard library, which used to report `private method Version.__lt__` (#39).
@@ -480,6 +481,7 @@ this preview.
 
 ### 修复
 
+- **`zam check` 不再随程序里类型的数量变慢。** 按内部编号找结构体时，会把所有结构体的名字都哈希一遍，而且几乎每个表达式都要找一次。在开发用的电脑上，用正式版检查 `examples/apps/ledger` 从 36.0 秒降到 0.73 秒，`examples/apps/todo` 从 8.5 秒降到 0.34 秒，`examples/apps/notes` 从 8.3 秒降到 0.27 秒。`zam build`、`zam run` 和编辑器都要先检查，所以一起变快。
 - **有两个以上类型实参的泛型副本里的报错也翻成中文。** `total[i64, string]: type mismatch` 以前保持英文，因为逗号后面的空格让副本名看起来像句子的一部分；现在是 `total[i64, string]：类型不匹配` (#65)。
 - **`bool` 值可以用 `true < false` 等比较运算**，`false < true`，同 Python。以前报类型不匹配，而 `xs.sort()` 早就这样给布尔值排序。`true + 1` 仍然报错 (#39)。
 - **名字两头带双下划线的方法（如 `__lt__`、`__str__`）不写 `pub` 也能在别的模块里用**，同 Python：它们属于调用它们的运算符和内置函数。`sorted(apps, key=fn(a): a.version)` 在标准库里比较键，以前会报 `private method Version.__lt__` (#39)。

@@ -335,7 +335,7 @@ pub fn record_method_explicit<'f>(
     let (Type::Record(id) | Type::RecordRef(id, _)) = receiver else {
         return Ok(None);
     };
-    let Some(owner) = structs.keys().find(|name| record_id(name) == id) else {
+    let Some(owner) = struct_of(id, structs).map(|(name, _)| name) else {
         return Ok(None);
     };
     // 泛型类型的实例（`Stack[Int]`）：方法声明在模板 `Stack` 里，是泛型函数，按接收者的
@@ -458,7 +458,7 @@ pub fn item_order(
         Type::Owned => Some(ItemOrder::Text),
         Type::Record(id) if tuple_fields(id).is_some() => Some(ItemOrder::Tuple(id)),
         Type::Record(id) => {
-            let name = structs.keys().find(|name| record_id(name) == id)?;
+            let name = struct_of(id, structs).map(|(name, _)| name)?;
             let method = |method: &str| {
                 let prefix = format!("{name}.{method}");
                 functions
@@ -544,7 +544,7 @@ fn operator_overloads(
     let (Type::Record(id) | Type::RecordRef(id, _)) = ty else {
         return Vec::new();
     };
-    let Some(owner) = structs.keys().find(|name| record_id(name) == id) else {
+    let Some(owner) = struct_of(id, structs).map(|(name, _)| name) else {
         return Vec::new();
     };
     let template = instance_of(id).map(|(template, _, _)| template);
@@ -1145,7 +1145,7 @@ pub fn field_function(
     let (Type::Record(id) | Type::RecordRef(id, _)) = receiver else {
         return None;
     };
-    let structure = structs.iter().find(|(name, _)| record_id(name) == id)?.1;
+    let structure = struct_of(id, structs)?.1;
     match structure.fields.iter().find(|(name, _)| name == field)?.1 {
         Type::Func(func) => Some(func),
         _ => None,
@@ -3844,8 +3844,7 @@ pub fn holds_handle(ty: Type, structs: &BTreeMap<String, Struct>) -> bool {
                 if !seen.insert(id) {
                     return false;
                 }
-                let Some((_, structure)) = structs.iter().find(|(name, _)| record_id(name) == id)
-                else {
+                let Some((_, structure)) = struct_of(id, structs) else {
                     return false;
                 };
                 structure.handle.is_some()
@@ -3872,8 +3871,7 @@ pub fn holds_interface(ty: Type, structs: &BTreeMap<String, Struct>) -> bool {
                 if !seen.insert(id) {
                     return false;
                 }
-                let Some((_, structure)) = structs.iter().find(|(name, _)| record_id(name) == id)
-                else {
+                let Some((_, structure)) = struct_of(id, structs) else {
                     return false;
                 };
                 structure.interface
@@ -3894,7 +3892,14 @@ pub fn holds_interface(ty: Type, structs: &BTreeMap<String, Struct>) -> bool {
 
 /// 编号对应的结构体（名字, 声明）。
 pub fn struct_of(id: u64, structs: &BTreeMap<String, Struct>) -> Option<(&String, &Struct)> {
-    structs.iter().find(|(name, _)| record_id(name) == id)
+    let known = RECORD_IDS.with_borrow(|known| {
+        known
+            .names
+            .get(&id)
+            .and_then(|name| structs.get_key_value(name))
+    });
+    // 编号是别的线程算的时，本线程还没有记录：逐个算一遍，顺便记住。
+    known.or_else(|| structs.iter().find(|(name, _)| record_id(name) == id))
 }
 
 /// `Option[句柄]` 的实例：返回句柄的声明。
@@ -8106,7 +8111,27 @@ struct Binding {
     live: bool,
 }
 pub fn record_id(name: &str) -> u64 {
-    u64::from_str_radix(&crate::project::hash(&[name.as_bytes()])[..16], 16).unwrap()
+    RECORD_IDS.with_borrow_mut(|known| {
+        if let Some(id) = known.ids.get(name) {
+            return *id;
+        }
+        let id = u64::from_str_radix(&crate::project::hash(&[name.as_bytes()])[..16], 16).unwrap();
+        known.ids.insert(name.to_owned(), id);
+        known.names.insert(id, name.to_owned());
+        id
+    })
+}
+
+/// 本线程算过的结构体编号，两个方向都记。编号是名字的 SHA-256，检查器几乎每个表达式都要按
+/// 编号找结构体，不记住的话每次都要把整张表的名字重新哈希一遍。
+#[derive(Default)]
+struct RecordIds {
+    ids: std::collections::HashMap<String, u64>,
+    names: std::collections::HashMap<u64, String>,
+}
+
+thread_local! {
+    static RECORD_IDS: std::cell::RefCell<RecordIds> = Default::default();
 }
 
 pub fn field_path(
@@ -11544,7 +11569,7 @@ pub fn record_order(module: &Module, roots: &BTreeSet<String>) -> Result<Vec<Str
         for (_, ty) in &module.structs[name].fields {
             // 还没链接进来的泛型实例下一轮检查再看。
             if let Type::Record(id) = ty {
-                if let Some(child) = module.structs.keys().find(|name| record_id(name) == *id) {
+                if let Some(child) = struct_of(*id, &module.structs).map(|(name, _)| name) {
                     visit(module, child, active, done, order)?;
                 }
             }
@@ -11825,7 +11850,7 @@ fn record_text(id: u64, structs: &BTreeMap<String, Struct>) -> String {
         let items: Vec<String> = items.iter().map(|ty| type_text(*ty, structs)).collect();
         return format!("({})", items.join(", "));
     }
-    let Some(name) = structs.keys().find(|name| record_id(name) == id) else {
+    let Some(name) = struct_of(id, structs).map(|(name, _)| name) else {
         return format!("#{id}");
     };
     record_name_text(name)
@@ -11855,6 +11880,22 @@ fn func_text(id: u64, structs: &BTreeMap<String, Struct>) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_struct_is_found_by_an_id_from_another_thread() {
+        // 编号在本线程里记着；语言服务器与并行构建会把别的线程算出的编号拿来查。
+        let id = std::thread::spawn(|| record_id("main:Point"))
+            .join()
+            .unwrap();
+        let structs = BTreeMap::from([
+            ("main:Line".to_owned(), option()),
+            ("main:Point".to_owned(), option()),
+        ]);
+        for _ in 0..2 {
+            assert_eq!(struct_of(id, &structs).unwrap().0, "main:Point");
+        }
+        assert!(struct_of(id, &BTreeMap::new()).is_none());
+    }
 
     #[test]
     fn format_reindents_to_four_spaces_and_keeps_comments_and_text() {
