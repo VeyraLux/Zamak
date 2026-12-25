@@ -1295,7 +1295,7 @@ pub fn method_signature(receiver: Type, method: &str) -> Option<(bool, Vec<Type>
         // 见 rewrite_block），`remove(x)` 删掉第一个等于 x 的元素，没有时是运行时错误。
         (Type::List(elem), "pop") => (true, Vec::new(), elem.ty()),
         (Type::List(elem), "$pop_at") => (true, vec![Type::Int], elem.ty()),
-        (Type::List(_), "swap") => (true, vec![Type::Int, Type::Int], Type::Unit),
+        (Type::List(_), "swap" | SWAP) => (true, vec![Type::Int, Type::Int], Type::Unit),
         (Type::List(elem), "insert") => (true, vec![Type::Int, elem.ty()], Type::Unit),
         (Type::List(_), "reverse" | "clear") => (true, Vec::new(), Type::Unit),
         // `xs.sort_by(fn(a, b): a.age < b.age)`：`before(a, b)` 为真时 a 排在 b 前面，稳定排序。
@@ -1337,6 +1337,7 @@ pub fn method_signature(receiver: Type, method: &str) -> Option<(bool, Vec<Type>
             }
         }
         (Type::Map(_, _), "clear") => (true, Vec::new(), Type::Unit),
+        (Type::Map(key, _), SWAP) => (true, vec![key.key_arg(), key.key_arg()], Type::Unit),
         (Type::Map(_, value), "values") if value.copyable() => {
             (false, Vec::new(), Type::List(value))
         }
@@ -5661,6 +5662,35 @@ struct Parser {
     own: BTreeSet<String>,
 }
 
+/// `a = b = 0`。
+const ONE_ASSIGNMENT: &str =
+    "expected one = in an assignment; assign each variable on its own line";
+/// `xs[i], xs[j] = xs[j], xs[i]` 改写成的内部方法。
+pub const SWAP: &str = "$swap";
+
+/// `目标 = 值` 的语句。
+fn assignment(target: Expr, value: Expr) -> Result<Instruction, String> {
+    Ok(match target {
+        Expr::Variable(name) => Instruction::Assign(name, value),
+        Expr::Field(local, field) => Instruction::AssignField(local, field, value),
+        Expr::Index(local, index) => Instruction::AssignIndex(local, *index, value),
+        Expr::IndexField(local, index, field) => {
+            Instruction::AssignIndexField(local, *index, field, value)
+        }
+        Expr::ElementMethod(local, index, _, method, mut args) if method == "$at" => {
+            args.push(value);
+            Instruction::Call(Expr::ElementMethod(
+                local,
+                index,
+                String::new(),
+                "$put".into(),
+                args,
+            ))
+        }
+        _ => return Err("expected a variable, field or index before =".into()),
+    })
+}
+
 /// `for` 后面的循环变量：一个名字，或要拆开的 `a, b`、`i, (a, b)`。
 #[derive(Clone)]
 enum Target {
@@ -6375,6 +6405,7 @@ impl Parser {
         };
         match (at(0)?, at(1), at(2)) {
             ('/', Some('/'), Some('=')) => Some(("//".to_owned(), 3)),
+            ('*', Some('*'), Some('=')) => Some(("**".to_owned(), 3)),
             (c @ ('+' | '-' | '*' | '/' | '%' | '&' | '|' | '^'), Some('='), _) => {
                 Some((c.to_string(), 2))
             }
@@ -8399,13 +8430,18 @@ impl Parser {
             )
         } else {
             let expr = self.expr()?;
+            if let Some(statement) = self.assign_several(&expr)? {
+                return Ok(Some(statement));
+            }
             if let Some((op, width)) = self.compound() {
                 {
                     // `x op= e` 等价于 `x = x op e`；下标里不能有调用，保证只求值一次的语义。
                     self.position += width;
                     let value = self.expr()?;
-                    let combined =
-                        Expr::Binary(op.clone(), Box::new(expr.clone()), Box::new(value));
+                    let combined = match op.as_str() {
+                        "**" => Expr::Call("$pow".into(), vec![expr.clone(), value]),
+                        _ => Expr::Binary(op.clone(), Box::new(expr.clone()), Box::new(value)),
+                    };
                     return Ok(Some(match expr {
                             Expr::Variable(name) => Instruction::Assign(name, combined),
                             Expr::Field(local, field) => {
@@ -8441,53 +8477,15 @@ impl Parser {
                     }));
                 }
             }
-            if let Expr::Field(local, field) = &expr {
-                if self.symbol('=') {
-                    Instruction::AssignField(local.clone(), field.clone(), self.expr()?)
-                } else {
-                    Instruction::Return(Some(expr))
-                }
-            } else if let Expr::Index(local, index) = &expr {
-                if self.symbol('=') {
-                    Instruction::AssignIndex(local.clone(), (**index).clone(), self.expr()?)
-                } else {
-                    Instruction::Return(Some(expr))
-                }
-            } else if let (Expr::ElementMethod(local, index, _, method, args), true) = (
-                &expr,
-                self.peek() == Some(&Token::Symbol('='))
-                    && self.tokens.get(self.position + 1) != Some(&Token::Symbol('=')),
-            ) {
-                if method != "$at" {
-                    return Err("expected newline between statements, found Symbol('=')".into());
-                }
+            if self.peek() == Some(&Token::Symbol('='))
+                && self.tokens.get(self.position + 1) != Some(&Token::Symbol('='))
+            {
                 self.take();
-                let mut args = args.clone();
-                args.push(self.expr()?);
-                Instruction::Call(Expr::ElementMethod(
-                    local.clone(),
-                    index.clone(),
-                    String::new(),
-                    "$put".into(),
-                    args,
-                ))
-            } else if let Expr::IndexField(local, index, field) = &expr {
-                if self.symbol('=') {
-                    Instruction::AssignIndexField(
-                        local.clone(),
-                        (**index).clone(),
-                        field.clone(),
-                        self.expr()?,
-                    )
-                } else {
-                    Instruction::Return(Some(expr))
+                let value = self.values()?;
+                if self.peek() == Some(&Token::Symbol('=')) {
+                    return Err(ONE_ASSIGNMENT.into());
                 }
-            } else if let Expr::Variable(name) = &expr {
-                if self.symbol('=') {
-                    Instruction::Assign(name.clone(), self.expr()?)
-                } else {
-                    Instruction::Return(Some(expr))
-                }
+                assignment(expr, value)?
             } else if let Expr::Call(callee, args) = &expr {
                 if matches!(callee.as_str(), "println" | "io.println" | "fmt.println") {
                     print_instruction(callee, args.clone())?
@@ -8517,6 +8515,80 @@ impl Parser {
                 Instruction::Return(Some(expr))
             }
         }))
+    }
+    /// `a, b = b, a`、`xs[i], xs[j] = xs[j], xs[i]`、`a, b = f()`：右边的值先全部算出来放进隐藏
+    /// 变量，再从左到右一个个赋值，同 Python。不是这种语句时返回 None，不读走任何记号。
+    fn assign_several(&mut self, first: &Expr) -> Result<Option<Instruction>, String> {
+        let start = self.position;
+        let targets = match first {
+            Expr::Tuple(items) => items.clone(),
+            first if self.peek() == Some(&Token::Symbol(',')) => {
+                let mut items = vec![first.clone()];
+                while self.symbol(',') {
+                    match self.atom() {
+                        Ok(item) => items.push(item),
+                        Err(_) => break,
+                    }
+                }
+                items
+            }
+            _ => return Ok(None),
+        };
+        if !self.symbol('=') || self.peek() == Some(&Token::Symbol('=')) {
+            self.position = start;
+            return Ok(None);
+        }
+        let value = self.values()?;
+        if self.peek() == Some(&Token::Symbol('=')) {
+            return Err(ONE_ASSIGNMENT.into());
+        }
+        let hidden: Vec<String> = targets.iter().map(|_| self.hidden("v")).collect();
+        match value {
+            Expr::Tuple(values) => {
+                if values.len() != targets.len() {
+                    return Err(format!(
+                        "type mismatch: {} names on the left of =, but {} values on the right",
+                        targets.len(),
+                        values.len()
+                    ));
+                }
+                // `xs[i], xs[j] = xs[j], xs[i]`：原地交换，元素是什么类型都行。
+                if let (
+                    [Expr::Index(a, i), Expr::Index(b, j)],
+                    [Expr::Index(c, k), Expr::Index(d, l)],
+                ) = (targets.as_slice(), values.as_slice())
+                {
+                    let same = |x: &Expr, y: &Expr| pure(x) && format!("{x:?}") == format!("{y:?}");
+                    if [b, c, d].iter().all(|path| *path == a) && same(i, l) && same(j, k) {
+                        let args = vec![(**i).clone(), (**j).clone()];
+                        return Ok(Some(Instruction::Call(Expr::Call(
+                            format!("{a}.{SWAP}"),
+                            args,
+                        ))));
+                    }
+                }
+                for (name, value) in hidden.iter().zip(values) {
+                    self.pending
+                        .push(Instruction::Let(name.clone(), false, None, value));
+                }
+            }
+            value => self
+                .pending
+                .push(Instruction::Unpack(hidden.clone(), false, value)),
+        }
+        let mut assigned = Vec::new();
+        for (target, name) in targets.into_iter().zip(hidden) {
+            // `a, _ = f()`：不要的值。
+            if matches!(&target, Expr::Variable(name) if name == "_") {
+                continue;
+            }
+            assigned.push(assignment(target, Expr::Variable(name))?);
+        }
+        let last = assigned
+            .pop()
+            .ok_or("expected a variable, field or index before =")?;
+        self.pending.extend(assigned);
+        Ok(Some(last))
     }
     /// `match` 的分支模式：`Circle(r)`、`Rect(w, _)`、`Shape.Empty`、字面量 `1 | 2`、`"a"`、`true`
     /// 或 `_`，后接 `:`。

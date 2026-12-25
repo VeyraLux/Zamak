@@ -5477,6 +5477,7 @@ static $VT *slot$M($M *m, $KP, $VT d) {
     return &m->entries[at].value;
 }
 static $VT *at$M($M *m, $KP) { int64_t at = find$M(m, k, $HASH); if (at < 0) map_missing(); return &m->entries[at].value; }
+static void swap$M($M *m, $KP, $OTHER) { $VT *a = at$M(m, k), *b = at$M(m, j), t = *a; *a = *b; *b = t; }
 static int has$M($M *m, $KP) { return find$M(m, k, $HASH) >= 0; }
 static $VT getor$M($M *m, $KP, $VT d) { int64_t at = find$M(m, k, $HASH); if (at < 0) return d; $DROPDEF return $VALOUT; }
 static int del$M($M *m, $KP) { int64_t at = find$M(m, k, $HASH); E$M *e; if (at < 0) return 0; e = &m->entries[at]; $DROPKEY $DROPVAL e->live = 0; m->count--; return 1; }
@@ -5538,6 +5539,7 @@ fn map_helpers(template: &str, key: Elem, value: Elem) -> String {
         ("$HASH", pick("zam_hash_str(k)", "zam_hash_int(k)", text)),
         ("$EQ", pick("string_equal(&e->key, k)", "e->key == k", text)),
         ("$KP", pick("S *k", "int64_t k", text)),
+        ("$OTHER", pick("S *j", "int64_t j", text)),
         (
             "$AKEY",
             pick("&a->entries[i].key", "a->entries[i].key", text),
@@ -8121,6 +8123,7 @@ impl<'a> Generator<'a> {
             "sort_by" => "sortby",
             "$at" => "valat",
             "$put" => "put",
+            crate::compiler::SWAP => "swap",
             other => other,
         };
         let call = format!("{name}{}({})", ctype(container), values.join(", "));

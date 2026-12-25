@@ -66,7 +66,7 @@ True
 
 ## Assignment operators
 
-`=` assigns. The compound operators `+=`, `-=`, `*=`, `/=`, `//=`, `%=`, `&=`, `|=`, `^=`, `<<=`, and `>>=` update a variable, field, or element in place. Assignment is a statement, not an expression, so it can't appear inside a condition.
+`=` assigns. The compound operators `+=`, `-=`, `*=`, `/=`, `//=`, `%=`, `**=`, `&=`, `|=`, `^=`, `<<=`, and `>>=` update a variable, field, or element in place. `a, b = b, a` assigns several at once. Assignment is a statement, not an expression, so it can't appear inside a condition.
 
 ## Other symbols
 

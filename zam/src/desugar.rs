@@ -3,7 +3,7 @@
 
 use crate::compiler::{
     auto_borrow, copied, copy_of, option_inner, tuple_fields, Collect, Expr, Instruction, Type,
-    EMIT, NO_POSITION,
+    EMIT, NO_POSITION, SWAP,
 };
 
 /// 改写时要问的类型。检查器与生成器各自实现；答不上来（没有这个变量、类型不对）时是 None，
@@ -300,6 +300,25 @@ pub fn statement(
         Instruction::Let(name, mutable, ty, expr) => {
             let value = let_value(scope, name, *mutable, ty.is_some(), expr)?;
             Some(value.map(|value| Instruction::Let(name.clone(), *mutable, *ty, value)))
+        }
+        // `a[i], a[j] = a[j], a[i]`，a 是定长数组：没有方法可调，写成三条赋值。
+        Instruction::Call(Expr::Method(path, method, args)) if method == SWAP => {
+            let (Some(Type::ArrayInt(_)), [i, j]) = (scope.place_type(path), args.as_slice())
+            else {
+                return None;
+            };
+            let at = |index: &Expr| Expr::Index(path.clone(), Box::new(index.clone()));
+            let kept = "$swap".to_owned();
+            let steps = [
+                Instruction::Let(kept.clone(), false, None, at(i)),
+                Instruction::AssignIndex(path.clone(), i.clone(), at(j)),
+                Instruction::AssignIndex(path.clone(), j.clone(), Expr::Variable(kept)),
+            ];
+            Some(Ok(Instruction::If(
+                Expr::Bool(true),
+                steps.into_iter().map(|step| (step, NO_POSITION)).collect(),
+                Vec::new(),
+            )))
         }
         _ => None,
     }

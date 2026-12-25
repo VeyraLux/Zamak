@@ -6,7 +6,9 @@ Zamak keeps Python's names and rules wherever it can. This appendix lists what s
 
 - Indentation defines blocks, and `#` starts a comment.
 - `if`, `elif`, `else`, `while`, `for x in xs`, `for i in range(n)`, `break`, `continue`, and `pass`.
-- `and`, `or`, `not`, `in`, `not in`, and `a if cond else b`.
+- `and`, `or`, `not`, `in`, `not in`, and `a if cond else b`. `0`, `""`, and empty collections are false, and `name or "guest"` gives one of the two values.
+- Chained comparisons: `0 <= i < len(xs)`.
+- Several assignments at once: `a, b = b, a + b`, `xs[i], xs[j] = xs[j], xs[i]`.
 - `/` always gives a float, `//` is floor division, `%` takes the sign of the divisor, and `**` is a power.
 - `len`, `str`, `int`, `float`, `abs`, `min`, `max`, `sum`, and `sorted`, including `key=` and `reverse=`: `sorted(people, key=fn(p): p.age, reverse=True)`.
 - `t[0]` and `t[-1]` read an item of a tuple. The index has to be a plain number, because each item can have its own type.

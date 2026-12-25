@@ -26,6 +26,7 @@ and this file is the source for the text of each GitHub release.
 
 - **`let row = grid[0]` borrows the row.** An immutable `let` of an element, a field of a borrowed struct, or a borrowed parameter used to be an error that asked for `&`. `let mut row = grid[0]` is still an error, and it now shows the `copy(grid[0])` to write.
 - **`None`, `x is None`, and `x is not None`**, as in Python, for `Option` values. `return None` and `let mut best: Option[i64] = None` work.
+- **`a, b = b, a` assigns several variables at once.** The right side is worked out first, and the left side can be variables, fields, and elements, such as `xs[i], xs[j] = xs[j], xs[i]` for elements of any type. `q, r = f()` takes a tuple apart, and `**=` joins the other compound operators.
 - **Comparisons chain:** `0 <= i < len(xs)`. The middle value is worked out once, and the rest is skipped after the first comparison that's false.
 - **Any value can be a condition, as in Python.** `while queue:`, `if not name:`, and `[w for w in words if w]` treat `0`, `0.0`, `""`, and empty lists, maps, and sets as false; a struct uses `__bool__` or `__len__`. `name or "guest"` and `xs and ys` give one of the two values, and `bool(x)` gives a `bool`. An `Option`, a tuple, or a struct without those methods is an error in a condition, because it would always be true or would confuse `None` with `0`.
 - **`t[0]` and `t[-1]` read an item of a tuple**, and so do `rows[i][0]` and `key=fn(p): p[1]`. The index is a plain number, because each item can have its own type. `x in (1, 2)` and `for x in (1, 2):` work too.
@@ -483,6 +484,7 @@ this preview.
 
 - **`let row = grid[0]` 借用这一行。** 用不可变的 `let` 接元素、借来的结构体的字段、借用参数，以前会报错让你加 `&`。`let mut row = grid[0]` 仍然报错，并且会写出该用的 `copy(grid[0])`。
 - **`None`、`x is None`、`x is not None`**，同 Python，用于 `Option`。`return None`、`let mut best: Option[i64] = None` 都可以写。
+- **`a, b = b, a` 一次给几个变量赋值。** 右边先全部算好；左边可以是变量、字段和元素，例如 `xs[i], xs[j] = xs[j], xs[i]`，元素是什么类型都行。`q, r = f()` 拆开元组。复合赋值加上了 `**=`。
 - **比较可以连着写：** `0 <= i < len(xs)`。中间的值只算一次，前面的比较为假就不再往后算。
 - **任何值都能当条件，同 Python。** `while queue:`、`if not name:`、`[w for w in words if w]` 把 `0`、`0.0`、`""` 和空的列表、字典、集合当成假；结构体看 `__bool__` 或 `__len__`。`name or "guest"`、`xs and ys` 得到两个值之一，`bool(x)` 得到 `bool`。`Option`、元组和没有这两个方法的结构体当条件会报错，因为它们要么永远为真，要么会把 `None` 和 `0` 混在一起。
 - **`t[0]`、`t[-1]` 取元组的一项**，`rows[i][0]`、`key=fn(p): p[1]` 也一样。下标要直接写数字，因为每一项的类型可以不同。`x in (1, 2)`、`for x in (1, 2):` 也能写了。

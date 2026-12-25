@@ -52,6 +52,25 @@ fn main():
 
 Compound assignment operators such as `+=`, `-=`, `*=`, and `//=` update a variable in place.
 
+To assign several variables at once, separate them with commas. All the values on the right are worked out first, so `a, b = b, a` swaps two variables:
+
+```zamak
+fn main():
+    let mut a = 0
+    let mut b = 1
+    for _ in range(10):
+        a, b = b, a + b
+    println(a)
+    let mut names = ["Bo", "Al"]
+    names[0], names[1] = names[1], names[0]
+    println(names)
+```
+
+```text
+55
+['Al', 'Bo']
+```
+
 Making mutability explicit tells the reader which values change. When you see `let`, you know the value stays the same for the rest of the block.
 
 ## Each name is declared once

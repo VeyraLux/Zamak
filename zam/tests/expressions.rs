@@ -493,6 +493,38 @@ fn comparisons_chain() {
     );
 }
 
+/// `a, b = b, a`：右边的值先全部算好，再从左到右赋值；两个下标互换时元素是什么类型都行。
+#[test]
+fn several_variables_are_assigned_at_once() {
+    let case = Case::new("expressions", "assign-several");
+    let output = case.run("struct P:\n    x: i64\n    y: i64\nfn divide(a: i64, b: i64) -> (i64, i64): (a // b, a % b)\nfn main():\n    let mut a = 0\n    let mut b = 1\n    for _ in range(10):\n        a, b = b, a + b\n    let mut s = \"x\"\n    let mut t = \"y\"\n    s, t = t, s\n    print(a, b, s, t)\n    let mut xs = [\"p\", \"q\", \"r\"]\n    xs[0], xs[-1] = xs[-1], xs[0]\n    let mut rows = [[1], [2, 2]]\n    rows[0], rows[1] = rows[1], rows[0]\n    let mut d = {\"a\": 1, \"b\": 2}\n    d[\"a\"], d[\"b\"] = d[\"b\"], d[\"a\"]\n    let mut fixed: [i64; 2] = [7, 8]\n    fixed[0], fixed[1] = fixed[1], fixed[0]\n    print(xs, rows, d, fixed[0])\n    let mut p = P(1, 2)\n    p.x, p.y = p.y, p.x\n    a, _ = divide(17, 5)\n    (a, b) = (b, a)\n    let mut i = 0\n    let mut ys = [0, 0, 0]\n    i, ys[i] = 2, 99\n    print(p, a, b, i, ys)\n    let mut n = 2\n    n **= 5\n    print(n)\n");
+    assert_eq!(
+        stdout(&output),
+        "55 89 y x\n['r', 'q', 'p'] [[2, 2], [1]] {'a': 2, 'b': 1} 8\nP(x=2, y=1) 89 3 2 [0, 0, 99]\n32\n"
+    );
+    for (body, message) in [
+        (
+            "a, b = 1, 2, 3",
+            "2 names on the left of =, but 3 values on the right",
+        ),
+        ("a, b = 5", "needs a tuple value"),
+        ("a = b = 0", "assign each variable on its own line"),
+        ("a, c = 1, 2", "unknown variable c"),
+        (
+            "a, 5 = 1, 2",
+            "expected a variable, field or index before =",
+        ),
+    ] {
+        let source = format!(
+            "fn main():\n    let mut a = 1\n    let mut b = 2\n    {body}\n    print(a, b)\n"
+        );
+        let output = case.run(&source);
+        assert!(!output.status.success(), "accepted {source}");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(stderr.contains(message), "{source}: {stderr}");
+    }
+}
+
 /// `t[0]`、`t[-1]`、`rows[i][0]`、`len(t)`，以及 `x in (1, 2)`、`for x in (1, 2)`，同 Python；每一项的
 /// 类型可以不同，所以变量下标、改写和切片都要报错。
 #[test]

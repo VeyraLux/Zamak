@@ -6,7 +6,9 @@ Zamak 尽可能沿用 Python 的名字和规则。这篇附录列出哪些与 Py
 
 - 缩进界定代码块，`#` 开始注释。
 - `if`、`elif`、`else`、`while`、`for x in xs`、`for i in range(n)`、`break`、`continue` 和 `pass`。
-- `and`、`or`、`not`、`in`、`not in` 和 `a if cond else b`。
+- `and`、`or`、`not`、`in`、`not in` 和 `a if cond else b`。`0`、`""` 和空容器为假，`name or "guest"` 得到两个值之一。
+- 连续比较：`0 <= i < len(xs)`。
+- 一次给几个变量赋值：`a, b = b, a + b`、`xs[i], xs[j] = xs[j], xs[i]`。
 - `/` 总是得到浮点数，`//` 是整除，`%` 的符号与除数相同，`**` 是乘方。
 - `len`、`str`、`int`、`float`、`abs`、`min`、`max`、`sum` 和 `sorted`，包括 `key=` 和 `reverse=`：`sorted(people, key=fn(p): p.age, reverse=True)`。
 - `t[0]`、`t[-1]` 取元组的一项。下标要直接写数字，因为每一项的类型可以不同。

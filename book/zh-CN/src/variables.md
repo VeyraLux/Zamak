@@ -52,6 +52,25 @@ fn main():
 
 `+=`、`-=`、`*=`、`//=` 这样的复合赋值运算符就地更新变量。
 
+一次给几个变量赋值，用逗号隔开。右边的值先全部算好再赋值，所以 `a, b = b, a` 就是交换两个变量：
+
+```zamak
+fn main():
+    let mut a = 0
+    let mut b = 1
+    for _ in range(10):
+        a, b = b, a + b
+    println(a)
+    let mut names = ["Bo", "Al"]
+    names[0], names[1] = names[1], names[0]
+    println(names)
+```
+
+```text
+55
+['Al', 'Bo']
+```
+
 把可变性写明，读代码的人就知道哪些值会变。看到 `let`，就知道这个值在这个代码块剩下的部分里保持不变。
 
 ## 每个名字只声明一次
