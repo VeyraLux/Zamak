@@ -62,7 +62,7 @@ fn called(name: &str) -> String {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Type {
     Owned,
     Shared,
@@ -471,7 +471,7 @@ pub fn reflected_method(op: &str) -> Option<&'static str> {
     })
 }
 
-/// 元组 `a < b` 时一项怎么比（检查器检查、生成器生成 C 共用）。规则同 Python：先用 `==` 找到
+/// 元组或列表 `a < b` 时一项怎么比（检查器检查、生成器生成 C 共用）。规则同 Python：先用 `==` 找到
 /// 第一处不同的项，再对这一项做 `<`；所以每一项都要能用这个运算符比较。
 #[derive(Clone, Debug, PartialEq)]
 pub enum ItemOrder {
@@ -479,11 +479,20 @@ pub enum ItemOrder {
     Scalar,
     /// string：`string_compare`。
     Text,
-    /// 嵌套的元组：递归比较。
-    Tuple(u64),
+    /// 元组和列表：逐项比较。
+    Items,
     /// 结构体的运算符方法（函数表里的名字）；`true` 时是反射的方法，两边对调：
     /// 只定义了 `__lt__` 时 `a > b` 是 `b.__lt__(a)`，同 Python。
     Method(String, bool),
+}
+
+/// 空的 `[]`、`{}`：自己看不出元素类型。
+pub fn empty_literal(expr: &Expr) -> bool {
+    match expr {
+        Expr::Array(items) => items.is_empty(),
+        Expr::MapLit(entries) => entries.is_empty(),
+        _ => false,
+    }
 }
 
 /// 元组类型的记录 id；不是元组时返回 None。
@@ -492,6 +501,36 @@ pub fn tuple_id(ty: Type) -> Option<u64> {
         Type::Record(id) if tuple_fields(id).is_some() => Some(id),
         _ => None,
     }
+}
+
+/// `<` 逐项比较的类型：元组和列表。
+pub fn compared_by_items(ty: Type) -> bool {
+    tuple_id(ty).is_some() || matches!(ty, Type::List(_))
+}
+
+/// 结构体自己定义的比较方法 `fn __lt__(&self, other: &Self) -> bool`（函数表里的名字）。
+pub fn own_comparison(
+    structs: &BTreeMap<String, Struct>,
+    functions: &BTreeMap<String, Function>,
+    id: u64,
+    method: &str,
+) -> Option<String> {
+    let prefix = format!("{}.{method}", struct_of(id, structs)?.0);
+    functions
+        .range(prefix.clone()..)
+        .take_while(|(key, _)| key.starts_with(&prefix))
+        .find(|(key, function)| {
+            (key.len() == prefix.len() || key[prefix.len()..].starts_with('#'))
+                && function.generics.is_empty()
+                && function.error.is_none()
+                && function.result == Type::Bool
+                && function.params.len() == 2
+                && function
+                    .params
+                    .iter()
+                    .all(|(_, ty)| *ty == Type::RecordRef(id, false))
+        })
+        .map(|(key, _)| key.clone())
 }
 
 /// `op`（`<`、`<=`、`>`、`>=`）怎么比较两个 `ty` 类型的值；比不了时返回 None。
@@ -504,29 +543,9 @@ pub fn item_order(
     match ty {
         Type::Int | Type::Float | Type::Bool => Some(ItemOrder::Scalar),
         Type::Owned => Some(ItemOrder::Text),
-        Type::Record(id) if tuple_fields(id).is_some() => Some(ItemOrder::Tuple(id)),
+        ty if compared_by_items(ty) => Some(ItemOrder::Items),
         Type::Record(id) => {
-            let name = struct_of(id, structs).map(|(name, _)| name)?;
-            let method = |method: &str| {
-                let prefix = format!("{name}.{method}");
-                functions
-                    .iter()
-                    .find(|(key, function)| {
-                        (**key == prefix
-                            || key
-                                .strip_prefix(prefix.as_str())
-                                .is_some_and(|rest| rest.starts_with('#')))
-                            && function.generics.is_empty()
-                            && function.error.is_none()
-                            && function.result == Type::Bool
-                            && function.params.len() == 2
-                            && function
-                                .params
-                                .iter()
-                                .all(|(_, ty)| *ty == Type::RecordRef(id, false))
-                    })
-                    .map(|(key, _)| key.clone())
-            };
+            let method = |method| own_comparison(structs, functions, id, method);
             if let Some(found) = method(operator_method(op)?) {
                 return Some(ItemOrder::Method(found, false));
             }
@@ -536,40 +555,63 @@ pub fn item_order(
     }
 }
 
-/// 检查元组 `ty` 的每一项（含嵌套元组的项）都能用 `op` 比较。报错以 `what` 开头（运算符，
-/// 或 `sort` 这样的方法名）；`path` 是项的位置（`.1.0`）。
-pub fn tuple_order(
+/// 检查元组或列表 `ty` 的每一项（含里面的元组、列表的项）都能用 `op` 比较。报错以 `what` 开头
+/// （运算符，或 `sort` 这样的方法名），说出比不了的项的位置：`.1` 是元组的一项，`[0]` 是列表的元素。
+pub fn items_order(
     structs: &BTreeMap<String, Struct>,
     functions: &BTreeMap<String, Function>,
     ty: Type,
     op: &str,
     what: &str,
-    path: &str,
 ) -> Result<(), String> {
-    let Some(id) = tuple_id(ty) else {
+    fn unordered(
+        structs: &BTreeMap<String, Struct>,
+        functions: &BTreeMap<String, Function>,
+        ty: Type,
+        op: &str,
+        path: &str,
+    ) -> Option<(String, Type)> {
+        let items = match ty {
+            Type::List(elem) => vec![(format!("{path}[0]"), elem.ty())],
+            ty => tuple_fields(tuple_id(ty)?)
+                .unwrap_or_default()
+                .into_iter()
+                .enumerate()
+                .map(|(index, item)| (format!("{path}.{index}"), item))
+                .collect(),
+        };
+        items.into_iter().find_map(
+            |(at, item)| match item_order(structs, functions, item, op) {
+                Some(ItemOrder::Items) => unordered(structs, functions, item, op, &at),
+                Some(_) => None,
+                None => Some((at, item)),
+            },
+        )
+    }
+    let Some((at, item)) = unordered(structs, functions, ty, op, "") else {
         return Ok(());
     };
-    for (index, item) in tuple_fields(id).unwrap_or_default().into_iter().enumerate() {
-        let at = format!("{path}.{index}");
-        match item_order(structs, functions, item, op) {
-            Some(ItemOrder::Tuple(_)) => tuple_order(structs, functions, item, op, what, &at)?,
-            Some(_) => {}
-            None => {
-                let shown = type_text(item, structs);
-                let method = operator_method(op).unwrap_or("__lt__");
-                return Err(if matches!(item, Type::Record(_)) {
-                    format!(
-                        "type mismatch: {what} compares tuples item by item, and item {at} is {shown}, which has no {method}; add fn {method}(&self, other: &{shown}) -> bool to it"
-                    )
-                } else {
-                    format!(
-                        "type mismatch: {what} compares tuples item by item, and item {at} is {shown}, which has no order; items can be i64, f64, bool, string, tuples, or structs that define {method}"
-                    )
-                });
-            }
-        }
+    let kind = items_kind(ty);
+    let shown = type_text(item, structs);
+    let method = operator_method(op).unwrap_or("__lt__");
+    Err(if matches!(item, Type::Record(_)) {
+        format!(
+            "type mismatch: {what} compares {kind} item by item, and item {at} is {shown}, which has no {method}; add fn {method}(&self, other: &{shown}) -> bool to it"
+        )
+    } else {
+        format!(
+            "type mismatch: {what} compares {kind} item by item, and item {at} is {shown}, which has no order; items can be i64, f64, bool, string, tuples, lists, or structs that define {method}"
+        )
+    })
+}
+
+/// 报错里 `compared_by_items` 的类型叫什么。
+fn items_kind(ty: Type) -> &'static str {
+    if tuple_id(ty).is_some() {
+        "tuples"
+    } else {
+        "lists"
     }
-    Ok(())
 }
 
 /// 结构体可以按右操作数的类型写几个同名的运算符方法（`fn __sub__(&self, other: &DateTime)` 和
@@ -1348,39 +1390,25 @@ pub fn method_signature(receiver: Type, method: &str) -> Option<(bool, Vec<Type>
         (Type::List(elem), crate::desugar::EXTEND) => {
             (true, vec![Type::ListRef(elem, false)], Type::Unit)
         }
-        // 排序、查找与切片要比较或复制元素，结构体还不行。
-        (Type::List(elem), "sort") if elem.comparable() => (true, Vec::new(), Type::Unit),
-        (Type::List(elem), "contains") if elem.comparable() => {
-            (false, vec![elem.key_arg()], Type::Bool)
-        }
-        (Type::List(elem), "index_of") if elem.comparable() => {
-            (false, vec![elem.key_arg()], Type::Int)
+        // 排序：元素有没有顺序由检查器另查（Checker::ordered_list），报错才说得清是哪一项。
+        (Type::List(elem), "sort") if !elem.function() => (true, Vec::new(), Type::Unit),
+        // 查找按 `==` 比较，同 Python；要找的值只读借用。
+        (Type::List(elem), "contains") if !elem.function() => {
+            (false, vec![elem.shared()], Type::Bool)
         }
         // Python 的名字：`index(x)` 找不到时停下程序（`index_of` 返回 -1），`count(x)` 数相等的元素。
-        (Type::List(elem), "index" | "count") if elem.comparable() => {
-            (false, vec![elem.key_arg()], Type::Int)
+        (Type::List(elem), "index_of" | "index" | "count") if !elem.function() => {
+            (false, vec![elem.shared()], Type::Int)
         }
-        (Type::List(elem), "remove") if elem.comparable() => {
-            (true, vec![elem.key_arg()], Type::Unit)
-        }
+        (Type::List(elem), "remove") if !elem.function() => (true, vec![elem.shared()], Type::Unit),
         (Type::List(elem), "slice") => (false, vec![Type::Int, Type::Int], Type::List(elem)),
         // `xs[a:b:step]`，见解析器的 subscript。
         (Type::List(elem), "$stride") => (false, vec![Type::Int; 4], Type::List(elem)),
         (Type::List(elem @ (Elem::Int | Elem::Float | Elem::Byte)), "sum") => {
             (false, Vec::new(), elem.ty())
         }
-        (Type::List(elem), "min" | "max") if elem.comparable() => (false, Vec::new(), elem.ty()),
-        (Type::List(elem), "sorted") if elem.comparable() => (false, Vec::new(), Type::List(elem)),
-        // 元组列表按项排序（同 Python）；每一项能不能比较由检查器另查（Checker::tuple_list）。
-        (Type::List(elem @ Elem::Record(id)), "sort" | "sorted" | "min" | "max")
-            if tuple_fields(id).is_some() =>
-        {
-            match method {
-                "sort" => (true, Vec::new(), Type::Unit),
-                "sorted" => (false, Vec::new(), Type::List(elem)),
-                _ => (false, Vec::new(), elem.ty()),
-            }
-        }
+        (Type::List(elem), "min" | "max") if !elem.function() => (false, Vec::new(), elem.ty()),
+        (Type::List(elem), "sorted") if !elem.function() => (false, Vec::new(), Type::List(elem)),
         (Type::Map(_, _), "clear") => (true, Vec::new(), Type::Unit),
         (Type::Map(key, _), SWAP) => (true, vec![key.key_arg(), key.key_arg()], Type::Unit),
         (Type::Map(_, value), "values") if value.copyable() => {
@@ -1412,33 +1440,12 @@ pub fn sort_by_type(elem: Elem) -> u64 {
 /// 方法名写错或元素类型不支持时，报错里列出能用的方法。
 fn supported_methods(container: Type, method: &str) -> &'static str {
     match container {
-        Type::List(Elem::Record(_)) if keyed_name(method) => {
-            "struct elements have no natural order; sort or compare them by a key, such as xs.sort(key=fn(p): p.age) or max(xs, key=fn(p): p.age)"
-        }
-        Type::List(Elem::Record(_))
-            if matches!(method, "contains" | "index" | "index_of" | "count") =>
-        {
-            "struct elements have no natural order; find one with a loop and =="
-        }
         Type::List(Elem::Byte) => {
             "bytes support len, push, pop, insert, remove, swap, reverse, clear, extend, append, copy, sort, sorted, contains, index, index_of, count, slice, sum, min, max, decode and hex"
         }
         Type::List(_) if method == "sum" => "sum needs i64 or f64 elements",
-        Type::List(_)
-            if matches!(
-                method,
-                "sort"
-                    | "sorted"
-                    | "contains"
-                    | "index"
-                    | "index_of"
-                    | "count"
-                    | "slice"
-                    | "min"
-                    | "max"
-            ) =>
-        {
-            "sort, sorted, contains, index, index_of, count, slice, min and max need i64, f64, bool or string elements"
+        Type::List(elem) if elem.function() => {
+            "a list of functions has no sort, sorted, min, max, contains, index, index_of, count or remove"
         }
         Type::List(_) => {
             "lists support len, push, pop, insert, remove, swap, reverse, clear, extend, append, copy, sort, sorted, sort_by, contains, index, index_of, count, slice, sum, min and max"
@@ -1617,6 +1624,13 @@ impl Elem {
     /// 能整个读出来（复制一份）的元素：能比较的元素与函数值。
     pub fn copyable(self) -> bool {
         self.comparable() || matches!(self, Elem::Func(_))
+    }
+    pub fn function(self) -> bool {
+        matches!(self, Elem::Func(_))
+    }
+    /// 只读传一个元素的参数类型：数字按值，其他只读借用。
+    pub fn shared(self) -> Type {
+        borrow_of(self.ty(), false).unwrap_or(self.ty())
     }
     /// 字典键作为参数时的类型：字符串键只读借用，整数键按值。
     pub fn key_arg(self) -> Type {
@@ -2632,22 +2646,19 @@ fn keyed_error(instance: &str, error: &str, structs: &BTreeMap<String, Struct>) 
     let args = INSTANCE_ARGS.read().expect("instance args");
     // `sorted(pairs, reverse=True)` 没有键：std/_sort 里调的是 sort，报错用用户写的名字。
     if args.get(instance)?.len() == 1 {
-        let (_, rest) = error.split_once(" compares tuples item by item, and ")?;
-        return Some(format!(
-            "type mismatch: {} compares tuples item by item, and {rest}",
-            called(instance)
-        ));
+        let rest = error.strip_prefix("type mismatch: sort ")?;
+        return Some(format!("type mismatch: {} {rest}", called(instance)));
     }
     let key = type_text(*args.get(instance)?.get(1)?, structs);
     // 元组键里有一项比不了：说是哪一项，`<` 是 std/_sort 里的写法，用户没写过。
-    if let Some((_, item)) = error.split_once(" compares tuples item by item, and ") {
+    if let Some((_, item)) = error.split_once(" item by item, and ") {
         let item = item.split_once("; ").map_or(item, |(item, _)| item);
         return Some(format!(
             "key= must return a value with an order; this key returns {key}, and {item}"
         ));
     }
-    error.contains(" compares i64, f64, bool and string values").then(|| format!(
-        "key= must return a value with an order: i64, f64, bool, string, a tuple of these, or a struct that defines __lt__; this key returns {key}"
+    error.contains(" only support == and !=").then(|| format!(
+        "key= must return a value with an order: i64, f64, bool, string, a tuple or list of these, or a struct that defines __lt__; this key returns {key}"
     ))
 }
 
@@ -9637,7 +9648,7 @@ pub fn encode(module: &Module) -> Vec<u8> {
         .map(|(name, constant)| (name, constant.public, &constant.value))
         .collect();
     format!(
-        "ZAM-IR-45\n{declarations:?}\n{constants:?}\n{:?}\n{:?}\n{:?}\n",
+        "ZAM-IR-46\n{declarations:?}\n{constants:?}\n{:?}\n{:?}\n{:?}\n",
         module.type_names, module.imports, module.functions
     )
     .into_bytes()
@@ -10102,7 +10113,7 @@ impl<'a> Checker<'a> {
             let supported = supported_methods(container, method);
             format!("unknown function {receiver}.{method}: {supported}")
         })?;
-        self.tuple_list(container, method)?;
+        self.ordered_list(container, method)?;
         // `bags[0].items.append(1)` 改的是元素里的字段，同 `AssignIndexField`。
         if mutable && !field.is_empty() {
             if let Some(outer) = self.place(path)?.1.container() {
@@ -10365,7 +10376,7 @@ impl<'a> Checker<'a> {
                 "type mismatch: {path} has no method {method}; {message}"
             ));
         };
-        self.tuple_list(container, method)?;
+        self.ordered_list(container, method)?;
         method_signature(ty, method).ok_or_else(|| {
             if method == "get" && matches!(container, Type::Map(_, Elem::Record(_))) {
                 return format!(
@@ -10381,19 +10392,34 @@ impl<'a> Checker<'a> {
             format!("unknown function {path}.{method}: {supported}")
         })
     }
-    /// 元组列表的 sort、sorted、min、max 按项比较：每一项都要能用 `<` 比较（同 Python 的
-    /// list.sort 只用 `<`）。其他容器与方法不用查。
-    fn tuple_list(&self, container: Type, method: &str) -> Result<(), String> {
-        match (container, method) {
-            (Type::List(Elem::Record(id)), "sort" | "sorted" | "min" | "max") => tuple_order(
-                self.structs,
-                self.functions,
-                Type::Record(id),
-                "<",
-                method,
-                "",
-            ),
-            _ => Ok(()),
+    /// 列表的 sort、sorted、min、max 用 `<` 比较元素，同 Python；没有顺序的元素说清原因和改法。
+    /// 其他容器与方法不用查。
+    fn ordered_list(&self, container: Type, method: &str) -> Result<(), String> {
+        let (Type::List(elem), "sort" | "sorted" | "min" | "max") = (container, method) else {
+            return Ok(());
+        };
+        let ty = elem.ty();
+        if elem.function() {
+            return Ok(());
+        }
+        // sort 只移动元素，其他的要复制。
+        if method != "sort" {
+            self.copyable(ty)?;
+        }
+        match item_order(self.structs, self.functions, ty, "<") {
+            Some(ItemOrder::Items) => items_order(self.structs, self.functions, ty, "<", method),
+            Some(_) => Ok(()),
+            None => {
+                let shown = type_text(ty, self.structs);
+                let missing = if matches!(ty, Type::Record(_)) {
+                    format!("{shown} defines no __lt__")
+                } else {
+                    format!("{shown} has none")
+                };
+                Err(format!(
+                    "type mismatch: {method} needs elements with an order, but {missing}; pass a key, such as xs.sort(key=fn(p): p.age) or max(xs, key=fn(p): p.age)"
+                ))
+            }
         }
     }
     fn binding(&self, name: &str) -> Result<&Binding, String> {
@@ -11905,20 +11931,29 @@ impl<'a> Checker<'a> {
                     }
                     _ => String::new(),
                 };
-                // `(1, "b") < (1, "c")`：元组逐项比较，同 Python。两边都只读，不移动。
+                // `(1, "b") < (1, "c")`、`[1, 2] < [1, 3]`：逐项比较，同 Python。两边都只读，不移动。
+                // 空的 `[]` 看不出类型，按另一边的。
+                let right_ty = || self.value_type(right);
                 if let (true, Some(ty)) = (
                     matches!(op.as_str(), "<" | "<=" | ">" | ">="),
-                    left_ty.filter(|ty| tuple_id(*ty).is_some()),
+                    left_ty
+                        .or_else(|| right_ty().ok().filter(|_| empty_literal(left)))
+                        .filter(|ty| compared_by_items(*ty)),
                 ) {
-                    let right_ty = self.value_type(right)?;
+                    let right_ty = if empty_literal(right) {
+                        ty
+                    } else {
+                        right_ty()?
+                    };
                     if right_ty != ty {
                         return Err(format!(
-                            "type mismatch: {op} compares two tuples of the same type; the left is {} and the right is {}",
+                            "type mismatch: {op} compares two {} of the same type; the left is {} and the right is {}",
+                            items_kind(ty),
                             type_text(ty, self.structs),
                             type_text(right_ty, self.structs)
                         ));
                     }
-                    tuple_order(self.structs, self.functions, ty, op, op, "")?;
+                    items_order(self.structs, self.functions, ty, op, op)?;
                     if expected != Type::Bool {
                         return Err(self.mismatch(Type::Bool, expected));
                     }
@@ -11927,7 +11962,7 @@ impl<'a> Checker<'a> {
                 }
                 if matches!(op.as_str(), "<" | "<=" | ">" | ">=") && left_ty.is_some_and(compound) {
                     return Err(format!(
-                        "type mismatch: {op} compares i64, f64, bool and string values; structs, enums, lists and maps only support == and !={define}"
+                        "type mismatch: {op} compares numbers, strings, tuples and lists; structs, enums and maps only support == and !={define}"
                     ));
                 }
                 if matches!(left_ty, Some(Type::Record(_))) && !define.is_empty() {
@@ -12023,7 +12058,7 @@ impl<'a> Checker<'a> {
                     ty => numeric(ty),
                 };
                 if !matches!(operand, Type::Int | Type::Float | Type::Bool) {
-                    return Err("comparison requires i64, f64, bool or string; structs, enums, lists and maps only support == and !=".into());
+                    return Err("comparison requires i64, f64, bool or string; structs, enums and maps only support == and !=".into());
                 }
                 self.expr(left, operand, loans)?;
                 self.expr(right, operand, loans)
@@ -12208,7 +12243,7 @@ impl<'a> Checker<'a> {
                 if !matches!(ty, Type::List(_) | Type::Map(_, _)) {
                     return Err(self.chain_error(ty, method));
                 }
-                self.tuple_list(ty, method)?;
+                self.ordered_list(ty, method)?;
                 if result != expected {
                     return Err(format!("return type mismatch for .{method}"));
                 }

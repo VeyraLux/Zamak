@@ -105,7 +105,7 @@ fn main():
 
 ### Search, sort, and summarize
 
-These work on lists of numbers, booleans, and strings:
+These work as in Python:
 
 ```zamak
 fn main():
@@ -134,6 +134,7 @@ min 1, max 4, sum 9
 - `xs.index(x)` is the position of the first element equal to `x`. When there's none, the program stops, as in Python. `xs.index_of(x)` returns -1 instead.
 - `xs.count(x)` counts the elements equal to `x`.
 - `sorted(xs)` returns a sorted copy, and `xs.sort()` sorts in place. Both are stable.
+- The elements can be tuples, lists, and structs too: `(r, c) in seen`, `[1, 2] in rows`, and `sorted(rows)`. Searching compares with `==` and sorting with `<`, so a struct's own `__eq__` and `__lt__` count.
 - A slice `xs[a:b]` copies part of the list, as in Python. A third number is the step: `xs[::2]` takes every other element, and `xs[::-1]` is a reversed copy.
 
 To sort by something other than the value itself, pass `key=`, as in Python. `reverse=True` puts the largest key first, and `min` and `max` take `key=` too:
@@ -166,10 +167,10 @@ smallest: Nice
 ['fig', 'pear', 'banana']
 ```
 
-- The key function runs once for each element. It returns an `i64`, `f64`, `bool`, `string`, a tuple of these, or a struct that defines `__lt__`.
+- The key function runs once for each element. It returns an `i64`, `f64`, `bool`, `string`, a tuple or list of these, or a struct that defines `__lt__`.
 - Sorting stays stable with `reverse=True`: elements with equal keys keep their order.
 - `min` and `max` return a copy of the first element with the smallest or largest key.
-- A struct has no order of its own, so `cities.sort()` without a key is an error.
+- A struct has no order until it defines `__lt__`, so `cities.sort()` without a key is an error here.
 
 To sort by several things, return a tuple from the key. Tuples compare item by item, so the second item only matters when the first ones are equal:
 
@@ -413,23 +414,23 @@ three
 
 The index has to be a plain number, because each item can have its own type. `pair.0` is another way to write `pair[0]`. A tuple can't be changed or sliced; use a list for that.
 
-Tuples of the same type compare with `==`, `<`, `<=`, `>`, and `>=` item by item, as in Python: the first item that differs decides, and a list of tuples sorts without a key:
+Tuples of the same type compare with `==`, `<`, `<=`, `>`, and `>=` item by item, as in Python: the first item that differs decides, and a list of tuples sorts without a key. Lists compare the same way, and when one is the start of the other, the shorter one comes first:
 
 ```zamak
 fn main():
-    println((1, "b") < (1, "c"))
+    println((1, "b") < (1, "c"), [1, 2] < [1, 2, 0])
     let scores = [(2, "bo"), (3, "al"), (2, "ann")]
     println(sorted(scores))
     println(max(scores))
 ```
 
 ```text
-True
+True True
 [(2, 'ann'), (2, 'bo'), (3, 'al')]
 (3, 'al')
 ```
 
-- Each item has to have an order: an `i64`, `f64`, `bool`, `string`, another tuple, or a struct that defines the operator, such as `__lt__` for `<`. Otherwise it's an error that names the item, such as `item .1 is [i64], which has no order`.
+- Each item has to have an order: an `i64`, `f64`, `bool`, `string`, another tuple or list, or a struct that defines the operator, such as `__lt__` for `<`. Otherwise it's an error that names the item, such as `item .1 is {i64: i64}, which has no order`.
 - A NaN item isn't equal to itself, so the comparison stops there: `(nan, 1) < (nan, 2)` is `False`. Python gives the same answer for two different NaN values.
 
 Use a tuple for a short-lived group, such as several return values. When the group has a meaning of its own, give it a name with a struct.

@@ -278,8 +278,8 @@ fn nested_containers() {
             "cannot be indexed again",
         ),
         (
-            "let g: [[i64]] = []\n    g.sort()",
-            "need i64, f64, bool or string elements",
+            "let mut g: [{i64: i64}] = []\n    g.sort()",
+            "sort needs elements with an order, but {i64: i64} has none",
         ),
         (
             "let m: {string: [i64]} = {}\n    let v = m.get(\"a\", [])",

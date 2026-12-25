@@ -1,14 +1,14 @@
 use crate::compiler::{
     auto_borrow, auto_some, bitwise, block_roots, borrow_of, bytes_method, captured_view, char_at,
-    collect_fits, collect_type, collected, compound, constructed, copied, copied_item, copy_of,
-    each_bindings, elem_from, field_function, field_path, func_error, func_sig, func_type,
-    func_type_full, generic_value, instance_explicit, instance_of, is_bytes, is_string, items_call,
-    items_of, keyed_call, keyed_method_call, keyed_receiver, lambda_body, lambda_prints,
-    linked_tuple, loop_list, map_value, membership, method_args, method_signature, nest, nested,
-    numeric, option_inner, overload, promote, record_id, record_method_explicit,
-    record_method_with, record_order, sort_by_type, string_method, terminates, tuple_fields,
-    tuple_id, Block, Elem, Expr, Instruction, Module, Pattern, Receiver, Type, Walk, COPY, EMIT,
-    SET,
+    collect_fits, collect_type, collected, compared_by_items, compound, constructed, copied,
+    copied_item, copy_of, each_bindings, elem_from, empty_literal, field_function, field_path,
+    func_error, func_sig, func_type, func_type_full, generic_value, instance_explicit, instance_of,
+    is_bytes, is_string, items_call, items_of, keyed_call, keyed_method_call, keyed_receiver,
+    lambda_body, lambda_prints, linked_tuple, loop_list, map_value, membership, method_args,
+    method_signature, nest, nested, numeric, option_inner, overload, promote, record_id,
+    record_method_explicit, record_method_with, record_order, sort_by_type, string_method,
+    terminates, tuple_fields, Block, Elem, Expr, Instruction, Module, Pattern, Receiver, Type,
+    Walk, COPY, EMIT, SET,
 };
 use crate::project::Result;
 use std::collections::BTreeMap;
@@ -5259,9 +5259,8 @@ struct Generator<'a> {
     // 函数体里声明过的结构体类型（含推断出来的元组），都要发射定义。
     records: std::collections::BTreeSet<u64>,
     // 用 `<`、`<=`、`>`、`>=` 比较过的元组类型：只给它们生成 `ordR<id>`。
-    ordered: std::collections::BTreeSet<u64>,
+    ordered: std::collections::BTreeSet<Type>,
     // 排过序、取过 min/max 的元组列表的元素类型：给这些列表生成 sort、sorted、min、max。
-    sorted_tuples: std::collections::BTreeSet<u64>,
     // 用到了的列表函数（元素, 函数名），见 `list_extra`。
     extras: std::collections::BTreeSet<(Elem, &'static str)>,
     // 正按目标类型生成的表达式（地址）与目标类型：`Option.None` 这类构造只能从期望类型得知
@@ -5381,14 +5380,6 @@ fn fallible_err(ty: Type, error: Option<Type>) -> String {
 /// 结构体、列表与字典：有按类型生成的 `drop`/`take`，移走时不能当字符串处理。
 fn aggregate(ty: Type) -> bool {
     matches!(ty, Type::Record(_) | Type::List(_) | Type::Map(_, _))
-}
-/// 空的 `[]`、`{}`：自己看不出元素类型。
-fn empty_literal(expr: &Expr) -> bool {
-    match expr {
-        Expr::Array(items) => items.is_empty(),
-        Expr::MapLit(entries) => entries.is_empty(),
-        _ => false,
-    }
 }
 fn drop_fn(ty: Type) -> String {
     if aggregate(ty) {
@@ -5781,28 +5772,9 @@ fn sort_by_helper(elem: Elem) -> String {
         &format!("before.call(before.env, {y}, {x})"),
     )
 }
-/// 元组列表的 sort、sorted、min、max：按 `ordR<id>` 逐项比较（同 Python），min/max 遇到相等
-/// 时取第一个。只给比较过的元组类型生成，`ordR<id>` 在 native_values 里。
-fn tuple_list_helpers(id: u64) -> String {
-    let elem = Elem::Record(id);
-    let l = list_suffix(elem);
-    let t = elem_ctype(elem);
-    let sort = merge_sort(
-        &format!("static void sort{l}({l} *l)"),
-        &t,
-        &format!("ordR{id}(&a[y], &a[x], 0)"),
-    );
-    // 报错照写全文：every_runtime_message_has_chinese 按字面找 zam_panic_one 的文本。
-    format!(
-        "{sort}static {l} sorted{l}({l} *l) {{ {l} out = slice{l}(l, 0, (int64_t)l->len); sort{l}(&out); return out; }}
-static {t} min{l}({l} *l) {{ size_t i, best = 0; if (!l->len) {{ zam_panic_one(\"min() of an empty list\"); exit(1); }} for (i = 1; i < l->len; i++) if (ordR{id}(&l->data[i], &l->data[best], 0)) best = i; return copyR{id}(&l->data[best]); }}
-static {t} max{l}({l} *l) {{ size_t i, best = 0; if (!l->len) {{ zam_panic_one(\"max() of an empty list\"); exit(1); }} for (i = 1; i < l->len; i++) if (ordR{id}(&l->data[best], &l->data[i], 0)) best = i; return copyR{id}(&l->data[best]); }}
-"
-    )
-}
 /// 用到时才生成的列表函数（见 `Generator::extras`）。这时元素的复制函数都已经有了，所以每一种
 /// 元素都用同一份写法。
-fn list_extra(elem: Elem, name: &str) -> String {
+fn list_extra(module: &Module, elem: Elem, name: &str) -> String {
     let l = list_suffix(elem);
     let t = elem_ctype(elem);
     let copy = |ptr: &str| native_values::copy(elem.ty(), ptr);
@@ -5844,6 +5816,40 @@ fn list_extra(elem: Elem, name: &str) -> String {
 ",
             copy("x")
         ),
+        // sort、sorted、min、max：按元素的 `<` 比较（同 Python），min 和 max 遇到相等时取第一个。
+        "ordered" => {
+            let mut protos = String::new();
+            let mut less =
+                |a: &str, b: &str| native_values::compare(module, elem.ty(), "<", a, b, &mut protos);
+            let sort = merge_sort(
+                &format!("static void sort{l}({l} *l)"),
+                &t,
+                &less("&a[y]", "&a[x]"),
+            );
+            let smaller = less("&l->data[i]", "&l->data[best]");
+            let larger = less("&l->data[best]", "&l->data[i]");
+            let best = copy("&l->data[best]");
+            // 报错照写全文：every_runtime_message_has_chinese 按字面找 zam_panic_one 的文本。
+            format!(
+                "{protos}{sort}static {l} sorted{l}({l} *l) {{ {l} out = slice{l}(l, 0, (int64_t)l->len); sort{l}(&out); return out; }}
+static {t} min{l}({l} *l) {{ size_t i, best = 0; if (!l->len) {{ zam_panic_one(\"min() of an empty list\"); exit(1); }} for (i = 1; i < l->len; i++) if ({smaller}) best = i; return {best}; }}
+static {t} max{l}({l} *l) {{ size_t i, best = 0; if (!l->len) {{ zam_panic_one(\"max() of an empty list\"); exit(1); }} for (i = 1; i < l->len; i++) if ({larger}) best = i; return {best}; }}
+"
+            )
+        }
+        // contains、index、index_of、count、remove：按 `==` 找，同 Python。
+        "find" => {
+            let same = native_values::equal(elem.ty(), "&l->data[i]", "v");
+            let drop = drop_elem(elem, "&x");
+            format!(
+                "static int64_t index{l}({l} *l, {t} *v) {{ size_t i; for (i = 0; i < l->len; i++) if ({same}) return (int64_t)i; return -1; }}
+static int64_t indexval{l}({l} *l, {t} *v) {{ int64_t i = index{l}(l, v); if (i < 0) {{ zam_panic_one(\"list.index(x): x is not in the list\"); exit(1); }} return i; }}
+static int64_t count{l}({l} *l, {t} *v) {{ size_t i; int64_t n = 0; for (i = 0; i < l->len; i++) if ({same}) n++; return n; }}
+static int has{l}({l} *l, {t} *v) {{ return index{l}(l, v) >= 0; }}
+static void removeval{l}({l} *l, {t} *v) {{ int64_t i = index{l}(l, v); {t} x; if (i < 0) {{ zam_panic_one(\"list.remove(x): x is not in the list\"); exit(1); }} x = removeat{l}(l, i); {drop} }}
+"
+            )
+        }
         _ => unreachable!("list function"),
     }
 }
@@ -5980,7 +5986,6 @@ impl<'a> Generator<'a> {
             values: false,
             records: Default::default(),
             ordered: Default::default(),
-            sorted_tuples: Default::default(),
             extras: Default::default(),
             hint: None,
             funcs: Default::default(),
@@ -6212,7 +6217,6 @@ impl<'a> Generator<'a> {
         self.values |= g.values;
         self.records.extend(g.records);
         self.ordered.extend(g.ordered);
-        self.sorted_tuples.extend(g.sorted_tuples);
         self.extras.extend(g.extras);
         self.boxes.extend(g.boxes);
         self.called.extend(g.called);
@@ -7808,16 +7812,18 @@ impl<'a> Generator<'a> {
                     Type::Bool,
                 )
             }
-            // 元组逐项比较（`ordR<id>`，见 native_values::order）。
+            // 元组和列表逐项比较（`ord<类型>`，见 native_values::order）。
             Expr::Binary(op, left, right)
                 if matches!(op.as_str(), "<" | "<=" | ">" | ">=")
-                    && self.known_type(left).and_then(tuple_id).is_some() =>
+                    && self
+                        .compared_type(left, right)
+                        .is_some_and(compared_by_items) =>
             {
-                let ty = self.known_type(left).expect("checked comparison");
+                let ty = self.compared_type(left, right).expect("checked comparison");
                 let a = self.operand_as(left, ty);
                 let b = self.operand_as(right, ty);
                 self.values = true;
-                self.ordered.insert(tuple_id(ty).expect("checked tuple"));
+                self.ordered.insert(ty);
                 self.scalar(&native_values::order(ty, &a, &b, op), Type::Bool)
             }
             Expr::Binary(op, left, right)
@@ -8280,13 +8286,20 @@ impl<'a> Generator<'a> {
         if let (Type::List(elem), crate::desugar::EXTEND) = (container, method) {
             self.extra(elem, "extendby");
         }
-        // 元组列表的 sort、sorted、min、max 按项比较（tuple_list_helpers）。
-        if let (Type::List(Elem::Record(id)), "sort" | "sorted" | "min" | "max") =
-            (container, method)
-        {
-            self.values = true;
-            self.ordered.insert(id);
-            self.sorted_tuples.insert(id);
+        // 元素是元组、结构体、列表时，排序和查找用到才生成（见 list_extra）。
+        if let Type::List(elem) = container {
+            if !elem.comparable() {
+                match method {
+                    "sort" | "sorted" | "min" | "max" => {
+                        self.ordered.insert(elem.ty());
+                        self.extra(elem, "ordered");
+                    }
+                    "contains" | "index" | "index_of" | "count" | "remove" => {
+                        self.extra(elem, "find");
+                    }
+                    _ => {}
+                }
+            }
         }
         let name = match method {
             "contains" => "has",
@@ -9692,7 +9705,6 @@ pub fn generate_with(
     };
     let mut records = std::collections::BTreeSet::new();
     let mut ordered = std::collections::BTreeSet::new();
-    let mut sorted_tuples = std::collections::BTreeSet::new();
     let mut extras = std::collections::BTreeSet::new();
     let mut needed = std::collections::BTreeSet::new();
     // 装箱时为具体类型生成转发函数，要调用它与接口同名的方法：程序里有接口时把这些方法的原型都带上。
@@ -9993,7 +10005,6 @@ pub fn generate_with(
             values: false,
             records: Default::default(),
             ordered: Default::default(),
-            sorted_tuples: Default::default(),
             extras: Default::default(),
             hint: None,
             funcs: Default::default(),
@@ -10044,7 +10055,6 @@ pub fn generate_with(
             }
         }
         ordered.extend(g.ordered);
-        sorted_tuples.extend(g.sorted_tuples);
         extras.extend(g.extras);
         funcs.extend(g.funcs);
         for (interface, concrete) in &g.boxes {
@@ -10283,17 +10293,9 @@ pub fn generate_with(
                 ));
             }
         }
-        // 排过序、取过 min/max 的元组列表（要用到上面的 slice、copy 和 ord）。
-        for elem in &lists {
-            if let Elem::Record(id) = elem {
-                if sorted_tuples.contains(id) {
-                    source.push_str(&tuple_list_helpers(*id));
-                }
-            }
-        }
     }
     for (elem, name) in &extras {
-        source.push_str(&list_extra(*elem, name));
+        source.push_str(&list_extra(module, *elem, name));
     }
     // 失败函数的结果结构体与构造器；调用点只读 ok 相符的那一半。
     for (ty, error) in &fallible {

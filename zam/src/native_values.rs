@@ -3,7 +3,8 @@
 //! `textX`（返回新字符串）。一个目标文件只要用到其中任何一种，就为它的全部结构体与容器生成。
 use super::{ctype, list_suffix, map_name};
 use crate::compiler::{
-    item_order, record_id, tuple_fields, tuple_id, Elem, ItemOrder, Module, Type,
+    compared_by_items, item_order, own_comparison, record_id, tuple_fields, tuple_id, Elem,
+    ItemOrder, Module, Type,
 };
 use std::collections::BTreeSet;
 
@@ -108,54 +109,76 @@ pub fn equal(ty: Type, a: &str, b: &str) -> String {
     }
 }
 
-/// 元组 `*a op *b`（`<`、`<=`、`>`、`>=`）：调用 `ordR<id>`（见 `tuple_order`）。
+/// 元组或列表 `*a op *b`（`<`、`<=`、`>`、`>=`）：调用 `ord<类型>`（见 `items_order`）。
 pub fn order(ty: Type, a: &str, b: &str, op: &str) -> String {
     let code = ORDER_OPS.iter().position(|o| *o == op).unwrap_or(0);
     format!("ord{}({a}, {b}, {code})", ctype(ty))
 }
 
-/// `ordR<id>` 的第三个参数：运算符在这里的下标。
+/// `ord<类型>` 的第三个参数：运算符在这里的下标。
 const ORDER_OPS: [&str; 4] = ["<", "<=", ">", ">="];
 
-/// 元组的 `ordR<id>`。同 Python：先用 `==` 找到第一处不同的项，再对这一项做比较；全部相等时只有
-/// `<=` 和 `>=` 为真。所以 `(nan, 1) < (nan, 2)` 是 false（NaN 与自己不相等，比较就停在第一项），
-/// 和 Python 一样；不能写成“先比小于、再比大于”。
-fn tuple_order(module: &Module, id: u64, protos: &mut String, defs: &mut String) {
-    let t = format!("R{id}");
+/// 一个值 `*a op *b`。用到结构体的运算符方法时，它的原型写进 `protos`。
+pub fn compare(
+    module: &Module,
+    item: Type,
+    op: &str,
+    a: &str,
+    b: &str,
+    protos: &mut String,
+) -> String {
+    match item_order(&module.structs, &module.functions, item, op) {
+        Some(ItemOrder::Scalar) => format!("*{a} {op} *{b}"),
+        Some(ItemOrder::Text) => format!("string_compare({a}, {b}) {op} 0"),
+        Some(ItemOrder::Items) => order(item, a, b, op),
+        Some(ItemOrder::Method(name, swapped)) => {
+            let (a, b) = if swapped { (b, a) } else { (a, b) };
+            method_call(&name, item, a, b, protos)
+        }
+        // 检查器不让这样的项参与比较。
+        None => "0".into(),
+    }
+}
+
+/// 结构体的比较方法 `a.name(b)` 的 C 调用。
+fn method_call(name: &str, ty: Type, a: &str, b: &str, protos: &mut String) -> String {
+    let symbol: String = name.bytes().map(|b| format!("{b:02x}")).collect();
+    let t = ctype(ty);
+    protos.push_str(&format!("int f{symbol}({t}* p0, {t}* p1);\n"));
+    format!("f{symbol}({a}, {b})")
+}
+
+/// 元组和列表的 `ord<类型>`。同 Python：先用 `==` 找到第一处不同的项，再对这一项做比较；全部相等时
+/// 元组只有 `<=` 和 `>=` 为真，列表比长度。所以 `(nan, 1) < (nan, 2)` 是 false（NaN 与自己不相等，
+/// 比较就停在第一项），和 Python 一样；不能写成“先比小于、再比大于”。
+fn items_order(module: &Module, ty: Type, protos: &mut String, defs: &mut String) {
+    let t = ctype(ty);
     protos.push_str(&format!("static int ord{t}({t} *a, {t} *b, int op);\n"));
-    let mut body = String::new();
-    for (i, item) in tuple_fields(id).unwrap_or_default().into_iter().enumerate() {
-        let (a, b) = (format!("&a->m{i}"), format!("&b->m{i}"));
+    let mut decide = |item: Type, a: &str, b: &str| {
         let mut cases = String::new();
         for (code, op) in ORDER_OPS.iter().enumerate() {
-            let test = match item_order(&module.structs, &module.functions, item, op) {
-                Some(ItemOrder::Scalar) => format!("a->m{i} {op} b->m{i}"),
-                Some(ItemOrder::Text) => format!("string_compare({a}, {b}) {op} 0"),
-                Some(ItemOrder::Tuple(inner)) => format!("ordR{inner}({a}, {b}, {code})"),
-                Some(ItemOrder::Method(name, swapped)) => {
-                    let symbol: String = name.bytes().map(|b| format!("{b:02x}")).collect();
-                    let Type::Record(own) = item else {
-                        unreachable!("operator methods belong to structs")
-                    };
-                    protos.push_str(&format!("int f{symbol}(R{own}* p0, R{own}* p1);\n"));
-                    if swapped {
-                        format!("f{symbol}({b}, {a})")
-                    } else {
-                        format!("f{symbol}({a}, {b})")
-                    }
-                }
-                // 检查器不让这样的项参与比较。
-                None => "0".into(),
-            };
+            let test = compare(module, item, op, a, b, protos);
             cases.push_str(&format!("case {code}: return {test}; "));
         }
-        body.push_str(&format!(
-            "if (!{}) switch (op) {{ {cases}default: return 0; }} ",
-            equal(item, &a, &b)
-        ));
-    }
+        let same = equal(item, a, b);
+        format!("if (!{same}) switch (op) {{ {cases}default: return 0; }} ")
+    };
+    let body = match ty {
+        Type::List(elem) => format!(
+            "size_t i; for (i = 0; i < a->len && i < b->len; i++) {{ {}}} switch (op) {{ case 0: return a->len < b->len; case 1: return a->len <= b->len; case 2: return a->len > b->len; default: return a->len >= b->len; }}",
+            decide(elem.ty(), "&a->data[i]", "&b->data[i]")
+        ),
+        _ => {
+            let items = tuple_id(ty).and_then(tuple_fields).unwrap_or_default();
+            let mut body = String::new();
+            for (i, item) in items.into_iter().enumerate() {
+                body.push_str(&decide(item, &format!("&a->m{i}"), &format!("&b->m{i}")));
+            }
+            body + "return op == 1 || op == 3;"
+        }
+    };
     defs.push_str(&format!(
-        "static int ord{t}({t} *a, {t} *b, int op) {{ {body}return op == 1 || op == 3; }}\n"
+        "static int ord{t}({t} *a, {t} *b, int op) {{ {body} }}\n"
     ));
 }
 
@@ -327,6 +350,11 @@ fn record(module: &Module, name: &str, protos: &mut String, defs: &mut String) {
         protos.push_str(&format!("S {symbol}(R{id}* p0);\n"));
         show_body = format!("S s = {symbol}(p); zam_append(out, s.data, s.len); drop(&s);");
     }
+    // 定义了 `fn __eq__(&self, other: &Self) -> bool`：列表、元组、字典里的值也按它比较，同 Python。
+    if let Some(method) = own_comparison(&module.structs, &module.functions, id, "__eq__") {
+        let call = method_call(&method, Type::Record(id), "a", "b", protos);
+        eq_body = format!("return {call};");
+    }
     shared(
         Type::Record(id),
         protos,
@@ -414,7 +442,7 @@ fn map(key: Elem, value: Elem, protos: &mut String, defs: &mut String) {
 pub fn functions(
     module: &Module,
     records: &[String],
-    ordered: &BTreeSet<u64>,
+    ordered: &BTreeSet<Type>,
     lists: &[Elem],
     maps: &[(Elem, Elem)],
 ) -> String {
@@ -423,20 +451,18 @@ pub fn functions(
     for name in records {
         record(module, name, &mut protos, &mut defs);
     }
-    // 比较过的元组，连同它里面嵌套的元组（`ordR<id>` 递归调用它们的）。
-    let mut pending: Vec<u64> = ordered.iter().copied().collect();
+    // 比较过的元组和列表，连同里面的元组和列表（`ord<类型>` 递归调用它们的）。
+    let mut pending: Vec<Type> = ordered.iter().copied().collect();
     let mut done = BTreeSet::new();
-    while let Some(id) = pending.pop() {
-        if !done.insert(id) {
+    while let Some(ty) = pending.pop() {
+        if !compared_by_items(ty) || !done.insert(ty) {
             continue;
         }
-        pending.extend(
-            tuple_fields(id)
-                .unwrap_or_default()
-                .into_iter()
-                .filter_map(tuple_id),
-        );
-        tuple_order(module, id, &mut protos, &mut defs);
+        match ty {
+            Type::List(elem) => pending.push(elem.ty()),
+            _ => pending.extend(tuple_id(ty).and_then(tuple_fields).unwrap_or_default()),
+        }
+        items_order(module, ty, &mut protos, &mut defs);
     }
     for elem in lists {
         list(*elem, &mut protos, &mut defs);

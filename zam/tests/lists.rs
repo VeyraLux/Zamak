@@ -290,7 +290,7 @@ fn list_and_map_methods() {
     for (body, message) in [
         (
             "let mut ps: [P] = []\n    ps.sort()",
-            "struct elements have no natural order",
+            "sort needs elements with an order, but P defines no __lt__; pass a key",
         ),
         (
             "let m: {string: P} = {}\n    let v = m.values()",
@@ -399,8 +399,8 @@ fn main():
             "zam: s.index(sub): sub is not in the string",
         ),
         (
-            "let ps: [P] = []\n    println(ps.count(P(x: 1)))",
-            "struct elements have no natural order",
+            "let fs = [fn(x: i64): x]\n    println(fs.count(fs[0]))",
+            "a list of functions has no sort, sorted, min, max, contains, index",
         ),
     ] {
         let source = format!("struct P:\n    x: i64\nfn main():\n    {body}\n");
@@ -816,7 +816,7 @@ fn main():
         ),
         (
             "let qs = sorted(ps, key=fn(p): p.pos)",
-            "sorted: key= must return a value with an order: i64, f64, bool, string, a tuple of these, or a struct that defines __lt__; this key returns Pos",
+            "sorted: key= must return a value with an order: i64, f64, bool, string, a tuple or list of these, or a struct that defines __lt__; this key returns Pos",
         ),
         // key 里写错了：报 key 里的错，而不是“推断不出类型参数”。
         ("let qs = sorted(ps, key=fn(p): p.nme)", "unknown field nme"),
@@ -826,7 +826,7 @@ fn main():
         ),
         (
             "ps.sort()",
-            "struct elements have no natural order; sort or compare them by a key",
+            "sort needs elements with an order, but P defines no __lt__; pass a key, such as xs.sort(key=fn(p): p.age)",
         ),
         (
             "make().sort(key=fn(x): x)",
@@ -852,7 +852,7 @@ fn main():
         .unwrap();
     let stderr = String::from_utf8_lossy(&chinese.stderr);
     assert!(
-        stderr.contains("key= 要返回能比较大小的值：i64、f64、bool、string、由它们组成的元组，或定义了 __lt__ 的结构体；这个 key 返回的是 Pos"),
+        stderr.contains("key= 要返回能比较大小的值：i64、f64、bool、string、由它们组成的元组或列表，或定义了 __lt__ 的结构体；这个 key 返回的是 Pos"),
         "{stderr}"
     );
 }
@@ -922,8 +922,8 @@ fn main():
     let head = "struct P:\n    name: string\n    tags: [string]\nfn main():\n    let p = P(name=\"a\", tags=[])\n    let ps = [P(name=\"a\", tags=[])]\n";
     for (body, message) in [
         (
-            "print((1, [2]) < (1, [3]))",
-            "type mismatch: < compares tuples item by item, and item .1 is [i64], which has no order; items can be i64, f64, bool, string, tuples, or structs that define __lt__",
+            "print((1, {2: 3}) < (1, {3: 3}))",
+            "type mismatch: < compares tuples item by item, and item .1 is {i64: i64}, which has no order; items can be i64, f64, bool, string, tuples, lists, or structs that define __lt__",
         ),
         (
             "print((1, p) >= (1, p))",
@@ -934,12 +934,12 @@ fn main():
             "type mismatch: < compares two tuples of the same type; the left is (i64, string) and the right is (i64, i64)",
         ),
         (
-            "print(((1, [2]), 1) < ((1, [3]), 1))",
-            "item .0.1 is [i64], which has no order",
+            "print(((1, [{2: 3}]), 1) < ((1, [{3: 3}]), 1))",
+            "item .0.1[0] is {i64: i64}, which has no order",
         ),
         (
-            "let qs = sorted(ps, key=fn(q): (q.name, [len(q.tags)]))",
-            "sorted: key= must return a value with an order; this key returns (string, [i64]), and item .1 is [i64], which has no order",
+            "let qs = sorted(ps, key=fn(q): (q.name, {1: 2}))",
+            "sorted: key= must return a value with an order; this key returns (string, {i64: i64}), and item .1 is {i64: i64}, which has no order",
         ),
         (
             "let m = max(ps, key=fn(q): (1, P(name=q.name, tags=[])))",
@@ -950,16 +950,16 @@ fn main():
             "type mismatch: this value is bool, but i64 is expected",
         ),
         (
-            "let mut ts = [(1, [2])]\n    ts.sort()",
-            "type mismatch: sort compares tuples item by item, and item .1 is [i64], which has no order",
+            "let mut ts = [(1, {2: 3})]\n    ts.sort()",
+            "type mismatch: sort compares tuples item by item, and item .1 is {i64: i64}, which has no order",
         ),
         (
             "let ts = [(1, p)]\n    print(max(ts))",
             "type mismatch: max compares tuples item by item, and item .1 is P, which has no __lt__",
         ),
         (
-            "let ts = [(1, [2])]\n    print(sorted(ts, reverse=True))",
-            "type mismatch: sorted compares tuples item by item, and item .1 is [i64], which has no order",
+            "let ts = [(1, {2: 3})]\n    print(sorted(ts, reverse=True))",
+            "type mismatch: sorted compares tuples item by item, and item .1 is {i64: i64}, which has no order",
         ),
         (
             "let e: [(i64, string)] = []\n    print(max(e))",
@@ -1159,6 +1159,82 @@ fn joining_keeps_the_left_side_borrowed() {
         ),
     ] {
         let source = format!("fn eat(xs: [i64]) -> [i64]: xs\n\nfn grow(g: &mut [[i64]]) -> [i64]:\n    g.append([0])\n    [1]\n\nfn main():\n    {body}\n");
+        rejected(&case.run(&source), message, &source);
+    }
+}
+
+/// 列表的 `<`、列表的列表排序，以及在元组、列表、结构体里 `in`、index、count、remove；输出和 CPython
+/// 逐字核对过。
+#[test]
+fn list_items_of_any_type_sort_and_search() {
+    let case = Case::new("lists", "items");
+    let output = case.run(include_str!("../../examples/collections/searching.zm"));
+    assert_eq!(
+        stdout(&output),
+        "6\nTrue 1 True True\n[[1, 2], [2, 9], [3, 1]] [3, 1]\nTrue 2 H\n['H', 'S', 'D']\n"
+    );
+    let output = case.run(
+        r#"
+struct Card:
+    rank: i64
+    suit: string
+    fn __eq__(&self, other: &Card) -> bool: self.rank == other.rank
+
+fn before(a: &[i64], b: &[i64]) -> bool: a < b
+
+fn main():
+    let a = [1, 2]
+    print(a < [1, 3], a > [1], a <= a[:], a >= [1, 3], [] < a, a < [], a < [1, 2, 0])
+    print(before([1], [2]), before(a, a), ["b"] > ["a", "z"], b"abc" < b"abd", [1.5] < [2.5])
+    print((1, [2, 3]) < (1, [2, 4]), [[1, 2], [0]] < [[1, 2], [0, 1]], [(1, "a")] < [(1, "b")])
+    let mut xs = [[3, 1], [1, 2], [1], [1][:0], [2, 9]]
+    print(sorted(xs), min(xs), max(xs), sorted(xs, reverse=True))
+    xs.sort()
+    print(xs, sorted(["ab", "c", "dd"], key=fn(s): [len(s), 0]))
+    let mut seen = [(0, 0), (1, 2), (0, 0)]
+    let p = (1, 2)
+    print((1, 2) in seen, p in seen, (3, 3) not in seen, seen.index(p), seen.count((0, 0)), seen.index_of((9, 9)))
+    seen.remove((0, 0))
+    print(seen, p)
+    let boards = {"a": [[1], [2]]}
+    print([2] in boards["a"], [3] in boards["a"])
+    # 自己的 __eq__ 在容器里面也算数。
+    let x = Card(5, "h")
+    let y = Card(5, "s")
+    print([copy(x)] == [copy(y)], (1, copy(x)) == (1, copy(y)), {"k": copy(x)} == {"k": copy(y)}, y in [copy(x)])
+"#,
+    );
+    assert_eq!(
+        stdout(&output),
+        "True True True False True False True\nTrue False True True True\nTrue True True\n[[], [1], [1, 2], [2, 9], [3, 1]] [] [3, 1] [[3, 1], [2, 9], [1, 2], [1], []]\n[[], [1], [1, 2], [2, 9], [3, 1]] ['c', 'ab', 'dd']\nTrue True True 1 2 -1\n[(1, 2), (0, 0)] (1, 2)\nTrue False\nTrue True True True\n"
+    );
+    for (body, message) in [
+        (
+            "print([1] < [\"a\"])",
+            "type mismatch: < compares two lists of the same type; the left is [i64] and the right is [string]",
+        ),
+        (
+            "print([P(1)] < [P(2)])",
+            "type mismatch: < compares lists item by item, and item [0] is P, which has no __lt__; add fn __lt__(&self, other: &P) -> bool to it",
+        ),
+        (
+            "print({1: 2} < {1: 3})",
+            "type mismatch: < compares numbers, strings, tuples and lists; structs, enums and maps only support == and !=",
+        ),
+        (
+            "print(max([{1: 2}]))",
+            "type mismatch: max needs elements with an order, but {i64: i64} has none; pass a key",
+        ),
+        (
+            "let mut xs = [[1]]\n    xs.remove([2])",
+            "zam: list.remove(x): x is not in the list",
+        ),
+        (
+            "print([(1, 2)].index((2, 1)))",
+            "zam: list.index(x): x is not in the list",
+        ),
+    ] {
+        let source = format!("struct P:\n    x: i64\n\nfn main():\n    {body}\n");
         rejected(&case.run(&source), message, &source);
     }
 }

@@ -1,0 +1,44 @@
+# 列表的元素可以是元组、列表和结构体：in、index、count、remove 按 == 找，sort 按 < 排，同 Python。
+struct Card:
+    rank: i64
+    suit: string
+
+    # 只看点数。in、count、index 和列表的 == 都用它。
+    fn __eq__(&self, other: &Card) -> bool: self.rank == other.rank
+
+    fn __lt__(&self, other: &Card) -> bool: self.rank < other.rank
+
+# 从左上角走到右下角最少几步，# 是墙。
+fn shortest(maze: &[string]) -> i64:
+    let goal = (len(maze) - 1, len(maze[0]) - 1)
+    let mut seen = [(0, 0)]
+    let mut queue = [((0, 0), 0)]
+
+    while queue:
+        let spot, steps = queue.pop(0)
+
+        if spot == goal:
+            return steps
+
+        for dr, dc in [(0, 1), (1, 0), (0, -1), (-1, 0)]:
+            let r, c = spot[0] + dr, spot[1] + dc
+
+            if 0 <= r <= goal[0] and 0 <= c <= goal[1] and maze[r][c] != "#" and (r, c) not in seen:
+                seen.append((r, c))
+                queue.append(((r, c), steps + 1))
+
+    return -1
+
+fn main():
+    print(shortest(["..#.", "#...", "..#.", "#..."]))
+
+    let mut rows = [[3, 1], [1, 2], [1], [2, 9]]
+    print([1] in rows, rows.index([1, 2]), [1, 2] < [1, 3], [1] < [1, 0])
+    rows.sort()
+    rows.remove([1])
+    print(rows, max(rows))
+
+    let mut hand = [Card(9, "S"), Card(2, "H"), Card(9, "D")]
+    print(Card(9, "C") in hand, hand.count(Card(9, "C")), min(hand).suit)
+    hand.sort()
+    print([card.suit for card in hand])

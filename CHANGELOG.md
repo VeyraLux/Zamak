@@ -24,6 +24,7 @@ and this file is the source for the text of each GitHub release.
 
 ### New
 
+- **Lists compare with `<`, and `in`, `index`, `count`, `remove`, `sort`, `sorted`, `min`, and `max` work on lists of tuples, lists, and structs:** `(r, c) not in seen`, `[1, 2] < [1, 3]`, `sorted([[2], [1, 5]])`. Searching compares with `==` and sorting with `<`, so structs that define `__lt__` sort without a key.
 - **`+` joins lists, and `*` repeats lists and strings:** `xs + ys`, `[0] * n`, `"-" * 20`, `qsort(left) + [pivot] + qsort(right)`. `xs += ys` makes `xs` longer in place, and it and `xs.extend(ys)` leave `ys` usable when the elements are numbers, strings, or tuples of them; `extend` used to move `ys` every time. `[[0] * w] * h` is an error that asks for `[[0] * w for _ in range(h)]`, because in Python every row would be the same list.
 - **Slices take a step:** `xs[::2]`, `s[::-1]`, `xs[8:2:-2]`, with Python's rules for negative steps and out-of-range bounds. Slices also work on an element, such as `grid[0][1:]`, and on literals: `"abc"[::-1]`, `["no", "yes"][n]`. A step of 0 stops the program.
 - **`let row = grid[0]` borrows the row.** An immutable `let` of an element, a field of a borrowed struct, or a borrowed parameter used to be an error that asked for `&`. `let mut row = grid[0]` is still an error, and it now shows the `copy(grid[0])` to write.
@@ -55,6 +56,7 @@ and this file is the source for the text of each GitHub release.
 
 ### Fixes
 
+- `==` on lists, tuples, and maps now uses the `__eq__` that a struct inside them defines. It used to compare the fields and ignore the method (#67).
 - **A standard library call inside a formatted placeholder compiles.** `f"{math.sqrt(2.0):.3f}"` failed in the C compiler unless the program called `math.sqrt` somewhere else too, because the generated C left the function out.
 - **`xs == []`, `[] == xs`, and `xs != []` compile.** The checker accepted them, but the generated C had an array of length zero and didn't compile. An empty `[]` or `{}` now takes its type from the other side of the comparison.
 - **`zam check` no longer slows down with the number of types in a program.** Finding a struct by its internal id hashed the name of every struct, for almost every expression. On the development machine, checking `examples/apps/ledger` with a release build went from 36.0 s to 0.73 s, `examples/apps/todo` from 8.5 s to 0.34 s, and `examples/apps/notes` from 8.3 s to 0.27 s. `zam build`, `zam run`, and the editor gain the same, because they check first.
@@ -484,6 +486,7 @@ this preview.
 
 ### 新增
 
+- **列表可以用 `<` 比较，`in`、`index`、`count`、`remove`、`sort`、`sorted`、`min`、`max` 可以用在元组、列表和结构体的列表上：** `(r, c) not in seen`、`[1, 2] < [1, 3]`、`sorted([[2], [1, 5]])`。查找用 `==` 比较，排序用 `<` 比较，所以定义了 `__lt__` 的结构体不用 key 就能排序。
 - **`+` 拼接列表，`*` 重复列表和字符串：** `xs + ys`、`[0] * n`、`"-" * 20`、`qsort(left) + [pivot] + qsort(right)`。`xs += ys` 原地加长 `xs`；元素是数字、字符串或由它们组成的元组时，它和 `xs.extend(ys)` 之后 `ys` 照样能用，以前 `extend` 一律把 `ys` 移走。`[[0] * w] * h` 会报错，让你写 `[[0] * w for _ in range(h)]`，因为在 Python 里每一行都是同一个列表。
 - **切片可以写步长：** `xs[::2]`、`s[::-1]`、`xs[8:2:-2]`，负步长和越界的规则同 Python。元素也能切，例如 `grid[0][1:]`；字面量后面可以直接写下标：`"abc"[::-1]`、`["no", "yes"][n]`。步长为 0 时程序停下。
 - **`let row = grid[0]` 借用这一行。** 用不可变的 `let` 接元素、借来的结构体的字段、借用参数，以前会报错让你加 `&`。`let mut row = grid[0]` 仍然报错，并且会写出该用的 `copy(grid[0])`。
@@ -515,6 +518,7 @@ this preview.
 
 ### 修复
 
+- 列表、元组、字典的 `==` 会用里面的结构体自己定义的 `__eq__`。以前一律逐个字段比较，不理会这个方法（#67）。
 - **带格式的插值里可以调用标准库函数。** `f"{math.sqrt(2.0):.3f}"` 以前会在 C 编译器那里报错，除非程序在别处也调用了 `math.sqrt`：生成的 C 里漏了这个函数。
 - **`xs == []`、`[] == xs`、`xs != []` 能编译了。** 检查能通过，但生成的 C 里有长度为 0 的数组，编译不过。现在空的 `[]`、`{}` 按比较的另一边定类型。
 - **`zam check` 不再随程序里类型的数量变慢。** 按内部编号找结构体时，会把所有结构体的名字都哈希一遍，而且几乎每个表达式都要找一次。在开发用的电脑上，用正式版检查 `examples/apps/ledger` 从 36.0 秒降到 0.73 秒，`examples/apps/todo` 从 8.5 秒降到 0.34 秒，`examples/apps/notes` 从 8.3 秒降到 0.27 秒。`zam build`、`zam run` 和编辑器都要先检查，所以一起变快。
