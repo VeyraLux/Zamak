@@ -1244,6 +1244,28 @@ fn main():
 }
 
 /// `print(*xs)`、`[*a, x]`、`{*xs}`、`{**a}`；输出和 CPython 逐字核对过。
+/// 切片赋值会改长度，Zamak 不做；报错给出两种改法，不能落到“= 左边要是变量”。
+#[test]
+fn slices_and_strings_are_not_assigned() {
+    let case = Case::new("lists", "slice-assign");
+    for (body, message) in [
+        ("xs[1:3] = [4]", "cannot assign to a slice; assign the items one by one, such as xs[i] = v, or build a new list, such as xs = xs[:1] + ys + xs[3:]"),
+        ("xs[::2] = [4, 5]", "cannot assign to a slice"),
+        ("rows[0][1:] = [4]", "cannot assign to a slice"),
+        ("xs[1:] += [4]", "cannot assign to a slice"),
+        ("s[0] = \"x\"", "a string cannot be changed in place; build a new one, such as s = s[:i] + \"x\" + s[i + 1:]"),
+    ] {
+        let source = format!(
+            "fn main():\n    let mut xs = [1, 2, 3]\n    let mut rows = [[1, 2]]\n    let mut s = \"abc\"\n    {body}\n"
+        );
+        rejected(&case.run(&source), message, &source);
+    }
+    let output = case.run(
+        "fn main():\n    let mut xs = [1, 2, 3, 4]\n    let ys = [7, 8, 9]\n    xs = xs[:1] + ys + xs[3:]\n    let mut s = \"abc\"\n    s = s[:1] + \"x\" + s[2:]\n    print(xs, s)\n",
+    );
+    assert_eq!(stdout(&output), "[1, 7, 8, 9, 4] axc\n");
+}
+
 #[test]
 fn a_star_unpacks_into_print_and_literals() {
     let case = Case::new("lists", "unpack");

@@ -42,6 +42,7 @@ Zamak 尽可能沿用 Python 的名字和规则。这篇附录列出哪些与 Py
 | `name = input("Name: ")` | `let name = input("Name: ")` | 读到输入末尾时程序停下，就像没人接住的 `EOFError`。 |
 | `[1, 2, 3]` | `let mut xs = [1, 2, 3]` | 要修改列表就加 `mut`。只有空列表需要写类型：`let xs: [i64] = []`。 |
 | `{"a": 1}` | `{"a": 1}`；空字典：`let m: {string: i64} = {}` | 键是字符串、数字、布尔值，或它们组成的元组；`d[r, c]` 也能用。 |
+| `xs[1:3] = ys` | `xs = xs[:1] + ys + xs[3:]` | 切片只能读，不能赋值。 |
 | `lambda x: x * 2` | `fn(x): x * 2` | |
 | `import math` | 不用写 | `math.sqrt(x)` 直接能用；写了 `import math` 也可以，不影响结果。 |
 | `import requests`、`socket`、`http.server` | `http`、`net` | `http.get(url)`、`http.post(url, body)`，服务端 `http.serve`；支持 HTTPS。 |

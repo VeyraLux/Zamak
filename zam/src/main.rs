@@ -705,6 +705,12 @@ fn classify(message: &str) -> (&'static str, &'static str, Option<&'static str>)
     if message.contains("unsupported set literal") || message.contains("unsupported map key type") {
         return ("ZM200", "type", None);
     }
+    if message.contains("cannot assign to a slice") {
+        return ("ZM900", "unsupported", None);
+    }
+    if message.contains("a string cannot be changed in place") {
+        return ("ZM302", "ownership", None);
+    }
     if message.contains("no closing quote on its line") {
         return ("ZM110", "syntax", None);
     }

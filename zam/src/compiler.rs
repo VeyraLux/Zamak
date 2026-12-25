@@ -5845,9 +5845,22 @@ const ONE_ASSIGNMENT: &str =
 /// `xs[i], xs[j] = xs[j], xs[i]` 改写成的内部方法。
 pub const SWAP: &str = "$swap";
 
+const SLICE_ASSIGNMENT: &str = "cannot assign to a slice; assign the items one by one, such as xs[i] = v, or build a new list, such as xs = xs[:1] + ys + xs[3:]";
+/// `xs[1:3]`、`xs[::2]`：切片在语法树里是方法调用。
+fn is_slice(target: &Expr) -> bool {
+    let (Expr::Method(_, method, _)
+    | Expr::ElementMethod(_, _, _, method, _)
+    | Expr::Chain(_, method, _)) = target
+    else {
+        return false;
+    };
+    matches!(method.as_str(), "slice" | "$stride")
+}
+
 /// `目标 = 值` 的语句。
 fn assignment(target: Expr, value: Expr) -> Result<Instruction, String> {
     Ok(match target {
+        target if is_slice(&target) => return Err(SLICE_ASSIGNMENT.into()),
         Expr::Variable(name) => Instruction::Assign(name, value),
         Expr::Field(local, field) => Instruction::AssignField(local, field, value),
         Expr::Index(local, index) => Instruction::AssignIndex(local, *index, value),
@@ -8940,6 +8953,7 @@ impl Parser {
                                 "unsupported compound assignment index: it must not call functions; bind it with let first"
                                     .into(),
                             ),
+                            expr if is_slice(&expr) => return Err(SLICE_ASSIGNMENT.into()),
                             _ => {
                                 return Err(format!(
                                     "expected a variable, field or index before {op}="
@@ -13689,6 +13703,9 @@ impl<'a> Checker<'a> {
                     self.placed(&Expr::Index(local.clone(), Box::new(index.clone())))?;
                     if tuple_id(self.value_type(&crate::desugar::place(local))?).is_some() {
                         return Err(crate::desugar::FIXED_TUPLE.into());
+                    }
+                    if is_string(self.place(local)?.1) {
+                        return Err(format!("a string cannot be changed in place; build a new one, such as {local} = {local}[:i] + \"x\" + {local}[i + 1:]"));
                     }
                     if !self.binding(local)?.mutable {
                         return Err(format!("cannot assign immutable value {local}"));

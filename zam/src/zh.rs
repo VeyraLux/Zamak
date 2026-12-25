@@ -319,6 +319,13 @@ static TABLE: &[(&str, &str)] = &[
     ("a set has no index", "集合没有下标"),
     ("test membership with x in s, and add values with s.add(x)", "用 x in s 判断是否包含，用 s.add(x) 加入"),
     ("a set has no values", "集合只有元素，没有值"),
+    ("a string cannot be changed in place", "字符串不能就地修改"),
+    ("build a new one, such as %", "拼一个新的，例如 {0}"),
+    ("cannot assign to a slice", "不能给切片赋值"),
+    (
+        "assign the items one by one, such as xs[i] = v, or build a new list, such as xs = xs[:1] + ys + xs[3:]",
+        "逐项赋值，例如 xs[i] = v，或者拼一个新列表，例如 xs = xs[:1] + ys + xs[3:]",
+    ),
     (
         "a dict gives its keys, one at a time, so it cannot fill two loop variables",
         "直接遍历字典每次只得到一个键，填不满两个循环变量",
