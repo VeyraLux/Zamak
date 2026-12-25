@@ -145,6 +145,72 @@ fn literals_lend_to_shared_string_parameters() {
     assert_eq!(stdout(&output), "6\n2\nTrue\n<n=3>\n<loop>\n<loop>\n");
 }
 
+/// 数字、布尔、字符串和它们的元组都能当键、放进集合；查找只借用，元组里的变量之后照样能用。
+/// 期望值用 CPython 核对过（集合排好序再打印）。
+#[test]
+fn tuples_are_keys() {
+    let case = Case::new("maps", "tuples");
+    let output = case.run(include_str!("../../examples/collections/grid_search.zm"));
+    assert_eq!(
+        stdout(&output),
+        "steps to the corner: 7\nreached: 10\nwall reached: False\n[(0, 3), (1, 3)] 16\n"
+    );
+    let output = case.run(
+        r#"
+struct Board:
+    cells: {(i64, i64): string}
+
+fn seen_twice(words: &[string]) -> {(string, i64): i64}:
+    let mut n: {(string, i64): i64} = {}
+    for i, w in enumerate(words):
+        n[(w, i % 2)] = n.get((w, i % 2), 0) + 1
+        n[w, i % 2] += 10
+    return n
+
+fn main():
+    let name = "ann"
+    let mut seen: {(string, i64)} = set()
+    for i in range(4):
+        if (name, i % 2) in seen:
+            print("again", name, i)
+        seen.add((name, i % 2))
+    print(sorted(seen), ("ann", 2) in seen, name)
+    seen.remove((name, 0))
+    print(seen)
+    print(seen_twice(["a", "b", "a", "a"]))
+    let mut b = Board(cells={(0, 0): "x"})
+    b.cells[1, 1] = "o"
+    b.cells[(1, 1)] += "!"
+    print(b.cells, b.cells[1, 1], b.cells.get((9, 9), "-"), len(b.cells))
+    let mut deep = {((1, name), True): [1]}
+    deep[((1, name), True)].append(2)
+    deep[((1, "bob"), False)] = []
+    print(deep, ((1, "ann"), False) in deep)
+    for (id, who), n in {(1, "x"): 5, (2, "y"): 6}.items():
+        print(id, who, n)
+    let a = {("x", 1), ("y", 2)}
+    let c = {("y", 2), ("z", 3)}
+    print(sorted(a.union(c)), a.intersection(c), a.difference(c), a.issubset(c), a == c)
+    let grid = {(i, j): i * j for i in range(60) for j in range(60)}
+    print(len(grid), grid[(59, 58)], (60, 0) in grid, sum(v for v in grid.values()))
+    let d = {(2, "b"): 1.5, (1, "z"): 0.5}
+    print(sorted(d.items()), max(d.items(), key=fn(kv): kv[1]), {v: k for k, v in d.items()})
+    let mut half = {0.5: "half", 0.0: "zero"}
+    half[-0.0] = "none"
+    print(half, half[0.5], {True: "yes", False: "no"}[1 < 2], len({1.5, 2.5, 1.5}))
+    let points = {(0.5, 1.5): 1}
+    print((0.5, 1.5) in points, points.get((1, 2), 0))
+    let key = (3, 4)
+    let table = {key: name, (0, 0): "origin"}
+    print(table[key], key, table == {(0, 0): "origin", (3, 4): "ann"})
+"#,
+    );
+    assert_eq!(
+        stdout(&output),
+        "again ann 2\nagain ann 3\n[('ann', 0), ('ann', 1)] False ann\n{('ann', 1)}\n{('a', 0): 22, ('b', 1): 11, ('a', 1): 11}\n{(0, 0): 'x', (1, 1): 'o!'} o! - 2\n{((1, 'ann'), True): [1, 2], ((1, 'bob'), False): []} False\n1 x 5\n2 y 6\n[('x', 1), ('y', 2), ('z', 3)] {('y', 2)} {('x', 1)} False False\n3600 3422 False 3132900\n[((1, 'z'), 0.5), ((2, 'b'), 1.5)] ((2, 'b'), 1.5) {1.5: (2, 'b'), 0.5: (1, 'z')}\n{0.5: 'half', 0.0: 'none'} half yes 2\nTrue 0\nann (3, 4) True\n"
+    );
+}
+
 #[test]
 fn missing_keys_abort() {
     let case = Case::new("maps", "missing");
@@ -161,7 +227,35 @@ fn checker_rejects_map_misuse() {
     let case = Case::new("maps", "reject");
     for (body, message) in [
         ("let m = {}", "empty map literal needs a type annotation"),
-        ("let m: {f64: i64} = {}", "unsupported map key type"),
+        (
+            "let m: {[i64]: i64} = {}",
+            "unsupported map key type",
+        ),
+        (
+            "let m = {[1, 2]: 1}",
+            "unsupported map key type; a key is a number, a boolean, a string, or a tuple of them, such as (x, y)",
+        ),
+        ("let m = {(1, [2]): 1}", "unsupported map key type"),
+        (
+            "let m = {(1, 2): 3}\n    println(m[1, 2, 3])",
+            "expected a tuple of 2 items, found 3",
+        ),
+        (
+            "let m = {(1, 2): 3}\n    println(m[(\"a\", 2)])",
+            "this value is string, but i64 is expected",
+        ),
+        (
+            "let m = [[1, 2], [3]]\n    println(m[0, 1])",
+            "this value is (i64, i64), but i64 is expected",
+        ),
+        (
+            "let m = {(1, 2, 3): 4}\n    for a, b in m:\n        println(a)",
+            "each item is a tuple of 3 values, but the loop has 2 variables",
+        ),
+        (
+            "let m = json.encode({(1, 2): 3})?",
+            "cannot be converted to or from JSON",
+        ),
         ("let m: {string: thing} = {}", "unsupported map value type"),
         ("let m = {\"a\": 1, \"b\": true}", "mismatch"),
         (
@@ -202,7 +296,8 @@ fn checker_rejects_map_misuse() {
             "lists support len, push, pop, insert, remove",
         ),
     ] {
-        let source = format!("fn take(s: &string): pass\nfn main():\n    {body}\n");
+        let result = if body.contains('?') { " -> !string" } else { "" };
+        let source = format!("fn take(s: &string): pass\nfn main(){result}:\n    {body}\n");
         rejected(&case.run(&source), message, &source);
     }
     for (source, message) in [

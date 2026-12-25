@@ -38,7 +38,7 @@ fn main() -> !string:
 - `f64` follows IEEE 754 and never overflows; dividing by zero (`/`, `//`, `%`) stops the program, as in Python. Use `math.inf` for infinity.
 - Mixing `i64` and `f64` in arithmetic or comparisons converts the integer to `f64`, as in Python: `x * 2`, `1 + 0.5`, `n < 2.5`. An integer is also accepted wherever an `f64` is expected: `let x: f64 = 2`, `area(2)`, `Circle(r: 1)`, `xs.push(3)` on `[f64]`. Convert with `f64(n)`/`float(n)` and `i64(x)`/`int(x)` (truncates toward zero; stops the program on `NaN` or out-of-range values). Round first with `math.round(x)` if needed.
 - `println(x)` and `f"{x}"` print the shortest text that reads back as the same value, as Python's `str` does: `0.1`, `2.0`, `1e+16`, `2.5e-07`. For a fixed number of decimals write `f"{x:.2f}"` or use `fmt.fixed(x, 2) -> string`.
-- `[f64]` lists and `{K: f64}` map values work like `i64` ones. Map keys cannot be `f64`.
+- `[f64]` lists and `{K: f64}` map values work like `i64` ones.
 
 ## Strings
 
@@ -295,15 +295,16 @@ let area = match s:
 
 ## Sets `{K}`
 
-`{1, 2, 3}` is a set; its type is `{i64}` or `{string}` (an empty set needs an annotation: `let s: {i64} = {}`). `s.add(x)`, `s.remove(x)` / `s.discard(x)` (return whether it was there), `x in s`, `len(s)`, `for x in s`, `s.clear()`, `a.union(b)`, `a.intersection(b)`, `a.difference(b)` (new sets), `a.issubset(b)`, `sorted(s)` (a sorted list). Sets have no indexes and no order; they print as `{1, 2}` and `set()`.
+`{1, 2, 3}` is a set; its type is `{i64}`, `{string}`, or `{(i64, i64)}`: anything that can be a map key (an empty set needs an annotation: `let s: {i64} = {}`). `s.add(x)`, `s.remove(x)` / `s.discard(x)` (return whether it was there), `x in s`, `len(s)`, `for x in s`, `s.clear()`, `a.union(b)`, `a.intersection(b)`, `a.difference(b)` (new sets), `a.issubset(b)`, `sorted(s)` (a sorted list). Sets have no indexes and no order; they print as `{1, 2}` and `set()`.
 
 ## Maps `{K: V}`
 
-`K` is `i64` or `string`; `V` is `i64`, `f64`, `bool`, `string`, a struct, an enum, a list or a map (maps of structs have no `get`; use `m.contains(k)` then `m[k].field`).
+`K` is `i64`, `f64`, `bool`, `string`, or a tuple of them (not a list or a struct); `V` is `i64`, `f64`, `bool`, `string`, a struct, an enum, a list or a map (maps of structs have no `get`; use `m.contains(k)` then `m[k].field`).
 
 - `let mut m: {string: i64} = {}` (an empty map needs a type annotation), `let m = {"a": 1, "b": 2}`.
 - `m[k]` reads (stops the program if the key is missing); `m[k] = v` inserts or replaces.
-- String keys are passed as borrows: `m[&name]`, `m["literal"]`, or a borrowed loop variable directly `m[word]`.
+- Looking up a key only borrows it: `m[name]`, `m["literal"]`, `(name, day) in seen`, and `m[(name, day)] = 1` leave `name` usable.
+- Tuple keys, as in Python: `let mut grid: {(i64, i64): string} = {}`, `grid[(r, c)]` or `grid[r, c]`, `grid.get((r, c), ".")`, `(r, c) in grid`, `seen.add((r, c))`, `for r, c in seen:`, `for (r, c), v in grid.items():`.
 - `m.len()`, `m.contains(k)`, `m.get(k, default)` (value or `default`), `m.remove(k)` (returns `bool`), `m.keys()`, `m.values()` and `m.items()` (lists in insertion order; `values` is not available for struct values), `m.clear()`.
 - Counting idiom: `counts[word] = counts.get(word, 0) + 1`.
 

@@ -157,8 +157,8 @@ fn sets_add_test_and_combine() {
                 "sets support len, add",
             ),
             (
-                "fn main():\n    let s = {1.5, 2.5}\n",
-                "sets hold i64 or string values",
+                "fn main():\n    let s = {[1], [2]}\n",
+                "a set holds numbers, booleans, strings, and tuples of them",
             ),
         ],
     );

@@ -12,7 +12,7 @@ use std::time::Instant;
 
 pub type Result<T> = std::result::Result<T, String>;
 static TEMP_ID: AtomicU64 = AtomicU64::new(0);
-const VERSION: &str = concat!("zam-", env!("CARGO_PKG_VERSION"), "-native-c-103");
+const VERSION: &str = concat!("zam-", env!("CARGO_PKG_VERSION"), "-native-c-105");
 
 pub fn hash(parts: &[&[u8]]) -> String {
     let mut digest = Sha256::new();
@@ -1381,7 +1381,10 @@ impl Project {
         match ty {
             Type::Record(id) | Type::RecordRef(id, _) => self.resolve_record(module, id),
             Type::List(elem) | Type::ListRef(elem, _) => self.resolve_elem(module, elem),
-            Type::Map(_, value) | Type::MapRef(_, value, _) => self.resolve_elem(module, value),
+            Type::Map(key, value) | Type::MapRef(key, value, _) => {
+                self.resolve_elem(module, key)?;
+                self.resolve_elem(module, value)
+            }
             // 函数类型：参数与结果限定后重新登记，得到新的编号。
             Type::Func(id) | Type::FuncRef(id) => {
                 let (mut params, mut result) = compiler::func_sig(*id);

@@ -24,6 +24,8 @@ and this file is the source for the text of each GitHub release.
 
 ### New
 
+- **Tuples, floats, and booleans can be map keys and set items:** `grid[(r, c)]`, `grid[r, c]`, `(name, day) in seen`, `{(x, y) for ...}`, and `for (r, c), v in grid.items()`, as in Python. Keys used to be `i64` or `string` only. A list or a struct is still an error that asks for a tuple.
+- **Looking something up no longer takes a variable away.** `(name, 1) in seen`, `m[(name, 1)] = 2`, and `{name: 1}` leave `name` usable; a string inside a tuple or a map literal used to be moved.
 - **`*` and `**` unpack** in `print(*xs, sep=", ")`, `[*a, *b, x]`, `{*xs, y}`, and `{**defaults, "size": 3}`, as in Python. Other functions take a fixed number of arguments, so `f(*xs)`, `zip(*rows)`, and `a, *rest = xs` are errors that show what to write.
 - **`else` after a loop** runs when the loop ends without `break`, as in Python: `for d in range(2, n): ... else: print(n, "is prime")`.
 - **Lists compare with `<`, and `in`, `index`, `count`, `remove`, `sort`, `sorted`, `min`, and `max` work on lists of tuples, lists, and structs:** `(r, c) not in seen`, `[1, 2] < [1, 3]`, `sorted([[2], [1, 5]])`. Searching compares with `==` and sorting with `<`, so structs that define `__lt__` sort without a key.
@@ -488,6 +490,8 @@ this preview.
 
 ### 新增
 
+- **元组、小数和布尔值能当字典的键，也能放进集合：**`grid[(r, c)]`、`grid[r, c]`、`(name, day) in seen`、`{(x, y) for ...}`、`for (r, c), v in grid.items()`，同 Python。以前键只能是 `i64` 或 `string`。列表和结构体仍然报错，并提示改用元组。
+- **查找不再把变量拿走。** `(name, 1) in seen`、`m[(name, 1)] = 2`、`{name: 1}` 之后 `name` 照样能用；以前写进元组或字典字面量的字符串会被移走。
 - **`*` 和 `**` 可以拆开容器：** `print(*xs, sep=", ")`、`[*a, *b, x]`、`{*xs, y}`、`{**defaults, "size": 3}`，同 Python。其他函数的参数个数是固定的，所以 `f(*xs)`、`zip(*rows)`、`a, *rest = xs` 会报错，并给出该怎么写。
 - **循环后面可以写 `else`**，循环没有被 `break` 打断时执行，同 Python：`for d in range(2, n): ... else: print(n, "is prime")`。
 - **列表可以用 `<` 比较，`in`、`index`、`count`、`remove`、`sort`、`sorted`、`min`、`max` 可以用在元组、列表和结构体的列表上：** `(r, c) not in seen`、`[1, 2] < [1, 3]`、`sorted([[2], [1, 5]])`。查找用 `==` 比较，排序用 `<` 比较，所以定义了 `__lt__` 的结构体不用 key 就能排序。

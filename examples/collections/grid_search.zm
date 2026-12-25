@@ -1,0 +1,35 @@
+# 元组当字典的键：在网格里找最短的路，(行, 列) 就是键。
+fn distances(grid: &[string], start: (i64, i64)) -> {(i64, i64): i64}:
+    let mut steps = {start: 0}
+    let mut queue = [start]
+    let mut at = 0
+
+    while at < len(queue):
+        let r, c = queue[at]
+        at += 1
+
+        for dr, dc in [(0, 1), (1, 0), (0, -1), (-1, 0)]:
+            let next = (r + dr, c + dc)
+            let inside = 0 <= next[0] < len(grid) and 0 <= next[1] < len(grid[0])
+
+            if inside and grid[next[0]][next[1]] != "#" and next not in steps:
+                steps[next] = steps[r, c] + 1
+                queue.append(next)
+
+    return steps
+
+fn main():
+    let grid = ["..#.", ".#..", "...."]
+    let steps = distances(grid, (0, 0))
+    print("steps to the corner:", steps[(0, 3)])
+    print("reached:", len(steps))
+    print("wall reached:", (0, 2) in steps)
+
+    # 集合里也能放元组，循环时直接拆成两个名字
+    let far = {(r, c) for (r, c), n in steps.items() if n > 5}
+    let mut total = 0
+
+    for r, c in far:
+        total += r * 10 + c
+
+    print(sorted(far), total)

@@ -3,12 +3,12 @@ use crate::compiler::{
     collect_fits, collect_type, collected, compared_by_items, compound, constructed, copied,
     copied_item, copy_of, each_bindings, elem_from, empty_literal, field_function, field_path,
     func_error, func_sig, func_type, func_type_full, generic_value, instance_explicit, instance_of,
-    is_bytes, is_string, items_call, items_of, keyed_call, keyed_method_call, keyed_receiver,
-    lambda_body, lambda_prints, linked_tuple, loop_list, map_value, membership, method_args,
-    method_signature, nest, nested, numeric, option_inner, overload, promote, record_id,
-    record_method_explicit, record_method_with, record_order, sort_by_type, string_method,
-    terminates, tuple_fields, Block, Elem, Expr, Instruction, Module, Pattern, Receiver, Type,
-    Walk, COPY, EMIT, SET,
+    is_bytes, is_string, items_call, items_of, key_elem, keyed_call, keyed_method_call,
+    keyed_receiver, lambda_body, lambda_prints, lent_item, linked_tuple, loop_list, map_items,
+    membership, method_args, method_signature, nest, nested, numeric, option_inner, overload,
+    promote, record_id, record_method_explicit, record_method_with, record_order, sort_by_type,
+    splits_keys, string_method, terminates, tuple_fields, Block, Elem, Expr, Instruction, Module,
+    Pattern, Receiver, Type, Walk, COPY, EMIT, SET,
 };
 use crate::project::Result;
 use std::collections::BTreeMap;
@@ -5435,6 +5435,8 @@ fn map_name(key: Elem, value: Elem) -> String {
 }
 const MAP_PRELUDE: &str = r#"static void map_missing(void) { zam_panic_one("key not found"); exit(1); }
 static uint64_t zam_hash_int(int64_t key) { uint64_t x = (uint64_t)key; x ^= x >> 33; x *= 0xff51afd7ed558ccdULL; x ^= x >> 33; x *= 0xc4ceb9fe1a85ec53ULL; x ^= x >> 33; return x; }
+static uint64_t zam_hash_f64(double key) { uint64_t x; if (key == 0) key = 0; memcpy(&x, &key, sizeof x); return zam_hash_int((int64_t)x); }
+static uint64_t zam_hash_mix(uint64_t h, uint64_t item) { h = (h ^ item) * 0x9e3779b97f4a7c15ULL; return h ^ (h >> 32); }
 static uint64_t zam_hash_str(S *key) { uint64_t h = 1469598103934665603ULL; size_t i; for (i = 0; i < key->len; i++) { h ^= key->data[i]; h *= 1099511628211ULL; } return h; }
 "#;
 // 插入顺序表 + 开放寻址下标表：遍历按插入顺序，删除留墓碑，下标表装载率不超过 1/2，
@@ -5446,8 +5448,9 @@ static $M union$M($M *a, $M *b) { $M out = {0}; size_t i; for (i = 0; i < a->len
 static $M intersection$M($M *a, $M *b) { $M out = {0}; size_t i; for (i = 0; i < a->len; i++) if (a->entries[i].live && has$M(b, $AKEY)) set$M(&out, $AKEY, 1); return out; }
 static $M difference$M($M *a, $M *b) { $M out = {0}; size_t i; for (i = 0; i < a->len; i++) if (a->entries[i].live && !has$M(b, $AKEY)) set$M(&out, $AKEY, 1); return out; }
 static int issubset$M($M *a, $M *b) { size_t i; for (i = 0; i < a->len; i++) if (a->entries[i].live && !has$M(b, $AKEY)) return 0; return 1; }
-static $L sorted$M($M *m) { $L out = keys$M(m); sort$L(&out); return out; }
 "#;
+const SET_SORTED: &str =
+    "static $L sorted$M($M *m) { $L out = keys$M(m); sort$L(&out); return out; }\n";
 const MAP_DECLARATION: &str = "typedef struct $M $M;\ntypedef struct E$M E$M;\n";
 const MAP_DEFINITION: &str =
     "struct $M { E$M *entries; size_t len, cap, count; int64_t *slots; size_t nslots; };\n";
@@ -5526,11 +5529,7 @@ static void clear$M($M *m) { size_t i; for (i = 0; i < m->len; i++) { E$M *e = &
 fn map_slots(key: Elem, value: Elem) -> String {
     let m = map_name(key, value);
     let t = ctype(value.ty());
-    let param = if key == Elem::Str {
-        "S *k"
-    } else {
-        "int64_t k"
-    };
+    let param = key_param(key, "k");
     let read = match value {
         Elem::Str => "copy(at{m}(m, k))".replace("{m}", &m),
         _ if value.comparable() => format!("*at{m}(m, k)"),
@@ -5549,47 +5548,108 @@ fn map_values(key: Elem, value: Elem) -> String {
     };
     format!("static {l} values{m}({m} *m) {{ {l} out = {{0}}; size_t i; for (i = 0; i < m->len; i++) {{ E{m} *e = &m->entries[i]; if (e->live) push{l}(&out, {out}); }} return out; }}\n")
 }
+/// 键怎样传给字典的函数：数字和布尔按值，字符串和元组传指针。
+fn key_pointer(key: Elem) -> bool {
+    !by_value(key.key_arg())
+}
+fn key_param(key: Elem, name: &str) -> String {
+    let star = if key_pointer(key) { "*" } else { "" };
+    format!("{} {star}{name}", ctype(key.ty()))
+}
+/// 键的哈希、相等与复制。实参同 `key_param`：数字是值，字符串和元组是指针。
+fn key_hash(key: Elem, k: &str) -> String {
+    match key {
+        Elem::Str => format!("zam_hash_str({k})"),
+        Elem::Float => format!("zam_hash_f64({k})"),
+        Elem::Record(id) => format!("hashR{id}({k})"),
+        _ => format!("zam_hash_int({k})"),
+    }
+}
+fn key_equal(key: Elem, a: &str, b: &str) -> String {
+    match key {
+        Elem::Str => format!("string_equal({a}, {b})"),
+        Elem::Record(id) => format!("sameR{id}({a}, {b})"),
+        _ => format!("{a} == {b}"),
+    }
+}
+fn key_copy(key: Elem, k: &str) -> String {
+    match key {
+        Elem::Str => format!("copy({k})"),
+        Elem::Record(id) => format!("dupR{id}({k})"),
+        _ => k.to_owned(),
+    }
+}
+/// 元组当键时用到的 `hashR`、`sameR`、`dupR`。里层的元组先生成。
+fn tuple_key_helpers(key: Elem, done: &mut std::collections::BTreeSet<Elem>, source: &mut String) {
+    let Elem::Record(id) = key else { return };
+    if !done.insert(key) {
+        return;
+    }
+    let (mut hash, mut same, mut copy) = (String::new(), String::new(), String::new());
+    for (i, ty) in tuple_fields(id)
+        .expect("a tuple key")
+        .into_iter()
+        .enumerate()
+    {
+        let item = key_elem(ty).expect("checked key");
+        tuple_key_helpers(item, done, source);
+        let at = |of: &str| match key_pointer(item) {
+            true => format!("&{of}->m{i}"),
+            false => format!("{of}->m{i}"),
+        };
+        hash.push_str(&format!(
+            "h = zam_hash_mix(h, {}); ",
+            key_hash(item, &at("k"))
+        ));
+        same.push_str(&format!(" && {}", key_equal(item, &at("a"), &at("b"))));
+        if owned(ty) {
+            copy.push_str(&format!("v.m{i} = {}; ", key_copy(item, &at("k"))));
+        }
+    }
+    source.push_str(&format!(
+        "static uint64_t hashR{id}(R{id} *k) {{ uint64_t h = 0; {hash}return h; }}
+static int sameR{id}(R{id} *a, R{id} *b) {{ return 1{same}; }}
+static R{id} dupR{id}(R{id} *k) {{ R{id} v = *k; {copy}return v; }}
+"
+    ));
+}
 /// 把字典模板里的占位符换成具体的键值类型。
 fn map_helpers(template: &str, key: Elem, value: Elem) -> String {
-    let text = key == Elem::Str;
-    let text_value = value == Elem::Str;
-    let pick = |yes: &'static str, no: &'static str, flag: bool| if flag { yes } else { no };
+    let entry_key = |of: &str| match key_pointer(key) {
+        true => format!("&{of}->key"),
+        false => format!("{of}->key"),
+    };
+    let set_key = |of: &str| match key_pointer(key) {
+        true => format!("&{of}->entries[i].key"),
+        false => format!("{of}->entries[i].key"),
+    };
     let value_type = ctype(value.ty());
     let name = map_name(key, value);
     let list = list_suffix(key);
     // 结构体值的 `getor` 不会被调用（检查器拒绝 `get`），但模板照常生成。
     let drop_value = drop_elem(value, "&e->value");
     let drop_default = drop_elem(value, "&d");
+    let read_value = match value {
+        Elem::Str => "copy(&m->entries[at].value)",
+        _ => "m->entries[at].value",
+    };
     [
-        ("$DROPKEY", pick("drop(&e->key);", "", text)),
-        ("$DROPVAL", drop_value.as_str()),
-        ("$DROPDEF", drop_default.as_str()),
-        ("$KEYOUT", pick("copy(&e->key)", "e->key", text)),
-        (
-            "$VALOUT",
-            pick(
-                "copy(&m->entries[at].value)",
-                "m->entries[at].value",
-                text_value,
-            ),
-        ),
-        ("$STORE", pick("copy(k)", "k", text)),
-        ("$HASH", pick("zam_hash_str(k)", "zam_hash_int(k)", text)),
-        ("$EQ", pick("string_equal(&e->key, k)", "e->key == k", text)),
-        ("$KP", pick("S *k", "int64_t k", text)),
-        ("$OTHER", pick("S *j", "int64_t j", text)),
-        (
-            "$AKEY",
-            pick("&a->entries[i].key", "a->entries[i].key", text),
-        ),
-        (
-            "$BKEY",
-            pick("&b->entries[i].key", "b->entries[i].key", text),
-        ),
-        ("$KT", pick("S", "int64_t", text)),
-        ("$VT", value_type.as_str()),
-        ("$L", list.as_str()),
-        ("$M", name.as_str()),
+        ("$DROPKEY", drop_elem(key, "&e->key")),
+        ("$DROPVAL", drop_value),
+        ("$DROPDEF", drop_default),
+        ("$KEYOUT", key_copy(key, &entry_key("e"))),
+        ("$VALOUT", read_value.to_owned()),
+        ("$STORE", key_copy(key, "k")),
+        ("$HASH", key_hash(key, "k")),
+        ("$EQ", key_equal(key, &entry_key("e"), "k")),
+        ("$KP", key_param(key, "k")),
+        ("$OTHER", key_param(key, "j")),
+        ("$AKEY", set_key("a")),
+        ("$BKEY", set_key("b")),
+        ("$KT", ctype(key.ty())),
+        ("$VT", value_type),
+        ("$L", list),
+        ("$M", name),
     ]
     .iter()
     .fold(template.to_owned(), |text, (from, to)| {
@@ -6365,7 +6425,7 @@ impl<'a> Generator<'a> {
                         let ty = inner.place_ty(path);
                         let container = match ty.container() {
                             _ if is_string(ty) => Type::List(Elem::Str),
-                            Some(map) if map_value(ty).is_some() => map,
+                            Some(map) if map_items(ty).is_some() => map,
                             _ if *walk == Walk::Items => {
                                 next = Some(items_call(first, second, path, nested));
                                 break;
@@ -6514,7 +6574,11 @@ impl<'a> Generator<'a> {
         let [key, default] = args.as_slice() else {
             return None;
         };
-        let simple = |e: &Expr| matches!(e, Expr::Variable(_) | Expr::Int(_) | Expr::Float(_));
+        let plain = |e: &Expr| matches!(e, Expr::Variable(_) | Expr::Int(_) | Expr::Float(_));
+        let simple = |e: &Expr| match e {
+            Expr::Tuple(items) => items.iter().all(plain),
+            _ => plain(e),
+        };
         (matches!(op.as_str(), "+" | "-" | "*")
             && matches!(ty, Type::Int | Type::Float)
             && path == local
@@ -6653,23 +6717,23 @@ impl<'a> Generator<'a> {
             Expr::Method(path, method, args) if method == "items" && args.is_empty() => {
                 let root = path.split('.').next().unwrap_or(path);
                 if self.locals.contains_key(root) {
-                    if let Some(value) = map_value(self.place_ty(path)) {
-                        return Some(items_of(Ok(path.clone()), value, Default::default()));
+                    if let Some(types) = map_items(self.place_ty(path)) {
+                        return Some(items_of(Ok(path.clone()), types, Default::default()));
                     }
                 }
             }
             Expr::ElementMethod(path, index, field, method, args)
                 if method == "items" && args.is_empty() =>
             {
-                if let Some(value) = map_value(self.element_ty(path, field)) {
+                if let Some(types) = map_items(self.element_ty(path, field)) {
                     let element =
                         Expr::BorrowIndex(path.clone(), index.clone(), field.clone(), false);
-                    return Some(items_of(Err(element), value, Default::default()));
+                    return Some(items_of(Err(element), types, Default::default()));
                 }
             }
             Expr::Chain(dict, method, args) if method == "items" && args.is_empty() => {
-                if let Some(value) = map_value(self.ty(dict)) {
-                    return Some(items_of(Err((**dict).clone()), value, Default::default()));
+                if let Some(types) = map_items(self.ty(dict)) {
+                    return Some(items_of(Err((**dict).clone()), types, Default::default()));
                 }
             }
             _ => {}
@@ -6812,9 +6876,12 @@ impl<'a> Generator<'a> {
             Expr::MapLit(entries) if entries.is_empty() => Type::Map(Elem::Int, Elem::Int),
             Expr::MapLit(entries) => {
                 let (key, value) = entries.first().expect("checked non-empty map literal");
-                Type::Map(elem_of(self.ty(key)), elem_of(self.ty(value)))
+                let key = key_elem(self.ty(key)).expect("checked key");
+                Type::Map(key, elem_of(self.ty(value)))
             }
-            Expr::SetLit(items) => Type::Map(elem_of(self.ty(&items[0])), SET),
+            Expr::SetLit(items) => {
+                Type::Map(key_elem(self.ty(&items[0])).expect("checked key"), SET)
+            }
             Expr::Collect(kind, _, body) => {
                 collect_type(*kind, &self.emitted(body)).expect("checked comprehension")
             }
@@ -6988,6 +7055,7 @@ impl<'a> Generator<'a> {
         match expr {
             Expr::Variable(name) | Expr::Borrow(name, _) => self.pointer(name),
             Expr::BorrowIndex(_, _, _, _) => self.expr(expr),
+            Expr::Tuple(_) => self.lent_tuple(expr, self.ty(expr)),
             // 字面量与插值借给 `&string` 参数：先生成临时字符串，作用域结束时释放。
             Expr::Text(_) | Expr::Format(_) => {
                 let value = self.expr(expr);
@@ -7001,6 +7069,29 @@ impl<'a> Generator<'a> {
             }
         }
     }
+    /// 借给只读参数的元组字面量。`ty` 是这里要的元组类型：各项指着原来的值，不复制也不移走，所以
+    /// 整个元组不用释放（见 `lent_item`）。
+    fn lent_tuple(&mut self, expr: &Expr, ty: Type) -> String {
+        let (Expr::Tuple(items), Type::Record(id)) = (expr, ty) else {
+            unreachable!("a tuple literal")
+        };
+        let fields = tuple_fields(id).expect("checked tuple");
+        let mut values = Vec::new();
+        for (item, field) in items.iter().zip(fields) {
+            values.push(match lent_item(item, field, |item| Some(self.ty(item))) {
+                true if matches!(item, Expr::Tuple(_)) => {
+                    format!("*{}", self.lent_tuple(item, field))
+                }
+                true => format!("*{}", self.borrowed(item)),
+                false => self.expr_as(item, field),
+            });
+        }
+        let local = self.scalar("{0}", ty);
+        for (i, value) in values.iter().enumerate() {
+            self.code.push_str(&format!("{local}.m{i} = {value};\n"));
+        }
+        format!("&{local}")
+    }
     /// 按形参类型传值：owned 移交，标量按值，借用传指针（调用还未发出时把待标记移走的 C 变量先记进 taken）。
     fn argument_taken(&mut self, arg: &Expr, ty: Type, taken: &mut Vec<String>) -> String {
         // 列表字面量借给 `&[T]`：按形参的元素类型生成临时列表，语句结束时释放。
@@ -7011,6 +7102,9 @@ impl<'a> Generator<'a> {
         if let (Expr::Array(_), Type::ListRef(elem, false)) = (arg, ty) {
             let value = self.expr_as(arg, Type::List(elem));
             return format!("&{value}");
+        }
+        if let (Expr::Tuple(_), Type::RecordRef(id, false)) = (arg, ty) {
+            return self.lent_tuple(arg, Type::Record(id));
         }
         if owned(ty) {
             let value = self.expr_as(arg, ty);
@@ -7027,10 +7121,15 @@ impl<'a> Generator<'a> {
             self.borrowed(arg)
         }
     }
-    /// 容器下标：列表是 i64，字典是键（字符串键传指针）。
+    /// 容器下标：列表是 i64，字典是键（字符串和元组传指针）。
     fn key(&mut self, index: &Expr, container: Type) -> String {
-        match container {
-            Type::Map(Elem::Str, _) => self.borrowed(index),
+        match (container, index) {
+            // 元组按键的类型算：键是 `(f64, f64)` 时，`d[(1, 2)]` 的两项也是小数。
+            (Type::Map(key, _), Expr::Tuple(_)) if key_pointer(key) => {
+                self.lent_tuple(index, key.ty())
+            }
+            (Type::Map(key, _), _) if key_pointer(key) => self.borrowed(index),
+            (Type::Map(key, _), _) => self.expr_as(index, key.ty()),
             _ => self.expr(index),
         }
     }
@@ -7171,23 +7270,21 @@ impl<'a> Generator<'a> {
                 }
                 local
             }
-            (Expr::SetLit(items), Type::Map(key, SET)) => {
+            (Expr::SetLit(items), Type::Map(_, SET)) => {
                 let local = self.scalar("{0}", ty);
                 self.owners.push((local.clone(), ty));
                 for item in items {
-                    let k = self.expr(item);
-                    let k = if key == Elem::Str { format!("&{k}") } else { k };
+                    let k = self.key(item, ty);
                     self.code
                         .push_str(&format!("set{}(&{local}, {k}, 1);\n", ctype(ty)));
                 }
                 local
             }
-            (Expr::MapLit(entries), Type::Map(key, value)) => {
+            (Expr::MapLit(entries), Type::Map(_, value)) => {
                 let local = self.scalar("{0}", ty);
                 self.owners.push((local.clone(), ty));
                 for (k, v) in entries {
-                    let k = self.expr(k);
-                    let k = if key == Elem::Str { format!("&{k}") } else { k };
+                    let k = self.key(k, ty);
                     let v = self.expr_as(v, value.ty());
                     let v = self.moved(&v, value.ty());
                     self.code
@@ -8286,6 +8383,12 @@ impl<'a> Generator<'a> {
         if let (Type::List(elem), crate::desugar::EXTEND) = (container, method) {
             self.extra(elem, "extendby");
         }
+        if let (Type::Map(key, SET), "sorted") = (container, method) {
+            if !key.comparable() {
+                self.ordered.insert(key.ty());
+                self.extra(key, "ordered");
+            }
+        }
         // 元素是元组、结构体、列表时，排序和查找用到才生成（见 list_extra）。
         if let Type::List(elem) = container {
             if !elem.comparable() {
@@ -8836,7 +8939,7 @@ impl<'a> Generator<'a> {
                 // `for ch in s:`：在 UTF-8 字节上逐个切出字符。每个字符是一个临时字符串：continue 与
                 // 正常的下一轮在 for 的递增部分释放，break 在循环后释放，return 经 owners 释放（drop 可重复）。
                 Instruction::Each(first, second, path, _, Walk::Items, nested)
-                    if map_value(self.place_ty(path)).is_none() =>
+                    if map_items(self.place_ty(path)).is_none() =>
                 {
                     self.block(&items_call(first, second, path, nested), result_type);
                 }
@@ -8902,17 +9005,18 @@ impl<'a> Generator<'a> {
                             format!("{handle}->data[{index}].m1"),
                         ],
                         Type::List(_) => vec![format!("{handle}->data[{index}]")],
-                        Type::Map(_, _) => {
+                        Type::Map(key, _) => {
                             self.code.push_str(&format!(
                                 "if (!{handle}->entries[{index}].live) continue;\n"
                             ));
                             if counted {
                                 self.code.push_str(&format!("{count}++;\n"));
                             }
-                            vec![
-                                format!("{handle}->entries[{index}].key"),
-                                format!("{handle}->entries[{index}].value"),
-                            ]
+                            let entry = format!("{handle}->entries[{index}]");
+                            match second.is_some() && splits_keys(key, *mutable, *walk) {
+                                true => vec![format!("{entry}.key.m0"), format!("{entry}.key.m1")],
+                                false => vec![format!("{entry}.key"), format!("{entry}.value")],
+                            }
                         }
                         _ => unreachable!(),
                     };
@@ -10232,12 +10336,18 @@ pub fn generate_with(
             source.push_str(&sort_by_helper(*elem));
         }
     }
+    let mut key_tuples = std::collections::BTreeSet::new();
     for (key, value) in &maps {
+        tuple_key_helpers(*key, &mut key_tuples, &mut source);
         source.push_str(&map_helpers(MAP_TEMPLATE, *key, *value));
         source.push_str(&map_values(*key, *value));
         source.push_str(&map_slots(*key, *value));
         if *value == SET {
             source.push_str(&map_helpers(SET_TEMPLATE, *key, *value));
+            // 元组的排序函数用到才生成，见下面的 extras。
+            if key.comparable() {
+                source.push_str(&map_helpers(SET_SORTED, *key, *value));
+            }
         }
     }
     let mut closers = std::collections::BTreeSet::new();
@@ -10296,6 +10406,9 @@ pub fn generate_with(
     }
     for (elem, name) in &extras {
         source.push_str(&list_extra(module, *elem, name));
+        if *name == "ordered" && maps.contains(&(*elem, SET)) {
+            source.push_str(&map_helpers(SET_SORTED, *elem, SET));
+        }
     }
     // 失败函数的结果结构体与构造器；调用点只读 ok 相符的那一半。
     for (ty, error) in &fallible {

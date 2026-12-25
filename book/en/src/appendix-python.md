@@ -39,7 +39,7 @@ Zamak keeps Python's names and rules wherever it can. This appendix lists what s
 | `print(a, b, sep=", ", end="", flush=True)` | `print(a, b, sep=", ", end="", flush=True)` | Same. `println` is `print` without `end=`: it always ends the line. |
 | `name = input("Name: ")` | `let name = input("Name: ")` | At the end of the input, the program stops, as an uncaught `EOFError` does. |
 | `[1, 2, 3]` | `let mut xs = [1, 2, 3]` | `mut` lets you change the list. Only an empty list needs a type: `let xs: [i64] = []`. |
-| `{"a": 1}` | `{"a": 1}`; empty: `let m: {string: i64} = {}` | Keys are `i64` or `string`. |
+| `{"a": 1}` | `{"a": 1}`; empty: `let m: {string: i64} = {}` | Keys are strings, numbers, booleans, or tuples of them; `d[r, c]` works too. |
 | `lambda x: x * 2` | `fn(x): x * 2` | |
 | `import math` | Not needed | `math.sqrt(x)` works without an import. `import math` is accepted and changes nothing. |
 | `import requests`, `socket`, `http.server` | `http`, `net` | `http.get(url)`, `http.post(url, body)`, and `http.serve` for servers, with HTTPS. |

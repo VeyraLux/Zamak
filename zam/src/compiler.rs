@@ -843,28 +843,49 @@ pub fn copy_of(borrowed: Expr) -> Expr {
     Expr::Call(COPY.into(), vec![borrowed])
 }
 
-/// 字典的值类型；不是字典（集合也不算）时是 None。
-pub fn map_value(ty: Type) -> Option<Elem> {
+/// 字典的键和值的类型；不是字典（集合也不算）时是 None。
+pub fn map_items(ty: Type) -> Option<(Elem, Elem)> {
     match ty.container() {
-        Some(Type::Map(_, value)) if value != SET => Some(value),
+        Some(Type::Map(key, value)) if value != SET => Some((key, value)),
         _ => None,
     }
 }
 
+/// 能当字典的键、能放进集合的值：数字、布尔、字符串，以及只由它们组成的元组。Python 里能哈希的
+/// 内置类型就是这些；列表和结构体可以改，不能当键。
+pub fn key_elem(ty: Type) -> Option<Elem> {
+    fn hashable(ty: Type) -> bool {
+        match ty {
+            Type::Int | Type::Float | Type::Bool | Type::Owned => true,
+            Type::Record(id) => {
+                tuple_fields(id).is_some_and(|items| items.into_iter().all(hashable))
+            }
+            _ => false,
+        }
+    }
+    let ty = ty.borrowable().map_or(ty, |(owned, _)| owned);
+    elem_from(ty).filter(|_| hashable(ty))
+}
+
+const BAD_KEY: &str = "unsupported map key type; a key is a number, a boolean, a string, or a tuple of them, such as (x, y)";
+const BAD_SET_ITEM: &str = "unsupported set literal; a set holds numbers, booleans, strings, and tuples of them, such as (x, y)";
+const BAD_MAP_VALUE: &str =
+    "unsupported map value type; expected i64, f64, bool, string, a struct, a list or a map";
+
 /// `d.items()` 当值用（`sorted(d.items())`、`list(d.items())`）：改写成 `[(k, v) for k, v in d]`。
 /// `source` 是字典的路径，或者先存进隐藏变量的表达式。检查器与生成器的 string_call 共用。
-pub fn items_of(source: Result<String, Expr>, value: Elem, at: SourcePosition) -> Expr {
+pub fn items_of(source: Result<String, Expr>, types: (Elem, Elem), at: SourcePosition) -> Expr {
     let mut body = Vec::new();
     let path = source.unwrap_or_else(|dict| {
         let hidden = "$for_items".to_owned();
         body.push((Instruction::Let(hidden.clone(), false, None, dict), at));
         hidden
     });
-    let item = match copied(value.ty()) || value.ty() == Type::Owned {
-        true => Expr::Variable("$value".into()),
-        false => copy_of(Expr::Borrow("$value".into(), false)),
+    let item = |name: &str, elem: Elem| match copied(elem.ty()) || elem == Elem::Str {
+        true => Expr::Variable(name.into()),
+        false => copy_of(Expr::Borrow(name.into(), false)),
     };
-    let pair = Expr::Tuple(vec![Expr::Variable("$key".into()), item]);
+    let pair = Expr::Tuple(vec![item("$key", types.0), item("$value", types.1)]);
     let emit = Instruction::Call(Expr::Call(EMIT.into(), vec![pair]));
     body.push((
         Instruction::Each(
@@ -1176,6 +1197,34 @@ pub fn temporary_borrow(expected: Type) -> Option<Type> {
     }
 }
 
+/// 借出去的元组字面量里，这一项是不是只借用：变量、字段、元素和里层的元组不移走；数字按值，
+/// 其他的（调用结果、`Option.None`）本来就是临时值。检查器与生成器共用，`ty` 是各自的类型查询。
+pub fn lent_item(item: &Expr, field: Type, ty: impl Fn(&Expr) -> Option<Type>) -> bool {
+    if copied(field) {
+        return false;
+    }
+    match item {
+        Expr::Tuple(_) => tuple_id(field).is_some(),
+        Expr::Borrow(..) | Expr::BorrowIndex(..) => true,
+        _ => {
+            auto_borrow(item).is_some()
+                && ty(item)
+                    .is_some_and(|ty| ty.borrowable().map_or(ty, |(owned, _)| owned) == field)
+        }
+    }
+}
+
+fn tuple_size(fields: &[Type], items: &[Expr]) -> Result<(), String> {
+    if fields.len() == items.len() {
+        return Ok(());
+    }
+    Err(format!(
+        "type mismatch: expected a tuple of {} items, found {}",
+        fields.len(),
+        items.len()
+    ))
+}
+
 /// 求值得到新值的表达式（不是变量、字段、元素这些已有的位置）。
 pub fn produces_value(expr: &Expr) -> bool {
     matches!(
@@ -1319,24 +1368,28 @@ pub fn each_bindings(
                 .into(),
         );
     }
+    // 二元组拆成两个名字，同 Python。
+    let split = |fields: Vec<Type>| match fields.len() {
+        2 => Ok(fields
+            .into_iter()
+            .map(|ty| (borrow_of(ty, false).unwrap_or(ty), false))
+            .collect()),
+        count => Err(format!(
+            "type mismatch: each item is a tuple of {count} values, but the loop has 2 variables"
+        )),
+    };
     Ok(match (container, pair) {
         (Type::List(elem), false) => vec![item(elem)],
-        // 二元组的列表：每一项拆成两个名字，同 Python。
         (Type::List(Elem::Record(id)), true) if tuple_fields(id).is_some() => {
-            let fields = tuple_fields(id).expect("guarded");
-            if fields.len() != 2 {
-                return Err(format!(
-                    "type mismatch: each item is a tuple of {} values, but the loop has 2 variables",
-                    fields.len()
-                ));
-            }
+            let names = split(tuple_fields(id).expect("guarded"))?;
             if mutable {
                 return Err("type mismatch: a loop over &mut cannot split tuples; write for p in &mut pairs and change p.0".into());
             }
-            fields
-                .into_iter()
-                .map(|ty| (borrow_of(ty, false).unwrap_or(ty), false))
-                .collect()
+            names
+        }
+        // `for r, c in cells`：键是元组时拆开的是键；`d.items()` 才是键和值。
+        (Type::Map(key, _), true) if splits_keys(key, mutable, walk) => {
+            split(tuple_id(key.ty()).and_then(tuple_fields).expect("a tuple key"))?
         }
         (Type::List(_), true) => {
             return Err("type mismatch: a list gives one value at a time, so it cannot fill two loop variables; for an index, write for i, x in enumerate(xs)".into())
@@ -1352,6 +1405,11 @@ pub fn each_bindings(
         (Type::Map(key, value), true) => vec![(key.item(), false), item(value)],
         _ => unreachable!("container type"),
     })
+}
+
+/// 两个循环变量走字典或集合时，拆开的是不是键（键是元组，而且没有写 `.items()`）。
+pub fn splits_keys(key: Elem, mutable: bool, walk: Walk) -> bool {
+    matches!(key, Elem::Record(_)) && !mutable && walk == Walk::Each
 }
 
 /// 容器方法的签名：(是否独占借用接收者, 参数类型, 结果类型)。检查器与代码生成共用。
@@ -1632,13 +1690,9 @@ impl Elem {
     pub fn shared(self) -> Type {
         borrow_of(self.ty(), false).unwrap_or(self.ty())
     }
-    /// 字典键作为参数时的类型：字符串键只读借用，整数键按值。
+    /// 字典键作为参数时的类型：数字和布尔按值，字符串和元组只读借用。
     pub fn key_arg(self) -> Type {
-        if self == Elem::Str {
-            Type::Shared
-        } else {
-            self.ty()
-        }
+        self.shared()
     }
 }
 
@@ -1827,11 +1881,6 @@ pub const EMIT: &str = "$emit";
 /// 推导式结果的类型，由 `$emit` 的各个值的类型决定。
 pub fn collect_type(kind: Collect, types: &[Type]) -> Result<Type, String> {
     let owned = |ty: Type| ty.borrowable().map_or(ty, |(owned, _)| owned);
-    let key = |ty: Type| match owned(ty) {
-        Type::Int => Some(Elem::Int),
-        Type::Owned => Some(Elem::Str),
-        _ => None,
-    };
     if types.contains(&Type::Unit) {
         return Err(
             "a comprehension keeps a value for each step, but this expression has none; write a for loop instead"
@@ -1842,12 +1891,9 @@ pub fn collect_type(kind: Collect, types: &[Type]) -> Result<Type, String> {
         (Collect::List, [value]) => Type::List(
             elem_from(owned(*value)).ok_or("unsupported list element type in a comprehension")?,
         ),
-        (Collect::Set, [value]) => Type::Map(
-            key(*value).ok_or("unsupported set literal; sets hold i64 or string values")?,
-            SET,
-        ),
-        (Collect::Map, [k, value]) => Type::Map(
-            key(*k).ok_or("unsupported map key type; expected i64 or string keys")?,
+        (Collect::Set, [value]) => Type::Map(key_elem(*value).ok_or(BAD_SET_ITEM)?, SET),
+        (Collect::Map, [key, value]) => Type::Map(
+            key_elem(*key).ok_or(BAD_KEY)?,
             elem_from(owned(*value)).ok_or("unsupported map value type in a comprehension")?,
         ),
         (Collect::Value, [value]) => owned(*value),
@@ -5875,6 +5921,7 @@ fn pure(expr: &Expr) -> bool {
             pure(inner)
         }
         Expr::Binary(_, left, right) => pure(left) && pure(right),
+        Expr::Tuple(items) => items.iter().all(pure),
         _ => false,
     }
 }
@@ -6375,11 +6422,18 @@ impl Parser {
         }
         if self.peek() == Some(&Token::Symbol('{')) {
             self.take();
-            let key = match self.word()?.as_str() {
-                "i64" => Elem::Int,
-                "string" => Elem::Str,
-                _ => return Err("unsupported map key type; expected i64 or string keys".into()),
-            };
+            let key = match self.peek() {
+                Some(Token::Symbol('(')) => self.ty().map(key_elem)?,
+                Some(Token::Symbol(_)) => None,
+                _ => match self.word()?.as_str() {
+                    "i64" => Some(Elem::Int),
+                    "f64" => Some(Elem::Float),
+                    "bool" => Some(Elem::Bool),
+                    "string" => Some(Elem::Str),
+                    _ => None,
+                },
+            }
+            .ok_or(BAD_KEY)?;
             // `{i64}`、`{string}`：集合。
             if self.symbol('}') {
                 return Ok(match ty {
@@ -6395,9 +6449,7 @@ impl Parser {
                     let name = self.type_name()?;
                     match self.applied(&name)? {
                         Some(id) => Elem::Record(id),
-                        None => self.elem(&name).ok_or(
-                            "unsupported map value type; expected i64, f64, bool, string, a struct, a list or a map",
-                        )?,
+                        None => self.elem(&name).ok_or(BAD_MAP_VALUE)?,
                     }
                 }
             };
@@ -6969,7 +7021,7 @@ impl Parser {
             }
             if self.symbol('[') {
                 let index = self.expr()?;
-                self.expect(']')?;
+                let index = self.index_end(index)?;
                 let field = self.field_path()?;
                 if self.peek() == Some(&Token::Symbol('(')) {
                     return Err(
@@ -8186,9 +8238,8 @@ impl Parser {
         };
         let from = bound(self)?;
         if !self.symbol(':') {
-            self.expect(']')?;
             let index = from.ok_or("expected an index or a slice inside [ ]")?;
-            return Ok(("$at", vec![index]));
+            return Ok(("$at", vec![self.index_end(index)?]));
         }
         let to = bound(self)?;
         let step = match self.symbol(':') {
@@ -8209,6 +8260,21 @@ impl Parser {
             Expr::Int(left_out),
         ];
         Ok(("$stride", args))
+    }
+    /// 下标读到 `]` 为止。`d[r, c]` 是 `d[(r, c)]`，同 Python。
+    fn index_end(&mut self, first: Expr) -> Result<Expr, String> {
+        if self.symbol(']') {
+            return Ok(first);
+        }
+        let mut items = vec![first];
+        while self.symbol(',') {
+            if self.peek() == Some(&Token::Symbol(']')) {
+                break;
+            }
+            items.push(self.expr()?);
+        }
+        self.expect(']')?;
+        Ok(Expr::Tuple(items))
     }
     /// 左括号之后的实参列表，读到右括号为止。
     fn arguments(&mut self) -> Result<Vec<Expr>, String> {
@@ -9955,7 +10021,7 @@ pub fn encode(module: &Module) -> Vec<u8> {
         .map(|(name, constant)| (name, constant.public, &constant.value))
         .collect();
     format!(
-        "ZAM-IR-46\n{declarations:?}\n{constants:?}\n{:?}\n{:?}\n{:?}\n",
+        "ZAM-IR-47\n{declarations:?}\n{constants:?}\n{:?}\n{:?}\n{:?}\n",
         module.type_names, module.imports, module.functions
     )
     .into_bytes()
@@ -11164,23 +11230,23 @@ impl<'a> Checker<'a> {
             }
             Expr::Method(path, method, args) if method == "items" && args.is_empty() => {
                 if let Ok((_, ty)) = self.place(path) {
-                    if let Some(value) = map_value(ty) {
-                        return Ok(Some(items_of(Ok(path.clone()), value, self.position)));
+                    if let Some(types) = map_items(ty) {
+                        return Ok(Some(items_of(Ok(path.clone()), types, self.position)));
                     }
                 }
             }
             Expr::ElementMethod(path, index, field, method, args)
                 if method == "items" && args.is_empty() =>
             {
-                if let Some(value) = self.element(path, field).ok().and_then(|e| map_value(e.1)) {
+                if let Some(types) = self.element(path, field).ok().and_then(|e| map_items(e.1)) {
                     let element =
                         Expr::BorrowIndex(path.clone(), index.clone(), field.clone(), false);
-                    return Ok(Some(items_of(Err(element), value, self.position)));
+                    return Ok(Some(items_of(Err(element), types, self.position)));
                 }
             }
             Expr::Chain(dict, method, args) if method == "items" && args.is_empty() => {
-                if let Some(value) = self.ty(dict).ok().and_then(map_value) {
-                    return Ok(Some(items_of(Err((**dict).clone()), value, self.position)));
+                if let Some(types) = self.ty(dict).ok().and_then(map_items) {
+                    return Ok(Some(items_of(Err((**dict).clone()), types, self.position)));
                 }
             }
             _ => {}
@@ -11337,10 +11403,9 @@ impl<'a> Checker<'a> {
                 let types = self.fork().emitted(body)?;
                 collect_type(*kind, &types)
             }
-            Expr::SetLit(items) => match self.ty(&items[0])? {
-                Type::Int => Ok(Type::Map(Elem::Int, SET)),
-                Type::Owned | Type::Shared | Type::Mutable => Ok(Type::Map(Elem::Str, SET)),
-                _ => Err("unsupported set literal; sets hold i64 or string values".into()),
+            Expr::SetLit(items) => match key_elem(self.ty(&items[0])?) {
+                Some(key) => Ok(Type::Map(key, SET)),
+                None => Err(BAD_SET_ITEM.into()),
             },
             Expr::MapLit(entries) => {
                 let Some((key, value)) = entries.first() else {
@@ -11355,10 +11420,9 @@ impl<'a> Checker<'a> {
                     Type::List(_) | Type::Map(_, _) => Some(nest(ty)),
                     _ => None,
                 };
-                match (elem(self.ty(key)?), elem(self.ty(value)?)) {
-                    (Some(key @ (Elem::Int | Elem::Str)), Some(value)) => Ok(Type::Map(key, value)),
-                    _ => Err("unsupported map literal; keys are i64 or string, values are i64, f64, bool or string".into()),
-                }
+                let key = key_elem(self.ty(key)?).ok_or(BAD_KEY)?;
+                let value = elem(self.ty(value)?).ok_or(BAD_MAP_VALUE)?;
+                Ok(Type::Map(key, value))
             }
             Expr::IndexField(path, _, field) => Ok(self.element(path, field)?.1),
             Expr::BorrowIndex(path, _, field, mutable) => {
@@ -11680,6 +11744,21 @@ impl<'a> Checker<'a> {
         // 求出来的值（调用结果、字符串拼接、if/match 的值）借给只读借用参数：先成为临时值，
         // 语句结束时释放，例如 `string.parse_i64(string.trim(&line))`、`total(&xs.slice(0, 2))`。
         if let Some(owned) = temporary_borrow(expected) {
+            // 元组字面量借给 `&(string, i64)`：`(name, 1) in seen`、`d[(name, 1)]` 只看一眼，
+            // 里面的变量之后照样能用，所以各项也只借用。
+            if let (Expr::Tuple(items), Some(fields)) =
+                (expr, tuple_id(owned).and_then(tuple_fields))
+            {
+                tuple_size(&fields, items)?;
+                for (item, field) in items.iter().zip(fields) {
+                    let wanted = match lent_item(item, field, |item| self.ty(item).ok()) {
+                        true => borrow_of(field, false).unwrap_or(field),
+                        false => field,
+                    };
+                    self.expr(item, wanted, loans)?;
+                }
+                return Ok(());
+            }
             if produces_value(expr) && self.value_type(expr).is_ok_and(|ty| ty == owned) {
                 return self.expr(expr, owned, loans);
             }
@@ -11930,9 +12009,9 @@ impl<'a> Checker<'a> {
                 let Type::Map(key, SET) = expected else {
                     return Err("type mismatch: unexpected set literal".into());
                 };
-                // 字面量里的值都移入集合。
+                // 每个值复制一份放进集合，原来的变量照样能用。
                 for item in items {
-                    self.expr(item, key.ty(), loans)?;
+                    self.expr(item, key.key_arg(), &mut loans.clone())?;
                 }
                 Ok(())
             }
@@ -11940,10 +12019,11 @@ impl<'a> Checker<'a> {
                 let Type::Map(key, value) = expected else {
                     return Err("type mismatch: unexpected map literal".into());
                 };
-                // 字面量里的键和值都移入字典。
+                // 键复制一份放进字典，值移进去。算值的时候键还借着。
                 for (k, v) in entries {
-                    self.expr(k, key.ty(), loans)?;
-                    self.expr(v, value.ty(), loans)?;
+                    let mut entry = loans.clone();
+                    self.expr(k, key.key_arg(), &mut entry)?;
+                    self.expr(v, value.ty(), &mut entry)?;
                 }
                 Ok(())
             }
@@ -12510,15 +12590,11 @@ impl<'a> Checker<'a> {
                 let fields = match expected {
                     Type::Record(id) => tuple_fields(id),
                     _ => None,
-                }
-                .ok_or("type mismatch: a tuple is not expected here")?;
-                if fields.len() != items.len() {
-                    return Err(format!(
-                        "type mismatch: expected a tuple of {} items, found {}",
-                        fields.len(),
-                        items.len()
-                    ));
-                }
+                };
+                let Some(fields) = fields else {
+                    return Err(self.mismatch(self.value_type(expr)?, expected));
+                };
+                tuple_size(&fields, items)?;
                 for (item, field) in items.iter().zip(fields) {
                     self.expr(item, field, loans)?;
                 }
@@ -13090,7 +13166,7 @@ impl<'a> Checker<'a> {
     fn walked(&self, path: &str, walk: Walk) -> Result<Option<Type>, String> {
         let (_, ty) = self.place(path)?;
         if walk == Walk::Items {
-            return Ok(map_value(ty).and(ty.container()));
+            return Ok(map_items(ty).and(ty.container()));
         }
         if is_string(ty) {
             return Ok(Some(Type::List(Elem::Str)));

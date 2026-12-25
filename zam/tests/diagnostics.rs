@@ -368,7 +368,7 @@ const REAL_SOURCE_CODES: &[(&str, &str, &str)] = &[
         "name",
     ),
     (
-        "fn main():\n    let m: {bool: i64} = {}\n",
+        "fn main():\n    let m: {string: thing} = {}\n",
         "ZM900",
         "unsupported",
     ),

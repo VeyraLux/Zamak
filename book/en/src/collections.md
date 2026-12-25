@@ -304,7 +304,7 @@ As in Python, `len(grid[0])`, `sum(grid[1])`, and `7 in grid[1]` read an inner l
 
 ## Maps
 
-A map `{K: V}` stores values by key. Keys are `i64` or `string`, and maps remember the order in which keys were inserted:
+A map `{K: V}` stores values by key. A key is a string, a number, a boolean, or a tuple of them, and maps remember the order in which keys were inserted:
 
 ```zamak
 fn main():
@@ -374,9 +374,39 @@ fn main():
 {'a': ['apple', 'avocado'], 'b': ['banana', 'blueberry'], 'c': ['cherry']}
 ```
 
+### Use tuples as keys
+
+A tuple makes a key out of several values, such as a row and a column. `board[1, 2]` is short for `board[(1, 2)]`, as in Python:
+
+```zamak
+fn main():
+    let mut board: {(i64, i64): string} = {}
+    board[(0, 0)] = "x"
+    board[1, 2] = "o"
+    println(board)
+    println((1, 2) in board, (2, 1) in board)
+
+    for r, c in board:
+        println(r, c)
+
+    for (r, c), mark in board.items():
+        println(mark, "at row", r)
+```
+
+```text
+{(0, 0): 'x', (1, 2): 'o'}
+True False
+0 0
+1 2
+x at row 0
+o at row 1
+```
+
+With one loop variable you get each key, and with two you get the parts of each key. A list or a struct can't be a key, because it can change; use a tuple of its values, such as `(p.x, p.y)`.
+
 ## Sets
 
-A set holds values without duplicates, and checking whether a value is in it is fast. Write a literal as `{1, 2, 3}` and the type as `{i64}` or `{string}`:
+A set holds values without duplicates, and checking whether a value is in it is fast. It holds the same types that a map takes as keys. Write a literal as `{1, 2, 3}` and the type as `{i64}`, `{string}`, or `{(i64, i64)}`:
 
 ```zamak
 fn main():
@@ -458,6 +488,6 @@ Use a tuple for a short-lived group, such as several return values. When the gro
 
 - A set `{1, 2, 3}` holds values without duplicates; its type is `{i64}`.
 - `[T]` is a growable list. Indexes start at 0, negative indexes count from the end, and out-of-range indexes stop the program.
-- `{K: V}` is a map with `i64` or `string` keys that keeps insertion order.
+- `{K: V}` is a map that keeps insertion order. Its keys are strings, numbers, booleans, or tuples of them.
 - `(A, B)` is a tuple; unpack it with `let (a, b) = ...`. Tuples compare item by item, so `key=fn(p): (p.age, p.name)` sorts by age, then name.
 - `for x in &mut xs` changes elements in place.

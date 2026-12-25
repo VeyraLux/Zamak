@@ -684,7 +684,6 @@ fn classify(message: &str) -> (&'static str, &'static str, Option<&'static str>)
                 || message.contains("needs at least one method")
                 || message.contains("cannot have type parameters"))
         || message.contains("a bound names an interface")
-        || message.contains("unsupported set literal")
     {
         return (
             "ZM200",
@@ -702,6 +701,9 @@ fn classify(message: &str) -> (&'static str, &'static str, Option<&'static str>)
             "type",
             Some("get C handles from an extern fn and share them as &value"),
         );
+    }
+    if message.contains("unsupported set literal") || message.contains("unsupported map key type") {
+        return ("ZM200", "type", None);
     }
     if message.contains("no closing quote on its line") {
         return ("ZM110", "syntax", None);

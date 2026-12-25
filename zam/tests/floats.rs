@@ -127,7 +127,7 @@ fn checker_rejects_float_misuse() {
         ),
         ("println(f64(1.5))", "type mismatch"),
         ("for i in 0..2.5: pass", "mismatch"),
-        ("let m: {f64: i64} = {}", "unsupported map key type"),
+        ("let m: {[f64]: i64} = {}", "unsupported map key type"),
         ("let x = 1.5e", "expected digits in the f64 exponent"),
         ("let x = 1e400", "f64 literal is out of range"),
         (

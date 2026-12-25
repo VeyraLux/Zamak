@@ -27,7 +27,7 @@ fn greet(name: string) -> string:
 | 字符串 | `string` | UTF-8，下标按字符算 |
 | 字节 | `bytes` | `b"..."`，下标得 0–255 的整数 |
 | 列表 | `[T]` | 可增长 |
-| 字典 | `{K: V}` | 插入顺序，键是 `i64` 或 `string` |
+| 字典 | `{K: V}` | 插入顺序，键是 `i64`、`f64`、`bool`、`string` 或它们的元组 |
 | 集合 | `{K}` | `{1, 2}`，值是 `i64` 或 `string` |
 | 元组 | `(i64, string)` | 多返回值 |
 | 结构体 | `struct Point:` | 字段逐行声明 |

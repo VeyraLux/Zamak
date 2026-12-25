@@ -27,7 +27,7 @@ See [Variables and types](variables.md) and [Control flow](control-flow.md).
 | String | `string` | UTF-8, indexes count characters |
 | Bytes | `bytes` | `b"..."`, indexes give integers 0–255 |
 | List | `[T]` | Growable |
-| Dictionary | `{K: V}` | Insertion order; keys are `i64` or `string` |
+| Dictionary | `{K: V}` | Insertion order; keys are `i64`, `f64`, `bool`, `string`, or a tuple of them |
 | Set | `{K}` | `{1, 2}`; values are `i64` or `string` |
 | Tuple | `(i64, string)` | Multiple return values |
 | Struct | `struct Point:` | Fields declared one per line |

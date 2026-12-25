@@ -62,7 +62,7 @@
   },
   {
     "id": "unsupported-feature",
-    "source": "fn main():\n    let m: {bool: i64} = {}\n",
+    "source": "fn main():\n    let m: {string: thing} = {}\n",
     "expected_code": "ZM900",
     "patches": [],
     "expected_output": ""

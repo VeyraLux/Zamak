@@ -1,7 +1,7 @@
 //! 复合值（字符串、结构体、枚举、列表、字典）的深复制、相等与打印。
 //! 每种类型生成四个 C 函数：`copyX`（深复制）、`eqX`（逐项相等）、`showX`（追加文本）、
 //! `textX`（返回新字符串）。一个目标文件只要用到其中任何一种，就为它的全部结构体与容器生成。
-use super::{ctype, list_suffix, map_name};
+use super::{ctype, key_pointer, list_suffix, map_name};
 use crate::compiler::{
     compared_by_items, item_order, own_comparison, record_id, tuple_fields, tuple_id, Elem,
     ItemOrder, Module, Type,
@@ -396,7 +396,7 @@ fn list(elem: Elem, protos: &mut String, defs: &mut String) {
 /// 字典按插入顺序复制与显示；相等与顺序无关（同 Python 的 dict）：条目数相同、每个键的值相等。
 fn map(key: Elem, value: Elem, protos: &mut String, defs: &mut String) {
     let m = map_name(key, value);
-    let key_arg = if key == Elem::Str {
+    let key_arg = if key_pointer(key) {
         "&e->key"
     } else {
         "e->key"
