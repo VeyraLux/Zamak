@@ -752,7 +752,7 @@ fn plain_values_fill_option_positions() {
     let case = Case::new("expressions", "auto-some");
     assert_eq!(
         stdout(&case.run(include_str!("../../examples/values/optional.zm"))),
-        "Ada <ada@example.com>, 36\nLin, 29\nKai <kai@example.com>\nOption.Some(1)\nOption.None\n165 from 3 entries\nOption.Some(2.0)\n"
+        "Ada <ada@example.com>, 36\nLin, 29\nKai <kai@example.com>\n1\nNone\n165 from 3 entries\n2.0\n"
     );
     let source = r#"struct P:
     x: i64
@@ -798,7 +798,7 @@ fn main():
 "#;
     assert_eq!(
         stdout(&case.run(source)),
-        "Option.Some(7)\nOption.Some(4) Option.None\nOption.Some(8) Option.None\n5 3\n5 0\nzam world\nTrue False\nOption.Some(P(x=4))\n('t', Option.Some(2))\n"
+        "7\n4 None\n8 None\n5 3\n5 0\nzam world\nTrue False\nP(x=4)\n('t', 2)\n"
     );
     // Never wrapped: a borrowed list (it would need a copy), `==` (a comparison never quietly
     // means something else), a value of another type, and a `&Option[T]` parameter.
@@ -832,18 +832,35 @@ fn main():
     }
 }
 
+/// Option 显示成里面的值或者 None，同 Python；嵌套的 Option 看得出是哪一层没有值。
+#[test]
+fn an_option_prints_as_its_value() {
+    let case = Case::new("expressions", "option-text");
+    let output = case.run("struct P:\n    name: Option[string]\n    size: Option[f64]\nfn main():\n    let d = {\"a\": \"it's\", \"b\": \"\"}\n    print(d.get(\"a\"), d.get(\"b\"), d.get(\"c\"), sep=\"|\")\n    print(str(d.get(\"a\")) + \"!\", f\"{d.get(\"a\")} {d.get(\"c\")}\")\n    print([d.get(k) for k in [\"a\", \"b\", \"c\"]], (d.get(\"a\"), 1), {\"k\": d.get(\"c\")})\n    print(P(\"x\", 2), P(None, None))\n");
+    // CPython 3.13 的输出。
+    assert_eq!(
+        stdout(&output),
+        "it's||None\nit's! it's None\n[\"it's\", '', None] (\"it's\", 1) {'k': None}\nP(name='x', size=2.0) P(name=None, size=None)\n"
+    );
+    let output = case.run("fn main():\n    let none: Option[i64] = None\n    let a: Option[Option[i64]] = none\n    let b: Option[Option[i64]] = None\n    let c: Option[Option[i64]] = Option.Some(Option.Some(1))\n    print([a, b, c])\n");
+    assert_eq!(
+        stdout(&output),
+        "[Option.Some(None), None, Option.Some(1)]\n"
+    );
+}
+
 #[test]
 fn generic_structs_enums_and_option() {
     let case = Case::new("expressions", "generic-types");
     assert_eq!(
         stdout(&case.run(include_str!("../../examples/values/generic_types.zm"))),
-        "Pair(first='one', second=1)\nOption.Some('b')\nOption.Some('a')\nOption.None\n2\nbob is at 1\nOption.None\n"
+        "Pair(first='one', second=1)\nb\na\nNone\n2\nbob is at 1\nNone\n"
     );
     // 期望类型决定 `None` 的类型实参：赋值、push、实参、if 表达式、嵌套。
     let source = "enum Maybe[T]:\n    Some(value: T)\n    Nothing\n\n    fn or_else(self, fallback: T) -> T:\n        match self:\n            Some(v): copy(v)\n            Nothing: fallback\n\nfn show(m: Maybe[i64]): println(m.or_else(-1))\n\nfn main():\n    let mut x: Maybe[i64] = Maybe.Some(1)\n    x = Maybe.Nothing\n    println(x)\n    let mut xs: [Maybe[string]] = []\n    xs.push(Maybe.Nothing)\n    xs.push(Maybe.Some(\"a\"))\n    println(xs)\n    show(Maybe.Nothing)\n    show(Maybe.Some(7))\n    let v: Maybe[f64] = if xs.len() > 1: Maybe.Some(0.5) else: Maybe.Nothing\n    println(v)\n    let r: Maybe[Maybe[i64]] = Maybe.Some(Maybe.Nothing)\n    let want: Maybe[Maybe[i64]] = Maybe.Some(Maybe.Nothing)\n    println(r == want)\n    let o: Option[bool] = Option.Some(true)\n    println(copy(&o))\n";
     assert_eq!(
         stdout(&case.run(source)),
-        "Maybe.Nothing\n[Maybe.Nothing, Maybe.Some('a')]\n-1\n7\nMaybe.Some(0.5)\nTrue\nOption.Some(True)\n"
+        "Maybe.Nothing\n[Maybe.Nothing, Maybe.Some('a')]\n-1\n7\nMaybe.Some(0.5)\nTrue\nTrue\n"
     );
     // 跨模块：泛型类型、它的方法和返回泛型类型的函数。
     let project = case.path("project");
@@ -870,7 +887,7 @@ fn generic_structs_enums_and_option() {
         .env("ZAMAK_LANG", "en")
         .output()
         .unwrap();
-    assert_eq!(stdout(&output), "x\n2\nOption.Some(1)\n");
+    assert_eq!(stdout(&output), "x\n2\n1\n");
     let header = "enum Maybe[T]:\n    Some(value: T)\n    Nothing\n\nstruct Plain:\n    a: i64\n\nfn main():\n    ";
     for (body, message) in [
         (

@@ -81,7 +81,7 @@ fn main() -> !string:
     );
     assert_eq!(
         stdout(&output),
-        "too big: 5\n2\nthis thread was already joined\nsizes differ\n2\nthe queue is closed\nOption.Some([1, 2])\nOption.Some([3])\nOption.None\nTrue\n"
+        "too big: 5\n2\nthis thread was already joined\nsizes differ\n2\nthe queue is closed\n[1, 2]\n[3]\nNone\nTrue\n"
     );
 }
 

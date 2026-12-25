@@ -9,6 +9,7 @@ and this file is the source for the text of each GitHub release.
 
 ### Breaking changes
 
+- **An `Option` prints as the value inside or `None`**, as in Python: `print(d.get("a"))` shows `1` or `None`, and a list shows `[1, None]`. They used to print as `Option.Some(1)` and `Option.None`. The outer layer of a nested `Option` still shows, as in `Option.Some(None)`.
 - **`math.floor`, `math.ceil`, and `math.trunc` return an `i64`**, as in Python, so `xs[math.floor(x)]` works and `print(math.floor(2.5))` prints `2`. A value outside the `i64` range stops the program. Where you need an `f64`, write `float(math.floor(x))`.
 - **`std/math` stops where Python raises an error.** `math.sqrt(-1)`, `math.log(0)`, `math.asin(2)`, `math.exp(1000)`, and similar calls used to return `nan` or `inf`. The message says which argument is wrong.
 - **`s.split("")` stops the program, and `s.replace("", x)` puts `x` before every character and at the end**, as in Python. `split` used to return the whole string as one item, and `replace` used to return it unchanged. For the characters of a string, write `list(s)`.
@@ -500,6 +501,7 @@ this preview.
 
 ### 不兼容
 
+- **`Option` 打印成里面的值或者 `None`**，同 Python：`print(d.get("a"))` 显示 `1` 或 `None`，列表显示 `[1, None]`。以前显示 `Option.Some(1)` 和 `Option.None`。嵌套的 `Option` 仍然显示外面那层，例如 `Option.Some(None)`。
 - **`math.floor`、`math.ceil`、`math.trunc` 返回 `i64`**，同 Python：`xs[math.floor(x)]` 可以直接写，`print(math.floor(2.5))` 打印 `2`。超出 `i64` 范围时程序停下。需要 `f64` 时写 `float(math.floor(x))`。
 - **Python 会报错的地方，`std/math` 会让程序停下。** `math.sqrt(-1)`、`math.log(0)`、`math.asin(2)`、`math.exp(1000)` 这类调用以前给出 `nan` 或 `inf`，现在会说明哪个参数不对。
 - **`s.split("")` 会让程序停下，`s.replace("", x)` 在每个字符前和末尾各放一个 `x`**，同 Python。以前 `split` 把整个字符串当成一项，`replace` 原样返回。要取出每个字符，写 `list(s)`。

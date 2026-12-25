@@ -542,8 +542,8 @@ fn sqlite_stores_and_reads_structs_exactly() {
         stdout(&output),
         concat!(
             "2\n",
-            "1 milk pinned=False body=Option.Some('2 L')\n",
-            "2 rent pinned=True body=Option.None\n",
+            "1 milk pinned=False body=2 L\n",
+            "2 rent pinned=True body=None\n",
             "updated 1\n",
             "2\n",
             "9007199254740993\n",
@@ -573,8 +573,8 @@ fn cli_reads_options_from_struct_fields() {
     assert_eq!(
         stdout(&output),
         concat!(
-            "all=True dry=False due=Option.None tag=['a', 'b'] count=3 ratio=Option.None args=['x', 'y']\n",
-            "all=False dry=True due=Option.Some('2026-11-01') tag=[] count=7 ratio=Option.Some(0.5) args=['--not-an-option']\n",
+            "all=True dry=False due=None tag=['a', 'b'] count=3 ratio=None args=['x', 'y']\n",
+            "all=False dry=True due=2026-11-01 tag=[] count=7 ratio=0.5 args=['--not-an-option']\n",
             "error: --count needs a whole number, not abc\n",
             "error: --count is required\n",
             "error: --count is given more than once\n",
@@ -624,7 +624,7 @@ fn json_converts_structs_lists_maps_options_and_enums() {
         concat!(
             "[{\"id\": 1, \"text\": \"write\", \"done\": false, \"tags\": [\"work\"], \"due\": \"2026-11-01\", \"shape\": {\"type\": \"Circle\", \"r\": 1.5}, \"scores\": {\"a\": 1}}, {\"id\": 2, \"text\": \"milk\", \"done\": true, \"tags\": [], \"due\": null, \"shape\": \"Empty\", \"scores\": {}}]\n",
             "True\n",
-            "Task(id=3, text='x', done=False, tags=['a', 'b'], due=Option.None, shape=Shape.Rect(2.0, 3.0), scores={})\n",
+            "Task(id=3, text='x', done=False, tags=['a', 'b'], due=None, shape=Shape.Rect(2.0, 3.0), scores={})\n",
             "error: [0].tags[1]: the JSON value is not a string\n",
             "error: [0].id: the JSON number 1.5 is not an integer\n",
             "error: [0].shape.h: missing\n",

@@ -350,7 +350,7 @@ fn matching_a_call_result_owns_the_payload() {
     let output = run(include_str!("../../examples/values/match_owned.zm"));
     assert_eq!(
         String::from_utf8_lossy(&output.stdout).replace("\r\n", "\n"),
-        "['a', 'b']\n2\n[Job(id=4, tags=['x'])]\n['a']\nOption.Some(Job(id=5, tags=['a']))\n",
+        "['a', 'b']\n2\n[Job(id=4, tags=['x'])]\n['a']\nJob(id=5, tags=['a'])\n",
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );

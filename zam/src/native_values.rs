@@ -3,8 +3,8 @@
 //! `textX`（返回新字符串）。一个目标文件只要用到其中任何一种，就为它的全部结构体与容器生成。
 use super::{ctype, key_pointer, list_suffix, map_name};
 use crate::compiler::{
-    compared_by_items, item_order, own_comparison, record_id, tuple_fields, tuple_id, Elem,
-    ItemOrder, Module, Type,
+    compared_by_items, item_order, option_inner, own_comparison, record_id, tuple_fields, tuple_id,
+    Elem, ItemOrder, Module, Type,
 };
 use std::collections::BTreeSet;
 
@@ -206,13 +206,24 @@ pub fn text_call(ty: Type, ptr: &str) -> String {
 }
 
 fn shared(ty: Type, protos: &mut String, defs: &mut String, body: (String, String, String)) {
+    shared_text(ty, protos, defs, body, "");
+}
+
+/// `text` 是单独打印时和 `showX` 不同的情况：先处理好，提前返回。
+fn shared_text(
+    ty: Type,
+    protos: &mut String,
+    defs: &mut String,
+    body: (String, String, String),
+    text: &str,
+) {
     let t = ctype(ty);
     protos.push_str(&format!(
         "static {t} copy{t}({t} *p);\nstatic int eq{t}({t} *a, {t} *b);\nstatic void show{t}(S *out, {t} *p);\nstatic S text{t}({t} *p);\n"
     ));
     let (copy_body, eq_body, show_body) = body;
     defs.push_str(&format!(
-        "static {t} copy{t}({t} *p) {{ {copy_body} }}\nstatic int eq{t}({t} *a, {t} *b) {{ {eq_body} }}\nstatic void show{t}(S *out, {t} *p) {{ {show_body} }}\nstatic S text{t}({t} *p) {{ S out = {{0}}; show{t}(&out, p); return out; }}\n"
+        "static {t} copy{t}({t} *p) {{ {copy_body} }}\nstatic int eq{t}({t} *a, {t} *b) {{ {eq_body} }}\nstatic void show{t}(S *out, {t} *p) {{ {show_body} }}\nstatic S text{t}({t} *p) {{ S out = {{0}}; {text}show{t}(&out, p); return out; }}\n"
     ));
 }
 
@@ -344,6 +355,26 @@ fn record(module: &Module, name: &str, protos: &mut String, defs: &mut String) {
         eq_body.push_str("return 1;");
     }
     copy_body.push_str("return out;");
+    // Option 显示成里面的值或者 `None`，同 Python；单独打印字符串时不加引号。里面还是 Option 时照旧写
+    // `Option.Some(None)`，否则分不清是哪一层没有值。
+    let mut alone = String::new();
+    if let Some(inner) = option_inner(Type::Record(id)) {
+        let (_, value, _) = structure.variants[0];
+        if option_inner(inner).is_none() {
+            show_body = format!(
+                "if (p->m0) {{ {} }} else {{ {} }}",
+                text("out", "None"),
+                show(inner, "out", &format!("&p->m{value}"))
+            );
+        } else {
+            show_body = show_body.replacen(&text("out", "Option.None"), &text("out", "None"), 1);
+        }
+        if inner == Type::Owned {
+            alone = format!(
+                "if (!p->m0) {{ zam_append(&out, p->m{value}.data, p->m{value}.len); return out; }} "
+            );
+        }
+    }
     // 定义了 `fn __str__(&self) -> string` 的结构体或枚举：显示文本由它决定，println、str() 和
     // f"{x}" 都用它（同 Python）。方法的定义在函数原型之后，这里先声明一次。
     if let Some(symbol) = custom_text(module, name) {
@@ -355,11 +386,12 @@ fn record(module: &Module, name: &str, protos: &mut String, defs: &mut String) {
         let call = method_call(&method, Type::Record(id), "a", "b", protos);
         eq_body = format!("return {call};");
     }
-    shared(
+    shared_text(
         Type::Record(id),
         protos,
         defs,
         (copy_body, eq_body, show_body),
+        &alone,
     );
 }
 

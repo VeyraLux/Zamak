@@ -199,7 +199,7 @@ else:
 - A function that can fail declares `-> T!string` (returns T or an error message) or `-> !string` (only fails).
 - `fail "message"` returns an error. Interpolation works: `fail f"bad line {n}"`.
 - `call()?` returns the error to the caller (the current function must also be declared `!string`).
-- `None` is short for `Option.None`: `return None`, `let mut best: Option[i64] = None`, `x is None`, `x is not None`.
+- `None` is short for `Option.None`, and an `Option` prints as the value inside or `None`: `return None`, `let mut best: Option[i64] = None`, `x is None`, `x is not None`.
 - `call() catch e: value` uses `value` when the call fails, as in `let port = int(text) catch e: 8080` or `let home = env.var("HOME") catch e: "unknown"`; the value must be a single expression on the same line.
 - `call() catch e:` followed by an indented block handles the error in place; `e` is the error value. When the call's value is used (`let v = f() catch e:`), the block must end every path with `return` or `fail` (or `break`/`continue` inside a loop). When the call has no value or stands alone as a statement, the program continues after the block.
 - The error type can also be a struct or an enum: `fn parse(t: &string) -> i64!ParseError`, `fail ParseError.Empty`, and `match e:` inside `catch`. `?` only passes an error to a function with the same error type; convert others in a `catch` block.

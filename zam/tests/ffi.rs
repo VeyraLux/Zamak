@@ -188,10 +188,7 @@ fn c_handles_are_closed_exactly_once() {
     );
     let output = zam(&["run", plain.to_str().unwrap()], &cache);
     assert!(output.status.success(), "{}", stderr(&output));
-    assert_eq!(
-        stdout(&output),
-        "30\n3\n3\n7\nOption.Some(Box(<C handle>))\n"
-    );
+    assert_eq!(stdout(&output), "30\n3\n3\n7\nBox(<C handle>)\n");
 
     // 写错的地方在检查阶段报错。
     for (source, message) in [

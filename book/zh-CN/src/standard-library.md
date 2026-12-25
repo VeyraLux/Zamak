@@ -408,8 +408,8 @@ fn main() -> !string:
 ```
 
 ```text
-1 milk False Option.Some('2 L')
-2 rent True Option.None
+1 milk False 2 L
+2 rent True None
 ```
 | 方法 | 作用 |
 | --- | --- |
@@ -456,7 +456,7 @@ fn main() -> !string:
 ```
 
 ```text
-True Option.None ['work', 'home'] 3 ['report.txt']
+True None ['work', 'home'] 3 ['report.txt']
 --count needs a whole number, not three
 ```
 | 字段类型 | 命令行上的写法 |

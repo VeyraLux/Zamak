@@ -392,7 +392,7 @@ fn main():
     let output = case.run(source);
     assert_eq!(
         stdout(&output),
-        "Option.Some(True)\nOption.Some('ok')\nPt(x=3, y=4)\nPt(x=3, y=4)\nPt(x=3, y=4)\nPt(x=5, y=6)\nPt(x=5, y=6)\nPt(x=3, y=4)\nPt(x=7, y=8)\nOption.Some(False)\n42\nPt(x=3, y=4)\nhi\n9\nPt(x=1, y=2)\nw\n"
+        "True\nok\nPt(x=3, y=4)\nPt(x=3, y=4)\nPt(x=3, y=4)\nPt(x=5, y=6)\nPt(x=5, y=6)\nPt(x=3, y=4)\nPt(x=7, y=8)\nFalse\n42\nPt(x=3, y=4)\nhi\n9\nPt(x=1, y=2)\nw\n"
     );
 
     let rejected = case.run("fn main():\n    let n = 1\n    let m = copy(&n)\n    println(m)\n");

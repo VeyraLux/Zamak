@@ -408,8 +408,8 @@ fn main() -> !string:
 ```
 
 ```text
-1 milk False Option.Some('2 L')
-2 rent True Option.None
+1 milk False 2 L
+2 rent True None
 ```
 | Method | What it does |
 | --- | --- |
@@ -456,7 +456,7 @@ fn main() -> !string:
 ```
 
 ```text
-True Option.None ['work', 'home'] 3 ['report.txt']
+True None ['work', 'home'] 3 ['report.txt']
 --count needs a whole number, not three
 ```
 | Field type | On the command line |

@@ -194,7 +194,7 @@ True True
 
 ### Plain values become Some
 
-Where an `Option[T]` is expected, you can give a `T` value, and it becomes `Option.Some(value)`, just as Python's `Optional[str]` takes a string. This works for arguments, struct fields, `let` with a type, return values, assignment, and the elements of lists and dicts:
+Where an `Option[T]` is expected, you can give a `T` value, and it becomes `Option.Some(value)`, just as Python's `Optional[str]` takes a string. This works for arguments, struct fields, `let` with a type, return values, assignment, and the elements of lists and dicts. Printing an `Option` shows the value or `None`:
 
 ```zamak
 struct Contact:
@@ -222,7 +222,7 @@ fn main():
 ```text
 Ada: ada@example.com
 Lin: no email
-Option.Some(1)
+1
 ```
 
 Two things aren't wrapped. A borrowed list, map, or struct, such as a `&[i64]` parameter, would have to be copied, so it stays an error. A comparison doesn't wrap either: write `x == Option.Some(5)`, not `x == 5`.

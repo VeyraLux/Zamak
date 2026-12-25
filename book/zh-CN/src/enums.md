@@ -194,7 +194,7 @@ True True
 
 ### 直接给值就是 Some
 
-要 `Option[T]` 的地方可以直接给 `T` 的值，它会变成 `Option.Some(值)`，就像 Python 的 `Optional[str]` 收字符串一样。参数、结构体字段、带类型的 `let`、返回值、赋值，以及列表和字典的元素都是这样：
+要 `Option[T]` 的地方可以直接给 `T` 的值，它会变成 `Option.Some(值)`，就像 Python 的 `Optional[str]` 收字符串一样。参数、结构体字段、带类型的 `let`、返回值、赋值，以及列表和字典的元素都是这样。打印 `Option` 时，显示里面的值或者 `None`：
 
 ```zamak
 struct Contact:
@@ -222,7 +222,7 @@ fn main():
 ```text
 Ada: ada@example.com
 Lin: no email
-Option.Some(1)
+1
 ```
 
 有两种情况不会自动包：借来的列表、字典和结构体（比如 `&[i64]` 参数）要复制才能放进去，所以仍然报错；比较也不会自动包，要写 `x == Option.Some(5)`，不能写 `x == 5`。
