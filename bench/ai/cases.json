@@ -197,11 +197,11 @@
   },
   {
     "id": "missing-import",
-    "source": "fn main():\n    let s = \"hi\"\n    println(string.byte_len(&s))\n",
+    "source": "fn main():\n    let s = \"hi\"\n    println(strings.byte_len(&s))\n",
     "expected_code": "ZM203",
     "expected_location": { "file": "main.zm", "line": 3, "column": 5 },
     "patches": [
-      { "find": "fn main():", "replace": "use std/string\n\nfn main():" }
+      { "find": "strings.byte_len", "replace": "string.byte_len" }
     ],
     "expected_output": "2\n"
   },
