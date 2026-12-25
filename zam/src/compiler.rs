@@ -5601,13 +5601,15 @@ pub fn format(source: &str) -> Result<String, String> {
     // 语句的范围：if 连同它的 elif/else，一直到下一条同层或更浅的语句之前。
     let end_of = |index: usize| {
         let depth = logical[index].depth;
-        let chain = logical[index].head == "if";
+        // 循环也能有 else（循环没有被 break 打断时执行）。
+        let chain = match logical[index].head.as_str() {
+            "if" => &["elif", "else"][..],
+            "for" | "while" => &["else"][..],
+            _ => &[],
+        };
         let mut end = index;
         for (k, line) in logical.iter().enumerate().skip(index + 1) {
-            if line.depth < depth
-                || (line.depth == depth
-                    && !(chain && matches!(line.head.as_str(), "elif" | "else")))
-            {
+            if line.depth < depth || (line.depth == depth && !chain.contains(&line.head.as_str())) {
                 break;
             }
             end = k;
@@ -5744,6 +5746,20 @@ struct Parser {
     mentions: BTreeSet<(usize, String)>,
     /// 这个文件自己定义的顶层函数：`zip`、`any` 之类重名时用自己的。
     own: BTreeSet<String>,
+    /// 正在解析的各层循环：后面跟着 `else` 的，记下“有没有 break”的隐藏变量和它用没用到。
+    loops: Vec<Option<(String, bool)>>,
+}
+
+/// 循环的 `else` 块；循环里有 break 时带上记着“break 过”的隐藏变量。
+type LoopElse = (Option<String>, Block);
+
+/// 没有 break 的循环后面的 `else` 块的条件：块总会执行，块里返回就是一定返回。用户写的
+/// `if true:` 不是这个样子，照旧按可能不执行算。
+fn always() -> Expr {
+    Expr::Unary('b', Box::new(Expr::Bool(true)))
+}
+pub fn is_always(condition: &Expr) -> bool {
+    matches!(condition, Expr::Unary('b', inner) if matches!(**inner, Expr::Bool(true)))
 }
 
 /// `a = b = 0`。
@@ -8291,6 +8307,7 @@ impl Parser {
                         unprefixed: Vec::new(),
                         mentions: BTreeSet::new(),
                         own: self.own.clone(),
+                        loops: Vec::new(),
                     };
                     let expr = inner
                         .expr()
@@ -8324,6 +8341,63 @@ impl Parser {
             ));
         }
         Ok(condition)
+    }
+    /// 当前这个循环（读到了块头的冒号）的循环体之后有没有 `else`。
+    fn loop_else(&self) -> bool {
+        let mut depth = 0;
+        let mut rest = self.tokens[self.position..].iter().peekable();
+        while let Some(token) = rest.next() {
+            match token {
+                Token::Indent => depth += 1,
+                Token::Dedent if depth <= 1 => {
+                    rest.next_if(|token| **token == Token::Newline);
+                    return rest.peek() == Some(&&Token::Word("else".into()));
+                }
+                Token::Dedent => depth -= 1,
+                Token::Newline if depth == 0 && rest.peek() != Some(&&Token::Indent) => {
+                    return rest.peek() == Some(&&Token::Word("else".into()));
+                }
+                _ => {}
+            }
+        }
+        false
+    }
+    /// 循环体，和后面的 `else` 块（同 Python，循环没有被 break 打断才执行）。
+    fn loop_suite(
+        &mut self,
+        imports: &[String],
+        result: Type,
+        header: &str,
+    ) -> Result<(Block, Option<LoopElse>), String> {
+        let flag = self.loop_else().then(|| (self.hidden("broke"), false));
+        self.loops.push(flag);
+        let nested = self.suite(imports, result, header);
+        let flag = self.loops.pop().flatten();
+        let nested = nested?;
+        let Some((flag, used)) = flag else {
+            return Ok((nested, None));
+        };
+        self.continues_with(&["else"]);
+        self.keyword("else");
+        let no_break = self.suite(imports, result, "else")?;
+        Ok((nested, Some((used.then_some(flag), no_break))))
+    }
+    /// 循环语句，带上它的 `else` 块：循环放进 `pending`，else 块成为它后面的 if。
+    fn looped(&mut self, looped: Instruction, no_break: Option<LoopElse>) -> Instruction {
+        let Some((flag, no_break)) = no_break else {
+            return looped;
+        };
+        let condition = match flag {
+            Some(flag) => {
+                let clear = Expr::Bool(false);
+                self.pending
+                    .push(Instruction::Let(flag.clone(), true, None, clear));
+                Expr::Unary('!', Box::new(Expr::Variable(flag)))
+            }
+            None => always(),
+        };
+        self.pending.push(looped);
+        Instruction::If(condition, no_break, Vec::new())
     }
     fn if_statement(&mut self, imports: &[String], result: Type) -> Result<Instruction, String> {
         let condition = self.condition("if")?;
@@ -8370,11 +8444,15 @@ impl Parser {
                         .into(),
                 )
             }
-            Some(Token::Word(word)) if word == "elif" || word == "else" => {
-                return Err(format!(
-                    "unexpected {word}: it must follow an if block at the same indentation"
-                ))
+            Some(Token::Word(word)) if word == "elif" => {
+                return Err(
+                    "unexpected elif: it must follow an if block at the same indentation".into(),
+                )
             }
+            Some(Token::Word(word)) if word == "else" => return Err(
+                "unexpected else: it must follow an if, for or while block at the same indentation"
+                    .into(),
+            ),
             _ => {}
         }
         Ok(Some(if self.keyword("if") {
@@ -8383,16 +8461,16 @@ impl Parser {
             self.match_statement(imports, result)?
         } else if self.keyword("while") {
             let condition = self.condition("while")?;
-            let nested = self.suite(imports, result, "while")?;
-            Instruction::While(condition, nested)
+            let (nested, no_break) = self.loop_suite(imports, result, "while")?;
+            self.looped(Instruction::While(condition, nested), no_break)
         } else if self.keyword("for") {
             let (target, source) = self.loop_head(false)?;
-            let nested = self.suite(imports, result, "for")?;
+            let (nested, no_break) = self.loop_suite(imports, result, "for")?;
             // 循环体先解析完再登记隐藏变量，免得被循环体里的第一条语句拿走。
             let mut before = Vec::new();
             let looped = self.walk(target, source, nested, position, &mut before)?;
             self.pending.extend(before);
-            looped
+            self.looped(looped, no_break)
         } else if self.peek() == Some(&Token::Word("fn".into()))
             && matches!(self.tokens.get(self.position + 1), Some(Token::Word(_)))
         {
@@ -8427,6 +8505,11 @@ impl Parser {
                 Expr::Lambda(params, Some(function.result), function.body),
             )
         } else if self.keyword("break") {
+            if let Some(Some((flag, used))) = self.loops.last_mut() {
+                *used = true;
+                let set = Instruction::Assign(flag.clone(), Expr::Bool(true));
+                self.pending.push(set);
+            }
             Instruction::Break
         } else if self.keyword("continue") {
             Instruction::Continue
@@ -9121,6 +9204,7 @@ pub fn parse(source: &str) -> Result<Module, String> {
         unprefixed: Vec::new(),
         mentions,
         own,
+        loops: Vec::new(),
     };
     let result = (|| {
         let mut module = Module {
@@ -12964,7 +13048,7 @@ impl<'a> Checker<'a> {
                             binding.live && yes_state[name].live
                         };
                     }
-                    returned = yes_returns && no_returns;
+                    returned = yes_returns && (no_returns || is_always(condition));
                 }
                 Instruction::While(condition, nested) => {
                     let before = self.locals.clone();

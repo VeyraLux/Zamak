@@ -5,7 +5,7 @@ Zamak 尽可能沿用 Python 的名字和规则。这篇附录列出哪些与 Py
 ## 与 Python 相同
 
 - 缩进界定代码块，`#` 开始注释。
-- `if`、`elif`、`else`、`while`、`for x in xs`、`for i in range(n)`、`break`、`continue` 和 `pass`。
+- `if`、`elif`、`else`、`while`、`for x in xs`、`for i in range(n)`、`break`、`continue` 和 `pass`。循环后面的 `else` 在没有 `break` 时执行。
 - `and`、`or`、`not`、`in`、`not in` 和 `a if cond else b`。`0`、`""` 和空容器为假，`name or "guest"` 得到两个值之一。
 - 连续比较：`0 <= i < len(xs)`。
 - 一次给几个变量赋值：`a, b = b, a + b`、`xs[i], xs[j] = xs[j], xs[i]`。

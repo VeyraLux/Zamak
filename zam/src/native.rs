@@ -8701,7 +8701,7 @@ impl<'a> Generator<'a> {
                         (false, true) => self.moved_out = after_yes,
                         _ => self.moved_out.retain(|c| after_yes.contains(c)),
                     }
-                    returned = yes_returns && no_returns;
+                    returned = yes_returns && (no_returns || crate::compiler::is_always(condition));
                 }
                 Instruction::Match(scrutinee, arms) => {
                     let id = self.scrutinee_id(scrutinee);

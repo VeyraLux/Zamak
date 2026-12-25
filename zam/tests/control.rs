@@ -66,6 +66,98 @@ fn for_ranges_run_once_per_counter_and_reject_misuse() {
     }
 }
 
+/// 循环的 `else`：没有 break 才执行，break 只算本层循环的；示例的输出和 CPython 逐字核对过。
+#[test]
+fn else_runs_when_a_loop_ends_without_break() {
+    let case = Case::new("control", "loop-else");
+    for (source, expected) in [
+        (
+            include_str!("../../examples/control/loop_else.zm"),
+            "2 is prime\n3 is prime\n4 = 2 * 2\n5 is prime\n6 = 2 * 3\n7 is prime\n8 = 2 * 4\n9 = 3 * 3\nnobody is waiting\n7 13\n",
+        ),
+        (
+            r#"
+fn kind(n: i64) -> string:
+    for d in range(2, n):
+        if n % d == 0:
+            break
+    else:
+        return "prime"
+    return "composite"
+
+fn main():
+    print(kind(7), kind(8))
+    # else 里的 break 和 continue 归外层循环；内层的 break 不影响外层的 else。
+    for a in range(4):
+        for b in range(3):
+            if a * b == 4:
+                break
+        else:
+            print("no break for", a)
+            continue
+        print("break at", a)
+        break
+    else:
+        print("never printed")
+    for a in range(2):
+        for b in [1, 2]:
+            match b:
+                1: break
+                _: print("never printed")
+        print("a", a)
+    else:
+        print("outer else")
+    # 临时的来源、写在一行里的块、属于 if 的 else。
+    for part in "a,b,c".split(","):
+        if part == "z": break
+    else: print("no z")
+    if True:
+        for x in range(2):
+            print(x)
+    else:
+        print("never printed")
+    # catch 块里的 break 也算。
+    for text in ["1", "x", "3"]:
+        let n = int(text) catch e: break
+        print(n)
+    else:
+        print("never printed")
+"#,
+            "prime composite\nno break for 0\nno break for 1\nbreak at 2\na 0\na 1\nouter else\nno z\n0\n1\n1\n",
+        ),
+    ] {
+        let output = case.run(source);
+        assert_eq!(
+            String::from_utf8_lossy(&output.stdout).replace("\r\n", "\n"),
+            expected,
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+    for (source, error) in [
+        (
+            "fn main():\n    print(1)\n    else:\n        print(2)",
+            "unexpected else: it must follow an if, for or while block at the same indentation",
+        ),
+        (
+            "fn main():\n    for i in range(3):\n        print(i)\n    elif True:\n        print(2)",
+            "unexpected elif: it must follow an if block at the same indentation",
+        ),
+        (
+            "fn f() -> i64:\n    for i in range(3):\n        if i == 1:\n            break\n    else:\n        return 1\nfn main():\n    print(f())",
+            "return value",
+        ),
+    ] {
+        let result = case.run(source);
+        assert!(!result.status.success(), "accepted {source}");
+        assert!(
+            String::from_utf8_lossy(&result.stderr).contains(error),
+            "{source}: {}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+    }
+}
+
 #[test]
 fn control_flow_and_path_ownership() {
     let root = std::env::temp_dir().join(format!("zam-control-{}", std::process::id()));

@@ -188,7 +188,7 @@ else:
 - Conditions follow Python: `0`, `0.0`, `""` and empty lists, maps and sets are false; a struct uses `__bool__` or `__len__`. `name or "guest"` and `xs and ys` give one of the two values (same type on both sides); `bool(x)` gives a `bool`. An `Option`, a tuple or a plain struct in a condition is an error; test an `Option` with `x is None` / `x is not None`. A single `=` in a condition is an error. There is no `else if`; write `elif`.
 - Comparisons chain: `0 <= i < len(xs)`; the middle value is evaluated once.
 - To choose a value, write `let v = a if c else b` (as in Python) or `let v = if c: a elif d: b else: e`; it needs `else`, and each branch is a single expression.
-- `while cond:`, `break`, `continue`.
+- `while cond:`, `break`, `continue`. An `else:` after a `for` or `while` loop runs if there was no `break`, as in Python.
 - `for i in range(n):`, `range(a, b)`, `range(a, b, step)` and `a..b` iterate integers up to but not including the end. `for x in xs:` is the same as `for x in &xs:` (it borrows, it does not move).
 - Python's loop helpers work: `enumerate(xs)`, `enumerate(xs, 1)`, `zip(xs, ys)`, `reversed(xs)`, `d.items()`, `for a, b in pairs:` and `for i, (a, b) in enumerate(pairs):`. `zip` and `reversed` take lists; for a string write `list(s)`. `for i, x in xs:` over a list is an error: write `enumerate(xs)`. `for k in map:` iterates keys in insertion order.
 - Comprehensions: `[f(x) for x in xs if x > 0]`, `{k: v for ...}`, `{x for ...}`, several `for`/`if`, and generator arguments: `sum(x * x for x in xs)`, `any(...)`, `all(...)`, `", ".join(...)`. `list(...)`, `set(...)`, `dict(zip(ks, vs))` store what a loop would give. `?` inside one leaves the function. String elements/keys are read-only borrows.

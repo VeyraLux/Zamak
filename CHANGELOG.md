@@ -24,6 +24,7 @@ and this file is the source for the text of each GitHub release.
 
 ### New
 
+- **`else` after a loop** runs when the loop ends without `break`, as in Python: `for d in range(2, n): ... else: print(n, "is prime")`.
 - **Lists compare with `<`, and `in`, `index`, `count`, `remove`, `sort`, `sorted`, `min`, and `max` work on lists of tuples, lists, and structs:** `(r, c) not in seen`, `[1, 2] < [1, 3]`, `sorted([[2], [1, 5]])`. Searching compares with `==` and sorting with `<`, so structs that define `__lt__` sort without a key.
 - **`+` joins lists, and `*` repeats lists and strings:** `xs + ys`, `[0] * n`, `"-" * 20`, `qsort(left) + [pivot] + qsort(right)`. `xs += ys` makes `xs` longer in place, and it and `xs.extend(ys)` leave `ys` usable when the elements are numbers, strings, or tuples of them; `extend` used to move `ys` every time. `[[0] * w] * h` is an error that asks for `[[0] * w for _ in range(h)]`, because in Python every row would be the same list.
 - **Slices take a step:** `xs[::2]`, `s[::-1]`, `xs[8:2:-2]`, with Python's rules for negative steps and out-of-range bounds. Slices also work on an element, such as `grid[0][1:]`, and on literals: `"abc"[::-1]`, `["no", "yes"][n]`. A step of 0 stops the program.
@@ -486,6 +487,7 @@ this preview.
 
 ### 新增
 
+- **循环后面可以写 `else`**，循环没有被 `break` 打断时执行，同 Python：`for d in range(2, n): ... else: print(n, "is prime")`。
 - **列表可以用 `<` 比较，`in`、`index`、`count`、`remove`、`sort`、`sorted`、`min`、`max` 可以用在元组、列表和结构体的列表上：** `(r, c) not in seen`、`[1, 2] < [1, 3]`、`sorted([[2], [1, 5]])`。查找用 `==` 比较，排序用 `<` 比较，所以定义了 `__lt__` 的结构体不用 key 就能排序。
 - **`+` 拼接列表，`*` 重复列表和字符串：** `xs + ys`、`[0] * n`、`"-" * 20`、`qsort(left) + [pivot] + qsort(right)`。`xs += ys` 原地加长 `xs`；元素是数字、字符串或由它们组成的元组时，它和 `xs.extend(ys)` 之后 `ys` 照样能用，以前 `extend` 一律把 `ys` 移走。`[[0] * w] * h` 会报错，让你写 `[[0] * w for _ in range(h)]`，因为在 Python 里每一行都是同一个列表。
 - **切片可以写步长：** `xs[::2]`、`s[::-1]`、`xs[8:2:-2]`，负步长和越界的规则同 Python。元素也能切，例如 `grid[0][1:]`；字面量后面可以直接写下标：`"abc"[::-1]`、`["no", "yes"][n]`。步长为 0 时程序停下。

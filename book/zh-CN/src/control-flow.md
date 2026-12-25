@@ -219,6 +219,30 @@ Ada
 
 `for` 循环借用集合，所以循环结束后还能继续用它。循环进行期间不能增删元素。[列表、字典、集合与元组](collections.md)一章会讲怎样用 `for x in &mut list` 就地修改元素。
 
+## 循环后面的 else
+
+同 Python，`for` 或 `while` 循环后面可以写 `else`，循环没有被 `break` 打断时执行：
+
+```zamak
+fn main():
+    for n in range(2, 8):
+        for d in range(2, n):
+            if n % d == 0:
+                print(n, "=", d, "*", n // d)
+                break
+        else:
+            print(n, "is prime")
+```
+
+```text
+2 is prime
+3 is prime
+4 = 2 * 2
+5 is prime
+6 = 2 * 3
+7 is prime
+```
+
 ## match
 
 `match` 把一个值依次和几个模式比较，执行第一个匹配的分支。用 `|` 分隔几种可能，用 `_` 匹配其余所有情况：
@@ -263,6 +287,6 @@ done
 
 - 条件里 `0`、`""` 和空的容器为假，同 Python；比较用 `==`。
 - `a if cond else b` 和 `if c: a elif d: b else: e` 用来选择一个值。
-- 条件成立时 `while` 一直循环；两种循环里都能用 `break` 和 `continue`。
+- 条件成立时 `while` 一直循环；两种循环里都能用 `break` 和 `continue`，循环后面的 `else` 在没有 `break` 时执行。
 - `for i in range(n)` 计数，`for x in items` 遍历列表、字典或字符串。
 - `match` 选择第一个匹配的分支，`_` 匹配任何值。

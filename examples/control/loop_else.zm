@@ -1,0 +1,36 @@
+# 循环后面的 else：循环没有被 break 打断时执行，同 Python。
+fn smallest_factor(n: i64) -> i64:
+    for d in range(2, n):
+        if n % d == 0:
+            return d
+    else:
+        return n
+
+fn main():
+    for n in range(2, 10):
+        for d in range(2, n):
+            if n % d == 0:
+                print(n, "=", d, "*", n // d)
+                break
+        else:
+            print(n, "is prime")
+
+    # while 也可以。列表是空的，循环一次也没走，else 照样执行。
+    let mut tries = 3
+
+    while tries > 0:
+        tries -= 1
+
+        if tries == 1:
+            break
+    else:
+        print("never printed")
+
+    let queue: [string] = []
+
+    for name in queue:
+        print(name)
+    else:
+        print("nobody is waiting")
+
+    print(smallest_factor(91), smallest_factor(13))

@@ -5,7 +5,7 @@ Zamak keeps Python's names and rules wherever it can. This appendix lists what s
 ## The same as in Python
 
 - Indentation defines blocks, and `#` starts a comment.
-- `if`, `elif`, `else`, `while`, `for x in xs`, `for i in range(n)`, `break`, `continue`, and `pass`.
+- `if`, `elif`, `else`, `while`, `for x in xs`, `for i in range(n)`, `break`, `continue`, and `pass`. An `else` after a loop runs if there was no `break`.
 - `and`, `or`, `not`, `in`, `not in`, and `a if cond else b`. `0`, `""`, and empty collections are false, and `name or "guest"` gives one of the two values.
 - Chained comparisons: `0 <= i < len(xs)`.
 - Several assignments at once: `a, b = b, a + b`, `xs[i], xs[j] = xs[j], xs[i]`.

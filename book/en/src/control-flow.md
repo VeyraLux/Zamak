@@ -219,6 +219,30 @@ Ada
 
 A `for` loop borrows the collection, so you can still use it after the loop. While the loop runs, you can't add or remove elements. [Lists, maps, sets, and tuples](collections.md) shows how to change elements in place with `for x in &mut list`.
 
+## else after a loop
+
+As in Python, an `else` after a `for` or `while` loop runs when the loop ends without `break`:
+
+```zamak
+fn main():
+    for n in range(2, 8):
+        for d in range(2, n):
+            if n % d == 0:
+                print(n, "=", d, "*", n // d)
+                break
+        else:
+            print(n, "is prime")
+```
+
+```text
+2 is prime
+3 is prime
+4 = 2 * 2
+5 is prime
+6 = 2 * 3
+7 is prime
+```
+
 ## match
 
 `match` compares a value against several patterns and runs the first arm that fits. Separate alternatives with `|`, and use `_` for everything else:
@@ -263,6 +287,6 @@ done
 
 - `0`, `""`, and empty collections are false in a condition, as in Python; compare with `==`.
 - `a if cond else b` and `if c: a elif d: b else: e` choose a value.
-- `while` loops while a condition holds; `break` and `continue` work in both kinds of loop.
+- `while` loops while a condition holds; `break` and `continue` work in both kinds of loop, and an `else` after the loop runs if there was no `break`.
 - `for i in range(n)` counts, and `for x in items` walks a list, map, or string.
 - `match` picks the first arm whose pattern fits, and `_` matches anything.
