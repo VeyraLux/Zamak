@@ -41,6 +41,7 @@ and this file is the source for the text of each GitHub release.
 
 ### Fixes
 
+- **A standard library call inside a formatted placeholder compiles.** `f"{math.sqrt(2.0):.3f}"` failed in the C compiler unless the program called `math.sqrt` somewhere else too, because the generated C left the function out.
 - **`xs == []`, `[] == xs`, and `xs != []` compile.** The checker accepted them, but the generated C had an array of length zero and didn't compile. An empty `[]` or `{}` now takes its type from the other side of the comparison.
 - **`zam check` no longer slows down with the number of types in a program.** Finding a struct by its internal id hashed the name of every struct, for almost every expression. On the development machine, checking `examples/apps/ledger` with a release build went from 36.0 s to 0.73 s, `examples/apps/todo` from 8.5 s to 0.34 s, and `examples/apps/notes` from 8.3 s to 0.27 s. `zam build`, `zam run`, and the editor gain the same, because they check first.
 - **Errors inside a generic copy with two or more type arguments are translated into Chinese.** `total[i64, string]: type mismatch` stayed in English, because the space after the comma made the name look like part of the sentence. It now reads `total[i64, string]：类型不匹配` (#65).
@@ -486,6 +487,7 @@ this preview.
 
 ### 修复
 
+- **带格式的插值里可以调用标准库函数。** `f"{math.sqrt(2.0):.3f}"` 以前会在 C 编译器那里报错，除非程序在别处也调用了 `math.sqrt`：生成的 C 里漏了这个函数。
 - **`xs == []`、`[] == xs`、`xs != []` 能编译了。** 检查能通过，但生成的 C 里有长度为 0 的数组，编译不过。现在空的 `[]`、`{}` 按比较的另一边定类型。
 - **`zam check` 不再随程序里类型的数量变慢。** 按内部编号找结构体时，会把所有结构体的名字都哈希一遍，而且几乎每个表达式都要找一次。在开发用的电脑上，用正式版检查 `examples/apps/ledger` 从 36.0 秒降到 0.73 秒，`examples/apps/todo` 从 8.5 秒降到 0.34 秒，`examples/apps/notes` 从 8.3 秒降到 0.27 秒。`zam build`、`zam run` 和编辑器都要先检查，所以一起变快。
 - **有两个以上类型实参的泛型副本里的报错也翻成中文。** `total[i64, string]: type mismatch` 以前保持英文，因为逗号后面的空格让副本名看起来像句子的一部分；现在是 `total[i64, string]：类型不匹配` (#65)。

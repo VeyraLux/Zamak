@@ -186,6 +186,29 @@ fn format_widths_count_characters_and_zero_pad_after_the_sign() {
     fs::remove_dir_all(root).unwrap();
 }
 
+#[test]
+fn a_formatted_value_can_call_the_standard_library() {
+    // 带格式的插值里的调用以前不算“用到”，生成的 C 里没有这个函数的实现。
+    let root = std::env::temp_dir().join(format!("zam-format-call-{}", std::process::id()));
+    fs::create_dir_all(&root).unwrap();
+    let file = root.join("main.zm");
+    let source = "use std/math\nuse std/string\n\nfn main():\n    println(f\"{math.sqrt(2.0):.3f} [{string.upper(\"ab\"):>4}]\")\n";
+    fs::write(&file, source).unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_zam"))
+        .arg("run")
+        .arg(&file)
+        .env("ZAMAK_CACHE_DIR", root.join("cache"))
+        .output()
+        .unwrap();
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout).replace("\r\n", "\n"),
+        "1.414 [  AB]\n",
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    fs::remove_dir_all(root).unwrap();
+}
+
 /// 数字的格式说明逐项对照 Python：期望值是同样的值和说明在 CPython 3 里 `format(v, spec)` 的结果。
 /// 覆盖类型字母（d x X o b f F e E g G %）、符号、`#`、补零（`06` 与 `0>6` 不同）、千位分隔、
 /// nan/inf、-0.0、i64 最小值，以及没写对齐时数字靠右、文本靠左。

@@ -8990,6 +8990,7 @@ fn visit_exprs<'a>(body: &'a Block, visit: &mut impl FnMut(&'a Expr)) {
             | Expr::Try(inner)
             | Expr::ByteLen(inner)
             | Expr::CharLen(inner)
+            | Expr::Formatted(inner, _)
             | Expr::Index(_, inner)
             | Expr::IndexField(_, inner, _)
             | Expr::BorrowIndex(_, inner, _, _) => expr(inner, visit),
@@ -9022,7 +9023,15 @@ fn visit_exprs<'a>(body: &'a Block, visit: &mut impl FnMut(&'a Expr)) {
                 expr(yes, visit);
                 expr(no, visit);
             }
-            _ => {}
+            // 里面没有别的表达式。逐个写出来：以后加了新的节点，漏处理时编译不过。
+            Expr::Field(..)
+            | Expr::Text(_)
+            | Expr::Variable(_)
+            | Expr::Borrow(..)
+            | Expr::Int(_)
+            | Expr::Float(_)
+            | Expr::Bool(_)
+            | Expr::FnRef(_) => {}
         }
     }
     for (instruction, _) in body {
