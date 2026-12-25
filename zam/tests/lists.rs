@@ -492,6 +492,37 @@ fn membership_in_a_literal_list_compares_each_item() {
 }
 
 #[test]
+fn empty_literals_compare_as_the_other_side() {
+    // `[]`、`{}` 自己看不出类型，比较时按另一边的类型；以前生成的 C 编译不过。
+    let case = Case::new("lists", "empty-equality");
+    let output = case.run(
+        r#"struct P:
+    x: i64
+
+fn blank(names: &[string]) -> bool: names == []
+
+fn main():
+    let xs = [1, 2]
+    let mut names = ["a"]
+    let ps = [P(x: 1)]
+    let grid = [[1], [2]]
+    let ages = {"a": 1}
+    println([xs == [], [] == xs, xs != [], ps == [], [] != grid])
+    println([ages == {}, {} == ages, {} != ages])
+    println(blank(names))
+    names.clear()
+    println([blank(names), names == [], [] != names, xs[2:] == []])
+"#,
+    );
+    assert_eq!(
+        stdout(&output),
+        "[False, False, True, False, True]\n[False, False, True]\nFalse\n[True, True, False, True]\n",
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+#[test]
 fn struct_and_nested_lists_slice_with_deep_copies() {
     // 结构体与嵌套列表也能切片：元素逐个深复制，原列表不受影响。
     let case = Case::new("lists", "struct-slice");

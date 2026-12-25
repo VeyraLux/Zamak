@@ -5322,6 +5322,14 @@ fn fallible_err(ty: Type, error: Option<Type>) -> String {
 fn aggregate(ty: Type) -> bool {
     matches!(ty, Type::Record(_) | Type::List(_) | Type::Map(_, _))
 }
+/// 空的 `[]`、`{}`：自己看不出元素类型。
+fn empty_literal(expr: &Expr) -> bool {
+    match expr {
+        Expr::Array(items) => items.is_empty(),
+        Expr::MapLit(entries) => entries.is_empty(),
+        _ => false,
+    }
+}
 fn drop_fn(ty: Type) -> String {
     if aggregate(ty) {
         format!("drop{}", ctype(ty))
@@ -7440,16 +7448,9 @@ impl<'a> Generator<'a> {
             }
             Expr::Binary(op, left, right)
                 if matches!(op.as_str(), "==" | "!=")
-                    && self
-                        .known_type(left)
-                        .or(self.known_type(right))
-                        .is_some_and(compound) =>
+                    && self.compared_type(left, right).is_some_and(compound) =>
             {
-                // 一边是自己看不出类型的构造（`Option.None`）时按另一边的类型生成。
-                let ty = self
-                    .known_type(left)
-                    .or(self.known_type(right))
-                    .expect("checked comparison");
+                let ty = self.compared_type(left, right).expect("checked comparison");
                 let a = self.operand_as(left, ty);
                 let b = self.operand_as(right, ty);
                 self.values = true;
@@ -7982,9 +7983,18 @@ impl<'a> Generator<'a> {
             _ => Some(self.value_type(expr)),
         }
     }
-    /// 同 `operand`，推断不出类型的构造按 `ty` 生成。
+    /// `a == b` 按哪个类型比较。一边是自己看不出类型的构造（`Option.None`）或空的 `[]`、`{}`
+    /// 时，按另一边的类型。
+    fn compared_type(&self, left: &Expr, right: &Expr) -> Option<Type> {
+        let known = |side: &Expr| match empty_literal(side) {
+            true => None,
+            false => self.known_type(side),
+        };
+        known(left).or_else(|| known(right))
+    }
+    /// 同 `operand`，推断不出类型的构造和空的 `[]`、`{}` 按 `ty` 生成。
     fn operand_as(&mut self, expr: &Expr, ty: Type) -> String {
-        if self.known_type(expr).is_some() {
+        if !empty_literal(expr) && self.known_type(expr).is_some() {
             return self.operand(expr);
         }
         let value = self.expr_as(expr, ty);
