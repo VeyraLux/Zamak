@@ -175,6 +175,20 @@ True
 False
 ```
 
+比较可以连着写，与 Python 相同。`0 <= i < 10` 就是 `0 <= i and i < 10`，中间的值只算一次：
+
+```zamak
+fn main():
+    for i in [-1, 5, 10]:
+        println(0 <= i < 10)
+```
+
+```text
+False
+True
+False
+```
+
 `and` 和 `or` 一旦能确定结果就不再往下算，所以右边只在需要时才执行。优先级与 Python 相同：`not` 高于 `and`，`and` 高于 `or`。
 
 Zamak 不接受 `&&`、`||` 或 `!` 作逻辑运算；写了会报错，并提示应该用哪个单词。

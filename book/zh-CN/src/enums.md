@@ -155,8 +155,8 @@ Zamak 没有 `null`。可能不存在的值，类型是 `Option[T]`，它有两�
 ```zamak
 fn find(names: &[string], wanted: &string) -> Option[i64]:
     for i, name in enumerate(names):
-        if name == wanted: return Option.Some(i)
-    Option.None
+        if name == wanted: return i
+    return None
 
 fn main():
     let names: [string] = ["Ada", "Grace", "Linus"]
@@ -173,12 +173,14 @@ Guido is missing
 
 因为结果是 `Option[i64]` 而不是 `i64`，你不会不小心把它当数字用。`match` 迫使你决定值不存在时该怎么办。
 
+`None` 是 `Option.None` 的简写。判断有没有值，写 `x is None` 或 `x is not None`。对 `Option` 直接写 `if x:` 会报错，因为它分不清“没有值”和 `0`。
+
 只需要简单判空或给出回退值时，`Option[T]` 还提供 `is_some()`、`is_none()`、`unwrap()`（遇到 `None` 时终止）以及 `unwrap_or(fallback)` 方法：
 
 ```zamak
 fn main():
-    let hit: Option[i64] = Option.Some(7)
-    let miss: Option[i64] = Option.None
+    let hit: Option[i64] = 7
+    let miss: Option[i64] = None
     println(f"{hit.is_some()} {miss.is_none()}")
     println(hit.unwrap())
     println(miss.unwrap_or(0))
@@ -199,13 +201,13 @@ struct Contact:
     name: string
     email: Option[string]
 
-fn contact(name: string, email: Option[string] = Option.None) -> Contact:
+fn contact(name: string, email: Option[string] = None) -> Contact:
     Contact(name=name, email=email)
 
 fn first_long(names: &[string]) -> Option[i64]:
     for i, name in enumerate(names):
         if len(name) > 4: return i
-    Option.None
+    return None
 
 fn main():
     let people = [contact("Ada", email="ada@example.com"), contact("Lin")]
@@ -223,7 +225,7 @@ Lin: no email
 Option.Some(1)
 ```
 
-没有值时照旧写 `Option.None`。有两种情况不会自动包：借用（比如 `&string` 参数）要复制才能放进去，所以仍然报错；比较也不会自动包，要写 `x == Option.Some(5)`，不能写 `x == 5`。
+有两种情况不会自动包：借用（比如 `&string` 参数）要复制才能放进去，所以仍然报错；比较也不会自动包，要写 `x == Option.Some(5)`，不能写 `x == 5`。
 
 ## 泛型枚举
 

@@ -155,8 +155,8 @@ Zamak has no `null`. A value that might be absent has the type `Option[T]`, with
 ```zamak
 fn find(names: &[string], wanted: &string) -> Option[i64]:
     for i, name in enumerate(names):
-        if name == wanted: return Option.Some(i)
-    Option.None
+        if name == wanted: return i
+    return None
 
 fn main():
     let names: [string] = ["Ada", "Grace", "Linus"]
@@ -173,12 +173,14 @@ Guido is missing
 
 Because the result is an `Option[i64]`, not an `i64`, you can't use it as a number by accident. `match` makes you decide what happens when it's missing.
 
+`None` is short for `Option.None`. To test for it, write `x is None` or `x is not None`. A plain `if x:` is an error for an `Option`, because it can't tell a missing number from `0`.
+
 When you only need a quick check or fallback value, `Option[T]` also provides `is_some()`, `is_none()`, `unwrap()` (stops if `None`), and `unwrap_or(fallback)`:
 
 ```zamak
 fn main():
-    let hit: Option[i64] = Option.Some(7)
-    let miss: Option[i64] = Option.None
+    let hit: Option[i64] = 7
+    let miss: Option[i64] = None
     println(f"{hit.is_some()} {miss.is_none()}")
     println(hit.unwrap())
     println(miss.unwrap_or(0))
@@ -192,20 +194,20 @@ True True
 
 ### Plain values become Some
 
-Where an `Option[T]` is expected, you can give a `T` value, and it becomes `Option.Some(value)`, as Python's `Optional[str]` takes a string. This works for arguments, struct fields, `let` with a type, return values, assignment, and the elements of lists and dicts:
+Where an `Option[T]` is expected, you can give a `T` value, and it becomes `Option.Some(value)`, just as Python's `Optional[str]` takes a string. This works for arguments, struct fields, `let` with a type, return values, assignment, and the elements of lists and dicts:
 
 ```zamak
 struct Contact:
     name: string
     email: Option[string]
 
-fn contact(name: string, email: Option[string] = Option.None) -> Contact:
+fn contact(name: string, email: Option[string] = None) -> Contact:
     Contact(name=name, email=email)
 
 fn first_long(names: &[string]) -> Option[i64]:
     for i, name in enumerate(names):
         if len(name) > 4: return i
-    Option.None
+    return None
 
 fn main():
     let people = [contact("Ada", email="ada@example.com"), contact("Lin")]
@@ -223,7 +225,7 @@ Lin: no email
 Option.Some(1)
 ```
 
-A missing value is still `Option.None`. Two things aren't wrapped. A borrow, such as a `&string` parameter, would have to be copied, so it stays an error. A comparison doesn't wrap either: write `x == Option.Some(5)`, not `x == 5`.
+Two things aren't wrapped. A borrow, such as a `&string` parameter, would have to be copied, so it stays an error. A comparison doesn't wrap either: write `x == Option.Some(5)`, not `x == 5`.
 
 ## Generic enums
 

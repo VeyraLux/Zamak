@@ -5231,6 +5231,8 @@ struct Generator<'a> {
     own: Option<(String, String, u64)>,
     // 用到的装箱：（接口, 具体类型）。模块里为每一对生成虚表与装箱函数。
     boxes: std::collections::BTreeSet<(u64, u64)>,
+    // 调用过的模块函数：没有预先算进 `needed` 的（改写出来的调用），生成完再补上原型。
+    called: std::collections::BTreeSet<String>,
     // 确定已被移走并清零的 C 局部变量名（vN/pN/aN）：作用域退出或提前返回时可省去冗余释放。
     moved_out: std::collections::BTreeSet<String>,
 }
@@ -5840,6 +5842,22 @@ impl crate::desugar::Scope for Generator<'_> {
     fn owned_type(&self, expr: &Expr) -> Option<Type> {
         self.known_type(expr)
     }
+    fn bound(&self, name: &str) -> bool {
+        self.locals.contains_key(name)
+    }
+    fn has_method(&self, ty: Type, method: &str) -> bool {
+        record_method_with(
+            &self.module.structs,
+            &self.module.functions,
+            ty,
+            method,
+            &[],
+        )
+        .is_ok_and(|found| found.is_some())
+    }
+    fn type_name(&self, _: Type) -> String {
+        String::new()
+    }
 }
 
 impl<'a> Generator<'a> {
@@ -5870,6 +5888,7 @@ impl<'a> Generator<'a> {
             prefix: String::new(),
             own: None,
             boxes: Default::default(),
+            called: Default::default(),
             moved_out: Default::default(),
         }
     }
@@ -6095,6 +6114,7 @@ impl<'a> Generator<'a> {
         self.ordered.extend(g.ordered);
         self.sorted_tuples.extend(g.sorted_tuples);
         self.boxes.extend(g.boxes);
+        self.called.extend(g.called);
         self.funcs.extend(g.funcs);
         self.lifted.extend(g.lifted);
         self.lifted.push((name.clone(), definition));
@@ -6583,6 +6603,9 @@ impl<'a> Generator<'a> {
         string_method(&self.module.functions, receiver, method, args)
     }
     fn ty(&self, expr: &Expr) -> Type {
+        if matches!(expr, Expr::Unary('b', _)) {
+            return Type::Bool;
+        }
         // 与检查器一致：二元运算单独算，两边的类型各算一次，长表达式不会指数变慢。
         if let Expr::Binary(op, left, right) = expr {
             if op != "in" && op != "not in" {
@@ -6655,34 +6678,9 @@ impl<'a> Generator<'a> {
                 for (name, _, ty) in self.arm_bindings(id, pattern, false) {
                     locals.insert(name, (String::new(), ty));
                 }
-                Generator {
-                    module: self.module,
-                    symbols: self.symbols,
-                    locals,
-                    owners: Vec::new(),
-                    loops: Vec::new(),
-                    proofs: ranges::Proofs::default(),
-                    wrapping: false,
-                    mutable_names: Default::default(),
-                    call_targets: BTreeMap::new(),
-                    code: String::new(),
-                    next: 0,
-                    result: self.result,
-                    error: self.error,
-                    containers: Containers::new(),
-                    values: false,
-                    records: Default::default(),
-                    ordered: Default::default(),
-                    sorted_tuples: Default::default(),
-                    hint: None,
-                    funcs: Default::default(),
-                    lifted: Vec::new(),
-                    prefix: String::new(),
-                    own: None,
-                    boxes: Default::default(),
-                    moved_out: Default::default(),
-                }
-                .ty(value)
+                let mut inner = self.sub(locals, self.result);
+                inner.error = self.error;
+                inner.ty(value)
             }
             Expr::Field(local, field) => {
                 field_path(&self.module.structs, self.locals[local].1, field)
@@ -7185,6 +7183,11 @@ impl<'a> Generator<'a> {
         )
     }
     fn expr(&mut self, expr: &Expr) -> String {
+        if let Expr::Unary('b', value) = expr {
+            if self.known_type(value) == Some(Type::Bool) {
+                return self.expr(value);
+            }
+        }
         if let Some(call) = self.string_call(expr) {
             return self.expr(&call);
         }
@@ -8326,6 +8329,9 @@ impl<'a> Generator<'a> {
         if bitwise(op) {
             return Type::Int;
         }
+        if op == "&&" || op == "||" {
+            return self.value_type(left);
+        }
         // 自己看不出类型的构造（`Option.None == x`）用 known_type，不会 panic。
         let left_ty = match crate::compiler::operator_method(op) {
             Some(_) => self.known_type(left),
@@ -8404,6 +8410,7 @@ impl<'a> Generator<'a> {
         symbol: Option<&str>,
     ) -> (String, Vec<String>) {
         let function = &self.module.functions[name];
+        self.called.insert(name.to_owned());
         let types: Vec<_> = function.params.iter().map(|(_, ty)| *ty).collect();
         let mut taken = Vec::new();
         let mut values = Vec::new();
@@ -9793,6 +9800,7 @@ pub fn generate_with(
             prefix,
             own: None,
             boxes: Default::default(),
+            called: Default::default(),
             moved_out: Default::default(),
         };
         for (i, (param, ty)) in function.params.iter().enumerate() {
@@ -9817,6 +9825,22 @@ pub fn generate_with(
         values |= g.values;
         for id in g.records {
             records.insert(record_name(id));
+        }
+        for callee in g.called {
+            let function = &module.functions[&callee];
+            if !needed.insert(callee) {
+                continue;
+            }
+            let params = function.params.iter().map(|(_, ty)| *ty);
+            for ty in params.chain([function.result]).chain(function.error) {
+                note(&mut containers, ty);
+                if let Some(id) = record_of(ty) {
+                    records.insert(record_name(id));
+                }
+                if let Type::Func(id) | Type::FuncRef(id) = ty {
+                    funcs.insert(id);
+                }
+            }
         }
         ordered.extend(g.ordered);
         sorted_tuples.extend(g.sorted_tuples);

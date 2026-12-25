@@ -1,0 +1,26 @@
+# 条件可以是任何值，同 Python：0、空字符串和空容器为假；or、and 的结果是两个值之一；None 用 is 判断。
+fn find(names: &[string], name: &string) -> Option[i64]:
+    for i, other in enumerate(names):
+        if other == name:
+            return i
+
+    return None
+
+fn main():
+    let mut queue = ["ann", "bob"]
+
+    while queue:
+        print(queue.pop(0))
+
+    if not queue:
+        print("nobody left")
+
+    let nickname = ""
+    print(nickname or "guest", len(queue) or 1)
+    print([word for word in ["a", "", "b"] if word], any(["", "x"]), bool(0.0))
+    let at = find(["ann", "bob"], "bob")
+
+    if at is not None:
+        print("found at", at.unwrap())
+
+    print(find([], "ann") is None)

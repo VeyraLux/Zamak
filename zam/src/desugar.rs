@@ -1,7 +1,10 @@
 //! 要看类型才能改写的 Python 写法。解析器只看得到文字，`pair[0]` 是元组的一项还是列表的一个
 //! 元素，要等类型知道了才分得清。检查器与生成器都从 `rewrite` 拿改写结果，规则只写这一份。
 
-use crate::compiler::{auto_borrow, copied, tuple_fields, Expr, Instruction, Type};
+use crate::compiler::{
+    auto_borrow, copied, copy_of, option_inner, tuple_fields, Collect, Expr, Instruction, Type,
+    EMIT, NO_POSITION,
+};
 
 /// 改写时要问的类型。检查器与生成器各自实现；答不上来（没有这个变量、类型不对）时是 None，
 /// 由后面的检查给出报错。
@@ -12,6 +15,12 @@ pub trait Scope {
     fn element_type(&self, path: &str, field: &str) -> Option<Type>;
     /// 表达式的类型，借用换成被借用的类型。
     fn owned_type(&self, expr: &Expr) -> Option<Type>;
+    /// 有没有叫这个名字的局部变量。
+    fn bound(&self, name: &str) -> bool;
+    /// 结构体有没有这个不带参数的方法。
+    fn has_method(&self, ty: Type, method: &str) -> bool;
+    /// 类型在报错里的写法。
+    fn type_name(&self, ty: Type) -> String;
 }
 
 type Rewritten = Option<Result<Expr, String>>;
@@ -62,7 +71,224 @@ pub fn place(path: &str) -> Expr {
 
 /// 检查器与生成器在看一个表达式之前先问这里：要改写时返回新的写法，不用改时是 None。
 pub fn rewrite(scope: &dyn Scope, expr: &Expr) -> Rewritten {
-    tuple_access(scope, expr)
+    match expr {
+        Expr::Unary('b', value) => Some(truth(scope, value)),
+        Expr::Binary(op, left, right) if op == "&&" || op == "||" => {
+            choice(scope, op == "||", left, right)
+        }
+        Expr::Method(_, method, _)
+        | Expr::ElementMethod(_, _, _, method, _)
+        | Expr::Chain(_, method, _)
+            if method == IS_NONE || method == IS_SOME =>
+        {
+            compared_to_none(scope, expr)
+        }
+        _ => tuple_access(scope, expr),
+    }
+}
+
+/// `x is None`、`x is not None`：解析器记成这两个方法，看到类型后换成 `is_none`、`is_some`。
+pub const IS_NONE: &str = "$is_none";
+pub const IS_SOME: &str = "$is_some";
+
+fn compared_to_none(scope: &dyn Scope, expr: &Expr) -> Rewritten {
+    let (value, method) = match expr {
+        Expr::Method(path, method, _) => (place(path), method),
+        Expr::ElementMethod(path, index, field, method, _) => (
+            Expr::BorrowIndex(path.clone(), index.clone(), field.clone(), false),
+            method,
+        ),
+        Expr::Chain(value, method, _) => ((**value).clone(), method),
+        _ => return None,
+    };
+    let ty = scope.owned_type(&value)?;
+    Some(if option_inner(ty).is_some() {
+        let method = method.trim_start_matches('$');
+        Ok(call_on(&value, method, Vec::new()))
+    } else {
+        Err(format!(
+            "type mismatch: this value is {}, so it is never None; only an Option can be None",
+            scope.type_name(ty)
+        ))
+    })
+}
+
+/// 在一个值上调方法：变量、字段与元素借用它，其他表达式先求值。
+pub fn call_on(value: &Expr, method: &str, args: Vec<Expr>) -> Expr {
+    let method = method.to_owned();
+    match value {
+        Expr::Variable(path) | Expr::Borrow(path, _) => Expr::Method(path.clone(), method, args),
+        Expr::Field(root, field) => Expr::Method(format!("{root}.{field}"), method, args),
+        Expr::Index(path, index) => {
+            Expr::ElementMethod(path.clone(), index.clone(), String::new(), method, args)
+        }
+        Expr::IndexField(path, index, field) | Expr::BorrowIndex(path, index, field, _) => {
+            Expr::ElementMethod(path.clone(), index.clone(), field.clone(), method, args)
+        }
+        value => Expr::Chain(Box::new(value.clone()), method, args),
+    }
+}
+
+fn binary(op: &str, left: Expr, right: Expr) -> Expr {
+    Expr::Binary(op.into(), Box::new(left), Box::new(right))
+}
+
+/// 条件位置上的值（`if xs:`、`while n:`、`not name`）按 Python 的规则变成真假：数字不是 0、
+/// 字符串与容器不空就是真，结构体看 `__bool__`，再看 `__len__`。
+fn truth(scope: &dyn Scope, value: &Expr) -> Result<Expr, String> {
+    // 类型都求不出来：去掉外壳，让后面的检查报出真正的错误。
+    let Some(ty) = scope.owned_type(value) else {
+        return Ok(value.clone());
+    };
+    let filled = |length: Expr| binary(">", length, Expr::Int(0));
+    Ok(match ty {
+        Type::Bool => value.clone(),
+        Type::Int => binary("!=", value.clone(), Expr::Int(0)),
+        Type::Float => binary("!=", value.clone(), Expr::Float(0.0)),
+        Type::Owned => {
+            let text = auto_borrow(value).unwrap_or_else(|| value.clone());
+            filled(Expr::ByteLen(Box::new(text)))
+        }
+        ty if ty.container().is_some() => filled(call_on(value, "len", Vec::new())),
+        ty if option_inner(ty).is_some() => {
+            return Err("type mismatch: an Option is not a condition, because Some(0) and None would look the same; write x is not None, or give a default first with x.unwrap_or(0)".into())
+        }
+        Type::Record(_) if scope.has_method(ty, "__bool__") => {
+            call_on(value, "__bool__", Vec::new())
+        }
+        Type::Record(_) if scope.has_method(ty, "__len__") => {
+            filled(call_on(value, "__len__", Vec::new()))
+        }
+        Type::Unit => return Ok(value.clone()),
+        ty => {
+            return Err(format!(
+                "type mismatch: a condition needs a bool, a number, a string or a list, but this value is {}, which is always true; compare something in it, or define __bool__",
+                scope.type_name(ty)
+            ))
+        }
+    })
+}
+
+/// 当值用的 `a or b`、`a and b`：结果是两个值之一（`name or "guest"`）。两边都是 bool 时就是普通的
+/// 逻辑运算，不改写。左边不是变量、字段这类现成的位置时，先存进隐藏变量，只求一次。
+fn choice(scope: &dyn Scope, or: bool, left: &Expr, right: &Expr) -> Rewritten {
+    let ty = scope.owned_type(left)?;
+    let other = scope.owned_type(right);
+    let word = if or { "or" } else { "and" };
+    if ty == Type::Bool && other.is_none_or(|other| other == Type::Bool) {
+        return None;
+    }
+    let other = other?;
+    if other != ty && !(ty == Type::Float && other == Type::Int) {
+        if option_inner(ty) == Some(other) && or {
+            return Some(Err("type mismatch: write x.unwrap_or(default) to replace None, because x or default would also replace 0 and empty values".into()));
+        }
+        return Some(Err(format!(
+            "type mismatch: {word} gives one of its two values, so both sides need the same type, but they are {} and {}; for a yes-or-no answer, wrap each side in bool(...)",
+            scope.type_name(ty),
+            scope.type_name(other)
+        )));
+    }
+    // 现成的位置里不能按值复制的东西（字符串、列表）复制一份：原来的变量照样能用，同 Python。
+    let value = |side: &Expr| match auto_borrow(side) {
+        Some(borrow) if !copied(ty) => copy_of(borrow),
+        _ => side.clone(),
+    };
+    let pick = |left: &Expr| {
+        let test = Expr::Unary('b', Box::new(left.clone()));
+        let (yes, no) = match or {
+            true => (value(left), value(right)),
+            false => (value(right), value(left)),
+        };
+        Expr::If(Box::new(test), Box::new(yes), Box::new(no))
+    };
+    if auto_borrow(left).is_some() || matches!(left, Expr::Int(_) | Expr::Float(_) | Expr::Text(_))
+    {
+        return Some(Ok(pick(left)));
+    }
+    let hidden = (0..)
+        .map(|i| format!("$or{i}"))
+        .find(|name| !scope.bound(name))
+        .expect("a free name");
+    // 隐藏变量用完就没了：直接移出来，不用再复制。
+    let kept = Expr::Variable(hidden.clone());
+    let test = Expr::Unary('b', Box::new(kept.clone()));
+    let (yes, no) = match or {
+        true => (kept, value(right)),
+        false => (value(right), kept),
+    };
+    let pick = Expr::If(Box::new(test), Box::new(yes), Box::new(no));
+    Some(Ok(block_value(
+        vec![Instruction::Let(hidden, false, None, left.clone())],
+        pick,
+    )))
+}
+
+/// 先执行几条语句再给出一个值的表达式。语句里的隐藏变量只在这里面看得见。
+pub fn block_value(statements: Vec<Instruction>, value: Expr) -> Expr {
+    let at = NO_POSITION;
+    let mut body: Vec<_> = statements.into_iter().map(|line| (line, at)).collect();
+    body.push((Instruction::Call(Expr::Call(EMIT.into(), vec![value])), at));
+    Expr::Collect(Collect::Value, "$value_of".into(), body)
+}
+
+/// 解析时把条件包起来，等类型知道了再定真假；一眼看得出是 bool 的不包。`and`、`or`、`not` 的
+/// 每一项各自判断：`if xs and n:`。
+pub fn condition(expr: Expr) -> Expr {
+    match expr {
+        Expr::Binary(op, left, right) if op == "&&" || op == "||" => {
+            binary(&op, condition(*left), condition(*right))
+        }
+        Expr::Binary(op, left, right)
+            if matches!(
+                op.as_str(),
+                "==" | "!=" | "<" | "<=" | ">" | ">=" | "in" | "not in"
+            ) =>
+        {
+            Expr::Binary(op, left, right)
+        }
+        Expr::Unary('!' | 'b', _) | Expr::Bool(_) | Expr::StringEqual(..) => expr,
+        Expr::Collect(Collect::Any | Collect::All, _, _) => expr,
+        expr => Expr::Unary('b', Box::new(expr)),
+    }
+}
+
+/// `a < b <= c`：`a < b and b <= c`，中间的值只求一次。`simple` 判断一个值能不能放心写两遍；
+/// 不能的先存进隐藏变量，名字从 `hidden` 取。
+pub fn chained(
+    first: Expr,
+    mut rest: Vec<(String, Expr)>,
+    simple: &dyn Fn(&Expr) -> bool,
+    hidden: &mut dyn FnMut() -> String,
+) -> Expr {
+    if rest.len() < 2 {
+        return match rest.pop() {
+            Some((op, right)) => binary(&op, first, right),
+            None => first,
+        };
+    }
+    let mut lets = Vec::new();
+    let mut keep = |value: Expr, lets: &mut Vec<Instruction>| {
+        if simple(&value) {
+            return value;
+        }
+        let name = hidden();
+        lets.push(Instruction::Let(name.clone(), false, None, value));
+        Expr::Variable(name)
+    };
+    let (op, middle) = rest.remove(0);
+    let (left, middle) = if simple(&middle) {
+        (first, middle)
+    } else {
+        // 从左到右求值：第一个值也先存下来。
+        (keep(first, &mut lets), keep(middle, &mut lets))
+    };
+    let test = binary(&op, left, middle.clone());
+    let test = binary("&&", test, chained(middle, rest, simple, hidden));
+    match lets.is_empty() {
+        true => test,
+        false => block_value(lets, test),
+    }
 }
 
 /// 整条语句的改写。检查器与生成器处理每条语句之前都先问一遍。

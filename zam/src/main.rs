@@ -608,7 +608,6 @@ fn with_python_hint(message: String) -> String {
         Some(name) if message.contains("unknown variable ") && project::std_module(name) => {
             "a variable with the name of a standard library module hides the module in its whole function, so give the variable another name"
         }
-        Some("None") => "an optional value is written Option.None, or use a default value",
         Some("self") => "methods take the value as a normal parameter, such as fn area(p: &Point)",
         _ => return message,
     };

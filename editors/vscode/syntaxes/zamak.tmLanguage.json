@@ -401,7 +401,7 @@
         },
         {
           "name": "keyword.operator.logical.zamak",
-          "match": "\\b(?:and|or|not)\\b"
+          "match": "\\b(?:and|or|not|is)\\b"
         },
         {
           "name": "keyword.other.zamak",
@@ -417,7 +417,7 @@
         },
         {
           "name": "constant.language.zamak",
-          "match": "\\b(?:true|false)\\b"
+          "match": "\\b(?:true|false|True|False|None)\\b"
         },
         {
           "name": "storage.type.zamak",

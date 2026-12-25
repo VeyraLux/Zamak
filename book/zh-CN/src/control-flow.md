@@ -25,7 +25,33 @@ zero
 positive
 ```
 
-条件必须是 `bool`。Zamak 不会把 `0`、`""` 或空列表当成假，所以要写出你真正想要的比较，例如 `if len(items) > 0:`。
+条件可以是任何能分出真假的值，与 Python 相同。`0`、`0.0`、`""` 和空的列表、字典、集合为假，其他为真。结构体看它的 `__bool__` 方法，没有就看 `__len__`：
+
+```zamak
+fn main():
+    let mut queue = ["ann", "bob"]
+    while queue:
+        print(queue.pop(0))
+    if not queue:
+        print("nobody left")
+    let nickname = ""
+    print(nickname or "guest")
+```
+
+```text
+ann
+bob
+nobody left
+guest
+```
+
+`a or b` 在 `a` 为真时得到 `a`，否则得到 `b`；`a and b` 在 `a` 为真时得到 `b`。两边要是同一种类型。想从任何值得到 `bool`，写 `bool(x)`。
+
+有三种值不能当条件，因为答案永远一样，或者会掩盖错误：
+
+- 元组不会是空的。
+- 没有 `__bool__` 和 `__len__` 的结构体永远为真。
+- `Option` 会把 `None` 和 `Some(0)` 混在一起。请写 `x is None`、`x is not None`，或者先用 `x.unwrap_or(0)` 给个默认值。
 
 把 `==` 写成 `=` 是常见的笔误。在条件里，Zamak 会把它报告为错误：
 
@@ -235,7 +261,7 @@ done
 
 ## 小结
 
-- 条件必须是 `bool`，比较用 `==`。
+- 条件里 `0`、`""` 和空的容器为假，同 Python；比较用 `==`。
 - `a if cond else b` 和 `if c: a elif d: b else: e` 用来选择一个值。
 - 条件成立时 `while` 一直循环；两种循环里都能用 `break` 和 `continue`。
 - `for i in range(n)` 计数，`for x in items` 遍历列表、字典或字符串。

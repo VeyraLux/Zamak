@@ -25,7 +25,33 @@ zero
 positive
 ```
 
-A condition must be a `bool`. Zamak doesn't treat `0`, `""`, or an empty list as false, so write the comparison you mean, such as `if len(items) > 0:`.
+A condition can be any value with a clear yes or no, as in Python. `0`, `0.0`, `""`, and an empty list, map, or set are false, and everything else is true. A struct uses its `__bool__` method, or `__len__` when it has no `__bool__`:
+
+```zamak
+fn main():
+    let mut queue = ["ann", "bob"]
+    while queue:
+        print(queue.pop(0))
+    if not queue:
+        print("nobody left")
+    let nickname = ""
+    print(nickname or "guest")
+```
+
+```text
+ann
+bob
+nobody left
+guest
+```
+
+`a or b` gives `a` when `a` is true, and `b` otherwise. `a and b` gives `b` when `a` is true. Both sides need the same type. To get a `bool` from any value, write `bool(x)`.
+
+Three kinds of values are errors in a condition, because the answer would always be the same or would hide a mistake:
+
+- A tuple is never empty.
+- A struct without `__bool__` or `__len__` is always true.
+- An `Option` would mix up `None` and `Some(0)`. Write `x is None` or `x is not None`, or give a default first with `x.unwrap_or(0)`.
 
 Writing `=` where you meant `==` is a common typo. In a condition, Zamak reports it as an error:
 
@@ -235,7 +261,7 @@ done
 
 ## Summary
 
-- Conditions must be `bool`; compare with `==`.
+- `0`, `""`, and empty collections are false in a condition, as in Python; compare with `==`.
 - `a if cond else b` and `if c: a elif d: b else: e` choose a value.
 - `while` loops while a condition holds; `break` and `continue` work in both kinds of loop.
 - `for i in range(n)` counts, and `for x in items` walks a list, map, or string.

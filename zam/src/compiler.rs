@@ -1582,6 +1582,8 @@ impl Elem {
     }
 }
 
+use crate::desugar::condition;
+
 #[path = "compiler_spec.rs"]
 pub mod spec;
 
@@ -1657,6 +1659,8 @@ pub enum Collect {
     Map,
     Any,
     All,
+    /// 不是推导式：先执行几条语句，再给出一个值（`desugar::block_value`）。
+    Value,
 }
 
 /// `for` 按什么方式走一个容器。
@@ -1704,6 +1708,15 @@ pub fn items_call(first: &str, second: &Option<String>, path: &str, body: &Block
             at,
         ),
     ]
+}
+
+/// 推导式最里层的 `$emit(值)`；`any`、`all` 看的是真假（`any(names)`）。
+fn emitted(kind: Collect, values: Vec<Expr>) -> Instruction {
+    let values = match kind {
+        Collect::Any | Collect::All => values.into_iter().map(condition).collect(),
+        _ => values,
+    };
+    Instruction::Call(Expr::Call(EMIT.into(), values))
 }
 
 /// `a + b`；`a` 是 0 时就是 `b`。
@@ -1777,6 +1790,7 @@ pub fn collect_type(kind: Collect, types: &[Type]) -> Result<Type, String> {
             key(*k).ok_or("unsupported map key type; expected i64 or string keys")?,
             elem_from(owned(*value)).ok_or("unsupported map value type in a comprehension")?,
         ),
+        (Collect::Value, [value]) => owned(*value),
         _ => Type::Bool,
     })
 }
@@ -1791,13 +1805,23 @@ impl crate::desugar::Scope for Checker<'_> {
     fn owned_type(&self, expr: &Expr) -> Option<Type> {
         self.value_type(expr).ok()
     }
+    fn bound(&self, name: &str) -> bool {
+        self.locals.contains_key(name)
+    }
+    fn has_method(&self, ty: Type, method: &str) -> bool {
+        record_method_with(self.structs, self.functions, ty, method, &[])
+            .is_ok_and(|found| found.is_some())
+    }
+    fn type_name(&self, ty: Type) -> String {
+        type_text(ty, self.structs)
+    }
 }
 
 /// 期望的类型能不能直接当推导式结果的类型：`let xs: [f64] = [i for i in range(3)]`。
 pub fn collect_fits(kind: Collect, expected: Type) -> bool {
     matches!(
         (kind, expected),
-        (Collect::List, Type::List(_)) | (Collect::Set, Type::Map(_, SET))
+        (Collect::List, Type::List(_)) | (Collect::Set, Type::Map(_, SET)) | (Collect::Value, _)
     ) || matches!((kind, expected), (Collect::Map, Type::Map(_, value)) if value != SET)
 }
 
@@ -1822,6 +1846,7 @@ pub fn collected(kind: Collect, name: &str, ty: Type, copies: &[bool], body: &Bl
             Instruction::If(condition, stop, Vec::new())
         };
         match kind {
+            Collect::Value => unreachable!("expanded by collected"),
             Collect::List => Instruction::Call(Expr::Method(name.into(), "append".into(), values)),
             Collect::Set => Instruction::Call(Expr::Method(name.into(), "add".into(), values)),
             Collect::Map => {
@@ -1881,6 +1906,20 @@ pub fn collected(kind: Collect, name: &str, ty: Type, copies: &[bool], body: &Bl
         out
     }
     let empty = match kind {
+        Collect::Value => {
+            // 最后的 `$emit(值)` 换成声明结果变量。
+            let mut block = body.clone();
+            let Some((Instruction::Call(Expr::Call(_, values)), at)) = block.pop() else {
+                unreachable!("a value block ends with its value")
+            };
+            let value = values.into_iter().next().expect("one value");
+            let value = match copies[0] {
+                true => Expr::Call(COPY.into(), vec![value]),
+                false => value,
+            };
+            block.push((Instruction::Let(name.into(), false, Some(ty), value), at));
+            return block;
+        }
         Collect::List => Expr::Array(Vec::new()),
         Collect::Set | Collect::Map => Expr::MapLit(Vec::new()),
         Collect::Any => Expr::Bool(false),
@@ -3714,7 +3753,7 @@ pub fn visit_exprs_mut(
 
 /// 报错还没带位置时加上语句的位置（最内层的语句先加，外层看到已有位置就不再加）。
 fn at_position(error: String, (line, column): SourcePosition) -> String {
-    if error.starts_with("line ") {
+    if error.starts_with("line ") || (line, column) == NO_POSITION {
         error
     } else {
         format!("line {line}, column {column}: {error}")
@@ -4811,7 +4850,9 @@ fn literal_type(expr: &Expr) -> Type {
     }
 }
 
-type SourcePosition = (usize, usize);
+pub type SourcePosition = (usize, usize);
+/// 改写出来的语句没有自己的位置：报错用外面那条语句的。
+pub const NO_POSITION: SourcePosition = (0, 0);
 // 语句序列：每条语句带上它在源码中的起始位置，供语义错误定位。
 pub type Block = Vec<(Instruction, SourcePosition)>;
 
@@ -6310,7 +6351,7 @@ impl Parser {
         // Python 的条件表达式 `a if c else b`，等于 `if c: a else: b`。
         if self.peek() == Some(&Token::Word("if".into())) && !self.ended_block() {
             self.take();
-            let condition = self.binary(0)?;
+            let condition = condition(self.binary(0)?);
             if !self.keyword("else") {
                 return Err(format!(
                     "expected `else` in a if c else b, found {}",
@@ -6352,10 +6393,12 @@ impl Parser {
                 );
             }
             self.take();
-            Expr::Unary('!', Box::new(self.binary(3)?))
+            Expr::Unary('!', Box::new(condition(self.binary(3)?)))
         } else {
             self.atom()?
         };
+        // `0 <= x < 10`：连在一起的比较先收着，收完再拼（见 `desugar::chained`）。
+        let mut compared: Vec<(String, Expr)> = Vec::new();
         loop {
             if self.ended_block() {
                 break;
@@ -6390,6 +6433,7 @@ impl Parser {
                     )
                 }
                 Some(Token::Word(word)) if word == "in" => ("in".to_owned(), 3, 1),
+                Some(Token::Word(word)) if word == "is" => ("is".to_owned(), 3, 1),
                 Some(Token::Word(word))
                     if word == "not" && next == Some(&Token::Word("in".into())) =>
                 {
@@ -6409,6 +6453,17 @@ impl Parser {
                 break;
             }
             self.position += width;
+            if op == "is" {
+                let method = match self.keyword("not") {
+                    true => crate::desugar::IS_SOME,
+                    false => crate::desugar::IS_NONE,
+                };
+                if !self.keyword("None") {
+                    return Err("expected None after `is`; use == to compare values".into());
+                }
+                left = self.method_of(left, method);
+                continue;
+            }
             if op == "**" {
                 // 右结合：`2 ** 3 ** 2` 是 `2 ** (3 ** 2)`；整数与浮点按第一个操作数选内建版本。
                 let right = self.binary(priority)?;
@@ -6416,9 +6471,38 @@ impl Parser {
                 continue;
             }
             let right = self.binary(priority + 1)?;
+            if priority == 3 {
+                compared.push((op, right));
+                continue;
+            }
+            // 后面的 `and`、`or` 用的是前面整个比较的结果。
+            left = self.compare(left, std::mem::take(&mut compared));
             left = Expr::Binary(op, Box::new(left), Box::new(right));
         }
-        Ok(left)
+        Ok(self.compare(left, compared))
+    }
+    fn compare(&mut self, first: Expr, rest: Vec<(String, Expr)>) -> Expr {
+        let own_len = self.own.contains("len");
+        let simple = |value: &Expr| match value {
+            // `0 <= i < len(xs)`：取长度没有副作用。
+            Expr::Call(name, args) => name == "len" && !own_len && args.iter().all(pure),
+            value => pure(value),
+        };
+        let mut temps = self.temps;
+        let chain = crate::desugar::chained(first, rest, &simple, &mut || {
+            temps += 1;
+            format!("$c{}", temps - 1)
+        });
+        self.temps = temps;
+        chain
+    }
+    /// 在解析好的值上调一个内部方法；`p`、`p.items` 上的方法调用解析成带点的调用名。
+    fn method_of(&self, value: Expr, method: &str) -> Expr {
+        match value {
+            Expr::Variable(name) => Expr::Call(format!("{name}.{method}"), Vec::new()),
+            Expr::Field(root, field) => Expr::Call(format!("{root}.{field}.{method}"), Vec::new()),
+            value => crate::desugar::call_on(&value, method, Vec::new()),
+        }
     }
     /// 单目运算的操作数后面紧跟 `**` 时，先算乘方（右边照常右结合）。
     fn power_tail(&mut self, base: Expr) -> Result<Expr, String> {
@@ -6575,6 +6659,10 @@ impl Parser {
         }
         if self.keyword("false") || self.keyword("False") {
             return Ok(Expr::Bool(false));
+        }
+        // `None` 就是 `Option.None`。
+        if self.keyword("None") {
+            return Ok(Expr::Field("Option".into(), "None".into()));
         }
         // `r"..."`：原始字符串，文字原样，不做插值。
         if self.peek() == Some(&Token::Word("$raw".into())) {
@@ -6881,7 +6969,15 @@ impl Parser {
                 "{name}(...) gives its values one at a time; loop over it with for, or write list({name}(...)) to store them"
             ));
         }
-        let args = self.arguments()?;
+        let mut args = self.arguments()?;
+        // `bool(x)`：和写在条件里一样判断真假。
+        if name == "bool"
+            && args.len() == 1
+            && keyword_arg(&args[0]).is_none()
+            && !self.own.contains("bool")
+        {
+            return self.after_call(condition(args.remove(0)));
+        }
         self.after_call(Expr::Call(name, args))
     }
     fn hidden(&mut self, kind: &str) -> String {
@@ -7376,12 +7472,12 @@ impl Parser {
                 let (target, source) = self.loop_head(true)?;
                 clauses.push(Clause::For(target, Box::new(source)));
             } else if self.keyword("if") {
-                clauses.push(Clause::If(self.binary(0)?));
+                clauses.push(Clause::If(condition(self.binary(0)?)));
             } else {
                 break;
             }
         }
-        let mut body = vec![(Instruction::Call(Expr::Call(EMIT.into(), values)), at)];
+        let mut body = vec![(emitted(kind, values), at)];
         for clause in clauses.into_iter().rev() {
             body = match clause {
                 Clause::If(condition) => vec![(Instruction::If(condition, body, Vec::new()), at)],
@@ -7416,7 +7512,7 @@ impl Parser {
         Self::loop_fits(&target, &source).map_err(|_| {
             "dict takes pairs, such as dict(a=1, b=2) or dict(zip(keys, values))".to_owned()
         })?;
-        let body = vec![(Instruction::Call(Expr::Call(EMIT.into(), values)), at)];
+        let body = vec![(emitted(kind, values), at)];
         let mut before = Vec::new();
         let looped = self.walk(target, source, body, at, &mut before)?;
         before.push(looped);
@@ -8095,7 +8191,7 @@ impl Parser {
     }
     /// `if`/`while` 的条件。新手常把比较写成 `if score = 60`，在这里直接指出要用 `==`。
     fn condition(&mut self, keyword: &str) -> Result<Expr, String> {
-        let condition = self.expr()?;
+        let condition = condition(self.expr()?);
         if self.peek() == Some(&Token::Symbol('=')) {
             return Err(format!(
                 "expected `==` to compare in the {keyword} condition; a single `=` assigns a value"
@@ -8264,7 +8360,7 @@ impl Parser {
             // `a == b` 两边是变量、字段、元素或字面量时再显示两边的值（只在失败时求第二次）。
             let (line, _) = self.lines[self.position - 1];
             let start = self.position;
-            let condition = self.expr()?;
+            let condition = condition(self.expr()?);
             let text = self.snippet(start);
             let mut parts = vec![Expr::Text(format!(":{line}: assertion failed: {text}"))];
             if self.symbol(',') {
@@ -9385,7 +9481,7 @@ pub fn encode(module: &Module) -> Vec<u8> {
         .map(|(name, constant)| (name, constant.public, &constant.value))
         .collect();
     format!(
-        "ZAM-IR-42\n{declarations:?}\n{constants:?}\n{:?}\n{:?}\n{:?}\n",
+        "ZAM-IR-43\n{declarations:?}\n{constants:?}\n{:?}\n{:?}\n{:?}\n",
         module.type_names, module.imports, module.functions
     )
     .into_bytes()
@@ -10648,6 +10744,10 @@ impl<'a> Checker<'a> {
             })
     }
     fn ty(&self, expr: &Expr) -> Result<Type, String> {
+        // 条件恒为 bool，不用先算里面的类型（嵌套起来会越算越多）。
+        if matches!(expr, Expr::Unary('b', _)) {
+            return Ok(Type::Bool);
+        }
         // 二元运算单独算：两边的类型各算一次。经过 string_call 会先算一遍两边、改写后再算一遍，
         // `a + b + c + ...` 每多一项时间翻倍。
         if let Expr::Binary(op, left, right) = expr {
@@ -10925,6 +11025,12 @@ impl<'a> Checker<'a> {
         expected: Type,
         loans: &mut BTreeMap<String, Type>,
     ) -> Result<(), String> {
+        // 条件里已经是 bool 的值照原样检查。
+        if let Expr::Unary('b', value) = expr {
+            if matches!(self.ty(value), Ok(Type::Bool)) {
+                return self.expr(value, expected, loans);
+            }
+        }
         if let Some(call) = self.string_call(expr)? {
             return self.expr(&call, expected, loans);
         }
@@ -12122,6 +12228,10 @@ impl<'a> Checker<'a> {
     /// 整数与小数混用、或者 `/`，结果是小数）。
     fn binary_ty(&self, op: &str, left: &Expr, right: &Expr) -> Result<Type, String> {
         let left_ty = self.ty(left);
+        // `name or "guest"` 是两个值之一，类型同左边；两边都是 bool 时就是 bool。
+        if op == "&&" || op == "||" {
+            return left_ty.map(|ty| ty.borrowable().map_or(ty, |(owned, _)| owned));
+        }
         // 两边的类型各算一次：重算会让 `t1 + t2 + t3 + ...` 变成指数级。
         let cell = std::cell::OnceCell::new();
         let right_ty = || cell.get_or_init(|| self.ty(right)).clone();
@@ -12505,7 +12615,9 @@ impl<'a> Checker<'a> {
         // 循环前的隐藏变量（`for x in grid[0]:` 的 `$for0`）借用着的根：循环一结束就解冻。
         let mut hidden: Vec<String> = Vec::new();
         for (instruction, position) in body {
-            self.position = *position;
+            if *position != NO_POSITION {
+                self.position = *position;
+            }
             site_at(*position);
             if returned || terminated {
                 return Err("unreachable statement after return".into());

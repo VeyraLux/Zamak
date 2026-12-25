@@ -443,6 +443,56 @@ fn tuples_and_multiple_returns() {
         .contains("tuples hold owned values; copy borrowed values first, such as copy(p)"));
 }
 
+/// 条件按 Python 的规则看真假；`or`、`and` 的结果是两个值之一，左边只求一次；`is None`。
+/// Option、元组和没有 `__bool__` 的结构体永远不会“为假”，写成条件是笔误，要报错。
+#[test]
+fn conditions_take_any_value() {
+    let case = Case::new("expressions", "truth");
+    assert_eq!(
+        stdout(&case.run(include_str!("../../examples/values/conditions.zm"))),
+        "ann\nbob\nnobody left\nguest 1\n['a', 'b'] True False\nfound at 1\nTrue\n"
+    );
+    let output = case.run("struct Bag:\n    items: [i64]\n    fn __len__(&self) -> i64: len(self.items)\nstruct Flag:\n    on: i64\n    fn __bool__(&self) -> bool: self.on > 1\nfn noisy(s: string) -> string:\n    print(\"call\", s)\n    s\nfn main():\n    print(\"full\" if Bag([1]) else \"empty\", bool(Bag([])), bool(Flag(1)), bool(Flag(2)))\n    print(noisy(\"\") or noisy(\"b\") or noisy(\"c\"))\n    print(noisy(\"\") and noisy(\"d\") or \"e\")\n    let name = \"n\"\n    let who = name or \"x\"\n    print(who, name, 3 and 4, 0 or 5, 1.5 or 2.5)\n    let xs = [10, 20, 30]\n    let i = 0\n    print(xs[i or 2], xs or [1], {1: 2} and {3: 4})\n    assert xs and not \"\", \"never\"\n");
+    assert_eq!(
+        stdout(&output),
+        "full False False True\ncall \ncall b\nb\ncall \ne\nn n 4 5 1.5\n30 [10, 20, 30] {3: 4}\n"
+    );
+    for (body, message) in [
+        ("if o: pass", "an Option is not a condition"),
+        ("if not (1, 2): pass", "always true"),
+        ("if P(1): pass", "this value is P, which is always true"),
+        (
+            "print(o or 5)",
+            "write x.unwrap_or(default) to replace None",
+        ),
+        (
+            "print(1 or \"a\")",
+            "both sides need the same type, but they are i64 and string",
+        ),
+        ("print(1 is None)", "this value is i64, so it is never None"),
+        ("print(1 is 1)", "use == to compare values"),
+        ("while 1 + \"a\": pass", "mismatch"),
+    ] {
+        let source =
+            format!("struct P:\n    x: i64\nfn main():\n    let o: Option[i64] = 1\n    {body}\n");
+        let output = case.run(&source);
+        assert!(!output.status.success(), "accepted {source}");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(stderr.contains(message), "{source}: {stderr}");
+    }
+}
+
+/// `a < b <= c` 是 `a < b and b <= c`：中间的值只求一次，前一个比较为假就不再往后算。
+#[test]
+fn comparisons_chain() {
+    let case = Case::new("expressions", "chained");
+    let output = case.run("fn noisy(n: i64) -> i64:\n    print(\"call\", n)\n    n\nfn main():\n    let x = 5\n    let xs = [1, 2, 3]\n    print(0 < x < 10, 0 < x < 5, 1 <= x <= 5.0 <= 9, not 0 < x < 3)\n    print(0 <= 2 < len(xs), \"a\" < \"b\" < \"c\", 1 < 2 == 2, x == 5 == 5)\n    print([k for k in range(20) if 5 < k < 9], 1 <= x <= 3 or 5 <= x <= 7)\n    print(noisy(1) < noisy(5) < noisy(3) < noisy(9))\n    print(noisy(1) < noisy(2) <= noisy(2))\n");
+    assert_eq!(
+        stdout(&output),
+        "True False True True\nTrue True True True\n[6, 7, 8] True\ncall 1\ncall 5\ncall 3\nFalse\ncall 1\ncall 2\ncall 2\nTrue\n"
+    );
+}
+
 /// `t[0]`、`t[-1]`、`rows[i][0]`、`len(t)`，以及 `x in (1, 2)`、`for x in (1, 2)`，同 Python；每一项的
 /// 类型可以不同，所以变量下标、改写和切片都要报错。
 #[test]

@@ -175,6 +175,20 @@ True
 False
 ```
 
+Comparisons chain, as in Python. `0 <= i < 10` means `0 <= i and i < 10`, and the value in the middle is worked out once:
+
+```zamak
+fn main():
+    for i in [-1, 5, 10]:
+        println(0 <= i < 10)
+```
+
+```text
+False
+True
+False
+```
+
 `and` and `or` stop as soon as the result is known, so the right side runs only when it's needed. Their precedence follows Python: `not` binds tighter than `and`, which binds tighter than `or`.
 
 Zamak doesn't accept `&&`, `||`, or `!` for logic; it reports an error that suggests the word to use.

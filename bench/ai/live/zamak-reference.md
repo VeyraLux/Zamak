@@ -185,7 +185,8 @@ else:
     println("positive")
 ```
 
-- Conditions must be `bool`; compare with `==` (a single `=` in a condition is an error). There is no `else if`; write `elif`.
+- Conditions follow Python: `0`, `0.0`, `""` and empty lists, maps and sets are false; a struct uses `__bool__` or `__len__`. `name or "guest"` and `xs and ys` give one of the two values (same type on both sides); `bool(x)` gives a `bool`. An `Option`, a tuple or a plain struct in a condition is an error; test an `Option` with `x is None` / `x is not None`. A single `=` in a condition is an error. There is no `else if`; write `elif`.
+- Comparisons chain: `0 <= i < len(xs)`; the middle value is evaluated once.
 - To choose a value, write `let v = a if c else b` (as in Python) or `let v = if c: a elif d: b else: e`; it needs `else`, and each branch is a single expression.
 - `while cond:`, `break`, `continue`.
 - `for i in range(n):`, `range(a, b)`, `range(a, b, step)` and `a..b` iterate integers up to but not including the end. `for x in xs:` is the same as `for x in &xs:` (it borrows, it does not move).
@@ -198,7 +199,7 @@ else:
 - A function that can fail declares `-> T!string` (returns T or an error message) or `-> !string` (only fails).
 - `fail "message"` returns an error. Interpolation works: `fail f"bad line {n}"`.
 - `call()?` returns the error to the caller (the current function must also be declared `!string`).
-- `x == Option.None` works: a constructor on one side of `==` takes the type of the other side.
+- `None` is short for `Option.None`: `return None`, `let mut best: Option[i64] = None`, `x is None`, `x is not None`.
 - `call() catch e: value` uses `value` when the call fails, as in `let port = int(text) catch e: 8080` or `let home = env.var("HOME") catch e: "unknown"`; the value must be a single expression on the same line.
 - `call() catch e:` followed by an indented block handles the error in place; `e` is the error value. When the call's value is used (`let v = f() catch e:`), the block must end every path with `return` or `fail` (or `break`/`continue` inside a loop). When the call has no value or stands alone as a statement, the program continues after the block.
 - The error type can also be a struct or an enum: `fn parse(t: &string) -> i64!ParseError`, `fail ParseError.Empty`, and `match e:` inside `catch`. `?` only passes an error to a function with the same error type; convert others in a `catch` block.
