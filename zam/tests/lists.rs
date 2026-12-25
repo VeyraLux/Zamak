@@ -1238,3 +1238,79 @@ fn main():
         rejected(&case.run(&source), message, &source);
     }
 }
+
+/// `print(*xs)`、`[*a, x]`、`{*xs}`、`{**a}`；输出和 CPython 逐字核对过。
+#[test]
+fn a_star_unpacks_into_print_and_literals() {
+    let case = Case::new("lists", "unpack");
+    let output = case.run(include_str!("../../examples/collections/unpacking.zm"));
+    assert_eq!(
+        stdout(&output),
+        "90 72 85\nscores: | 90 | 72 | 85\n10, 7, 4, 1\n#.#\n.#.\n[0, 90, 72, 85, 60, 100]\n['d', 'e', 'h', 'l', 'o', 'r', 'w']\n{'color': 'red', 'size': 'L', 'gift': 'yes'}\n{'color': 'red', 'size': 'M'}\n"
+    );
+    let output = case.run(
+        r#"
+fn main():
+    let xs = [3, 1]
+    let none: [i64] = []
+    let sep = "/"
+    print(*xs, end="!\n")
+    print(1.5, True, *["a", "b"], *xs, sep=sep)
+    print(*none)
+    print("x", *none, "y")
+    print(*"abc", *{"k": 1}, *[[1], [2]], *[("a", 1)])
+    print(*enumerate(["p", "q"]), *zip([1], ["x"]), *reversed(xs))
+    println(*xs, sep=", ")
+    let words = ["x"]
+    let w = "z"
+    print([*words, w], [*xs][1:], [*range(2), 7], [*[[1]], [3]], words)
+    let rows = {1: [1, 2]}
+    let more = {**rows, 3: [4], 1: [9]}
+    print(more, rows, len({**rows, **more}), {**{"y": 3, "z": 4}, "y": 0})
+"#,
+    );
+    assert_eq!(
+        stdout(&output),
+        "3 1!\n1.5/True/a/b/3/1\n\nx y\na b c k [1] [2] ('a', 1)\n(0, 'p') (1, 'q') (1, 'x') 1 3\n3, 1\n['x', 'z'] [1] [0, 1, 7] [[1], [3]] ['x']\n{1: [9], 3: [4]} {1: [1, 2]} 2 {'y': 0, 'z': 4}\n"
+    );
+    for (body, message) in [
+        (
+            "print(f(*xs))",
+            "cannot unpack a list into the arguments of f, because its length is only known at run time; pass the items one by one, such as f(xs[0], xs[1])",
+        ),
+        (
+            "print(f(**{\"a\": 1}))",
+            "cannot unpack a dict into the arguments of f; pass each one by name",
+        ),
+        ("print(max(*xs))", "max takes the list itself; write max(xs)"),
+        (
+            "ys.append(*xs)",
+            "append adds one item; write extend(xs) to add every item of a list",
+        ),
+        (
+            "for c in zip(*rows):\n        print(c)",
+            "write [[row[i] for row in rows] for i in range(len(rows[0]))]",
+        ),
+        (
+            "let a, *rest = xs",
+            "let cannot take the rest of a list with *rest; write let a = xs[0] and let rest = xs[1:]",
+        ),
+        (
+            "let t = (*xs, 3)",
+            "* unpacks a list only in print(...), [...] and {...}",
+        ),
+        (
+            "print({**{\"x\": 1}, 3})",
+            "a { } literal is a dict or a set, not both",
+        ),
+        (
+            "print([*xs, \"a\"])",
+            "type mismatch: this value is string, but i64 is expected",
+        ),
+    ] {
+        let source = format!(
+            "fn f(a: i64, b: i64) -> i64: a + b\n\nfn main():\n    let xs = [1, 2]\n    let mut ys = [1]\n    let rows = [[1], [2]]\n    {body}\n"
+        );
+        rejected(&case.run(&source), message, &source);
+    }
+}

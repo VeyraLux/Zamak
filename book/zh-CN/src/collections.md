@@ -103,6 +103,24 @@ fn main():
 - `all += more` 原地加长 `all`，`all.extend(more)` 也一样。元素是数字、字符串或由它们组成的元组时，`more` 照样能用；元素改得了时（结构体、列表），它们会从 `more` 里移走，要留着就写 `all += copy(more)`。
 - `[[0] * 3] * 2` 会报错：在 Python 里它把同一行放进列表两次，改一行两行都变。
 
+在列表前面写 `*`，它的各项就一个个放进另一个列表，或者一个个传给 `print`：
+
+```zamak
+fn main():
+    let scores = [90, 72, 85]
+    print(*scores)
+    print("scores:", *scores, sep=" | ")
+    print([0, *scores, 100])
+```
+
+```text
+90 72 85
+scores: | 90 | 72 | 85
+[0, 90, 72, 85, 100]
+```
+
+其他函数的参数个数是固定的，所以 `f(*scores)` 会报错。把列表本身传进去，或者把各项一个个传。
+
 ### 查找、排序与统计
 
 下面这些和 Python 一样：
@@ -316,6 +334,7 @@ True
 - `m[k]` 读取，键不存在时程序会停下。`m.get(k, default)` 在键不存在时返回 `default`。
 - `k in m` 和 `m.contains(k)` 判断键是否存在，`m.remove(k)` 返回是否删掉了一个键。
 - `m.keys()` 和 `m.values()` 按插入顺序返回列表。
+- `{**a, **b, "k": 1}` 用别的字典拼出一个新字典，键重复时后面的值算数。
 
 用 `for k in m` 遍历键，用 `for k, v in m.items()` 同时遍历键和值；`for k, v in m` 也一样。
 

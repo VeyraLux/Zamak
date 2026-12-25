@@ -2207,6 +2207,9 @@ pub fn uses_sort_keywords(module: &mut Module) -> bool {
 /// `print(a, b, sep=", ", end="", flush=True)` 打印的内置函数：写出拼好的文字，不另加换行。
 pub const PRINT_WRITE: &str = "std/_io:write";
 
+/// `print(*xs)` 的一个实参：`$star([str(x) for x in xs])`。
+const STAR: &str = "$star";
+
 /// `print(...)` 与 `println(...)` 的打印语句：同 Python 的 print，多个值之间用 sep（默认一个
 /// 空格）连成一行，改写成插值 `f"{a}, {b}"`；一个值时原样打印，没有值时打印空行。`print` 还收
 /// `end=`（默认换行）和 `flush=`，写了它们就改成调用 `PRINT_WRITE`；`println` 名字就说了换行，
@@ -2253,6 +2256,30 @@ pub fn print_instruction(callee: &str, args: Vec<Expr>) -> Result<Instruction, S
                 ))
             }
         }
+    }
+    // `print("a", *xs)`：值的个数运行时才知道，都转成文字放进一个列表，再用 sep 连起来。
+    let star = |value: &Expr| match value {
+        Expr::Call(name, args) if name == STAR => match args.as_slice() {
+            [Expr::Collect(_, name, body)] => Some((name.clone(), body.clone())),
+            _ => None,
+        },
+        _ => None,
+    };
+    if let Some((name, first)) = values.iter().find_map(star) {
+        let at = first[0].1;
+        let mut body = Vec::new();
+        for value in values {
+            match star(&value) {
+                Some((_, items)) => body.extend(items),
+                None => {
+                    let text = Expr::Format(vec![value]);
+                    body.push((emitted(Collect::List, vec![text]), at));
+                }
+            }
+        }
+        let list = Expr::Collect(Collect::List, name, body);
+        let sep = sep.take().unwrap_or_else(|| Expr::Text(" ".into()));
+        values = vec![crate::desugar::call_on(&sep, "join", vec![list])];
     }
     let joined = |values: Vec<Expr>, sep: Option<Expr>| {
         let sep = sep.unwrap_or_else(|| Expr::Text(" ".into()));
@@ -6762,6 +6789,9 @@ impl Parser {
             let operand = self.power_tail(operand)?;
             return Ok(Expr::Unary('~', Box::new(operand)));
         }
+        if self.peek() == Some(&Token::Symbol('*')) {
+            return Err("* unpacks a list only in print(...), [...] and {...}".into());
+        }
         if self.peek() == Some(&Token::Symbol('!')) {
             return Err(
                 "expected `not` instead of `!`; `!` only marks error types such as i64!string"
@@ -6848,6 +6878,10 @@ impl Parser {
             return self.indexed(value);
         }
         if self.symbol('{') {
+            if self.unpacks() {
+                let value = self.unpacked_braces()?;
+                return self.after_call(value);
+            }
             // 字典字面量：`{k: v, k2: v2}`，条目之间用逗号，可以分行写。
             let mut entries = Vec::new();
             self.newlines();
@@ -6894,6 +6928,10 @@ impl Parser {
             return self.after_call(Expr::MapLit(entries));
         }
         if self.symbol('[') {
+            if self.unpacks() {
+                let value = self.unpacked_list()?;
+                return self.after_call(value);
+            }
             let mut values = Vec::new();
             // 与 Python 相同，最后一项后面可以多写一个逗号：`[a, b,]`。
             while !self.symbol(']') {
@@ -7244,6 +7282,14 @@ impl Parser {
             if name == "zip" {
                 let mut sources = Vec::new();
                 while !self.symbol(')') {
+                    if self.symbol('*') {
+                        let from = self.position;
+                        self.source(false, false)?;
+                        let rows = self.snippet(from);
+                        return Err(format!(
+                            "zip(*{rows}) needs a fixed number of rows; to turn rows into columns, write [[row[i] for row in {rows}] for i in range(len({rows}[0]))]"
+                        ));
+                    }
                     sources.push(self.source(false, false)?);
                     if self.symbol(')') {
                         break;
@@ -8166,8 +8212,17 @@ impl Parser {
     }
     /// 左括号之后的实参列表，读到右括号为止。
     fn arguments(&mut self) -> Result<Vec<Expr>, String> {
+        let start = self.position;
         let mut args = Vec::new();
         while !self.symbol(')') {
+            if self.symbol('*') {
+                args.push(self.unpacked_argument(start)?);
+                if self.symbol(')') {
+                    break;
+                }
+                self.expect(',')?;
+                continue;
+            }
             // `timeout=2.0`：关键字实参（`==` 是比较，不算）。
             if let (Some(Token::Word(key)), Some(Token::Symbol('=')), next) = (
                 self.peek().cloned(),
@@ -8204,6 +8259,164 @@ impl Parser {
             self.expect(',')?;
         }
         Ok(args)
+    }
+    /// 实参里的 `*xs`，星号已经读掉，`start` 是左括号后面的位置。只有 print 能收：几个值都转成
+    /// 文字，记成 `$star(列表)`，由 `print_instruction` 连起来。别的函数的参数个数是固定的，报错。
+    fn unpacked_argument(&mut self, start: usize) -> Result<Expr, String> {
+        let before = |back: usize| match start.checked_sub(back).map(|at| &self.tokens[at]) {
+            Some(Token::Word(word)) => word.as_str(),
+            Some(Token::Symbol('.')) => ".",
+            _ => "",
+        };
+        let name = before(2).to_owned();
+        let plain = before(3) != ".";
+        let module = matches!(before(4), "io" | "fmt");
+        let prints = !self.own.contains(&name)
+            && (name == "print" && plain || name == "println" && (plain || module));
+        if self.symbol('*') {
+            return Err(format!(
+                "cannot unpack a dict into the arguments of {name}; pass each one by name, such as {name}(a=1, b=2)"
+            ));
+        }
+        let at = self.at();
+        let from = self.position;
+        let source = self.source(false, false)?;
+        if prints {
+            let item = self.hidden("x");
+            let text = Expr::Format(vec![Expr::Variable(item.clone())]);
+            let body = self.unpacked(Target::Name(item), source, vec![text], at)?;
+            let list = Expr::Collect(Collect::List, self.hidden("out"), body);
+            return Ok(Expr::Call(STAR.into(), vec![list]));
+        }
+        let list = self.snippet(from);
+        if !plain && name == "append" {
+            return Err(format!(
+                "append adds one item; write extend({list}) to add every item of a list"
+            ));
+        }
+        if plain && matches!(name.as_str(), "min" | "max") {
+            return Err(format!(
+                "{name} takes the list itself; write {name}({list})"
+            ));
+        }
+        Err(format!(
+            "cannot unpack a list into the arguments of {name}, because its length is only known at run time; pass the items one by one, such as {name}({list}[0], {list}[1])"
+        ))
+    }
+    /// 走一遍 `source`，每一步交出 `values`：`*xs`、`**d` 展开成的循环。
+    fn unpacked(
+        &mut self,
+        target: Target,
+        source: Source,
+        values: Vec<Expr>,
+        at: SourcePosition,
+    ) -> Result<Block, String> {
+        let body = vec![(emitted(Collect::List, values), at)];
+        let mut before = Vec::new();
+        let looped = self.walk(target, source, body, at, &mut before)?;
+        before.push(looped);
+        Ok(before.into_iter().map(|i| (i, at)).collect())
+    }
+    /// 刚读过左括号的字面量里有没有 `*xs` 或 `**d` 这样的项。
+    fn unpacks(&self) -> bool {
+        let mut depth = 0;
+        let mut first = true;
+        for token in &self.tokens[self.position..] {
+            match token {
+                Token::Symbol('*') if first && depth == 0 => return true,
+                Token::Symbol('(' | '[' | '{') => depth += 1,
+                Token::Symbol(')' | ']' | '}') if depth == 0 => return false,
+                Token::Symbol(')' | ']' | '}') => depth -= 1,
+                Token::Symbol(',') if depth == 0 => {
+                    first = true;
+                    continue;
+                }
+                Token::Newline => continue,
+                _ => {}
+            }
+            first = false;
+        }
+        false
+    }
+    /// `[*xs, y]`，左括号已经读掉：各段分别成列表，用 `+` 连起来。
+    fn unpacked_list(&mut self) -> Result<Expr, String> {
+        let mut parts = Vec::new();
+        let mut plain = Vec::new();
+        while !self.symbol(']') {
+            let at = self.at();
+            if self.symbol('*') {
+                if !plain.is_empty() {
+                    parts.push(Expr::Array(std::mem::take(&mut plain)));
+                }
+                let source = self.source(false, false)?;
+                parts.push(self.stored(Collect::List, source, at)?);
+            } else {
+                plain.push(self.expr()?);
+            }
+            if self.symbol(']') {
+                break;
+            }
+            self.expect(',')?;
+        }
+        if !plain.is_empty() {
+            parts.push(Expr::Array(plain));
+        }
+        Ok(parts
+            .into_iter()
+            .reduce(|a, b| Expr::Binary("+".into(), Box::new(a), Box::new(b)))
+            .expect("a literal with *"))
+    }
+    /// `{**a, "k": v}`、`{*xs, y}`，左括号已经读掉：从左到右一项项放进新的字典或集合，后面的
+    /// 覆盖前面的。
+    fn unpacked_braces(&mut self) -> Result<Expr, String> {
+        let copy = |name: &str| Expr::Call("$copy".into(), vec![Expr::Variable(name.into())]);
+        let mut kind = None;
+        let mut body = Vec::new();
+        self.newlines();
+        while !self.symbol('}') {
+            let at = self.at();
+            let (here, items) = if self.symbol('*') {
+                if self.symbol('*') {
+                    let source = self.source(false, false)?;
+                    if !matches!(source, Source::Path(..) | Source::Value(_)) {
+                        return Err("** unpacks a dict, such as {**a, \"k\": 1}".into());
+                    }
+                    let (key, value) = (self.hidden("key"), self.hidden("value"));
+                    let values = vec![copy(&key), copy(&value)];
+                    let target = Target::Tuple(vec![Target::Name(key), Target::Name(value)]);
+                    let source = Source::Items(Box::new(source));
+                    (Collect::Map, self.unpacked(target, source, values, at)?)
+                } else {
+                    let source = self.source(false, false)?;
+                    let item = self.hidden("x");
+                    let values = vec![copy(&item)];
+                    let looped = self.unpacked(Target::Name(item), source, values, at)?;
+                    (Collect::Set, looped)
+                }
+            } else {
+                let key = self.expr()?;
+                let (kind, values) = match self.symbol(':') {
+                    true => (Collect::Map, vec![key, self.expr()?]),
+                    false => (Collect::Set, vec![key]),
+                };
+                (kind, vec![(emitted(kind, values), at)])
+            };
+            if *kind.get_or_insert(here) != here {
+                return Err(
+                    "a { } literal is a dict or a set, not both; a dict takes ** and k: v, a set takes * and values"
+                        .into(),
+                );
+            }
+            body.extend(items);
+            self.newlines();
+            if self.symbol('}') {
+                break;
+            }
+            self.expect(',')?;
+            self.newlines();
+        }
+        let kind = kind.expect("a literal with *");
+        Ok(Expr::Collect(kind, self.hidden("out"), body))
     }
     /// `if` 出现在表达式位置：`if c: a elif d: b else: e`，分支各是一个值。
     fn if_value(&mut self) -> Result<Expr, String> {
@@ -8530,9 +8743,19 @@ impl Parser {
             let local = self.word()?;
             // `let a, b = f()`、`let a, b = 1, 2`：同 `let (a, b) = ...`。
             if self.symbol(',') {
-                let mut names = vec![local, self.word()?];
-                while self.symbol(',') {
+                let mut names = vec![local];
+                loop {
+                    if self.symbol('*') {
+                        let rest = self.word()?;
+                        return Err(format!(
+                            "let cannot take the rest of a list with *{rest}; write let {} = xs[0] and let {rest} = xs[1:]",
+                            names[0]
+                        ));
+                    }
                     names.push(self.word()?);
+                    if !self.symbol(',') {
+                        break;
+                    }
                 }
                 self.expect('=')?;
                 let value = self.values()?;

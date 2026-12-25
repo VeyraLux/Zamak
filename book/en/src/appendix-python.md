@@ -13,6 +13,7 @@ Zamak keeps Python's names and rules wherever it can. This appendix lists what s
 - `len`, `str`, `int`, `float`, `abs`, `min`, `max`, `sum`, and `sorted`, including `key=` and `reverse=`: `sorted(people, key=fn(p): p.age, reverse=True)`.
 - `t[0]` and `t[-1]` read an item of a tuple. The index has to be a plain number, because each item can have its own type.
 - Tuples and lists compare item by item, so `(1, "b") < (1, "c")`, `sorted(pairs)`, and `key=fn(p): (-p.age, p.name)` work as in Python. So does `(r, c) in seen`.
+- `print(*xs)`, `[*xs, y]`, `{*xs, y}`, and `{**a, "k": v}`. `f(*xs)` is an error for other functions, because they take a fixed number of arguments.
 - `xs + ys`, `[0] * n`, `"-" * 20`, and `xs += ys`. `[[0] * 3] * 2` is an error, because in Python every row would be the same list.
 - Negative indexes and slices: `xs[-1]`, `xs[1:3]`, `s[:5]`, `s[::-1]`.
 - `f"..."` strings, and string methods such as `strip`, `split`, `join`, `startswith`, `replace`, and `lower`.

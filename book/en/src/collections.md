@@ -103,6 +103,24 @@ fn main():
 - `all += more` makes `all` longer in place, and so does `all.extend(more)`. When the elements are numbers, strings, or tuples of them, you can keep using `more`. Elements that can change, such as structs and lists, move out of `more`; to keep it, write `all += copy(more)`.
 - `[[0] * 3] * 2` is an error. In Python it puts the same row in the list twice, so changing one row changes both.
 
+`*` in front of a list puts its items, one by one, into another list or into `print`:
+
+```zamak
+fn main():
+    let scores = [90, 72, 85]
+    print(*scores)
+    print("scores:", *scores, sep=" | ")
+    print([0, *scores, 100])
+```
+
+```text
+90 72 85
+scores: | 90 | 72 | 85
+[0, 90, 72, 85, 100]
+```
+
+Other functions take a fixed number of arguments, so `f(*scores)` is an error. Pass the list itself, or pass the items one by one.
+
 ### Search, sort, and summarize
 
 These work as in Python:
@@ -316,6 +334,7 @@ True
 - `m[k]` reads, and stops the program if the key is missing. `m.get(k, default)` returns `default` instead.
 - `k in m` and `m.contains(k)` test for a key, and `m.remove(k)` returns whether it removed one.
 - `m.keys()` and `m.values()` return lists in insertion order.
+- `{**a, **b, "k": 1}` makes a new map from others. Where a key repeats, the last value counts.
 
 Loop over keys with `for k in m`, or over keys and values with `for k, v in m.items()`. `for k, v in m` does the same.
 

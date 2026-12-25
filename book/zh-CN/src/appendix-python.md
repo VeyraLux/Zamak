@@ -13,6 +13,7 @@ Zamak 尽可能沿用 Python 的名字和规则。这篇附录列出哪些与 Py
 - `len`、`str`、`int`、`float`、`abs`、`min`、`max`、`sum` 和 `sorted`，包括 `key=` 和 `reverse=`：`sorted(people, key=fn(p): p.age, reverse=True)`。
 - `t[0]`、`t[-1]` 取元组的一项。下标要直接写数字，因为每一项的类型可以不同。
 - 元组和列表逐项比较，所以 `(1, "b") < (1, "c")`、`sorted(pairs)`、`key=fn(p): (-p.age, p.name)` 都和 Python 一样，`(r, c) in seen` 也是。
+- `print(*xs)`、`[*xs, y]`、`{*xs, y}`、`{**a, "k": v}`。其他函数的参数个数是固定的，`f(*xs)` 会报错。
 - `xs + ys`、`[0] * n`、`"-" * 20`、`xs += ys`。`[[0] * 3] * 2` 会报错，因为在 Python 里每一行都是同一个列表。
 - 负数下标和切片：`xs[-1]`、`xs[1:3]`、`s[:5]`、`s[::-1]`。
 - `f"..."` 字符串，以及 `strip`、`split`、`join`、`startswith`、`replace`、`lower` 等字符串方法。

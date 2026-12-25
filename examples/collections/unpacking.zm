@@ -1,0 +1,20 @@
+# `*` 把列表拆开：print 的实参里、列表和集合的字面量里；`**` 把字典拆进另一个字典。同 Python。
+fn main():
+    let scores = [90, 72, 85]
+    print(*scores)
+    print("scores:", *scores, sep=" | ")
+    print(*range(10, 0, -3), sep=", ")
+
+    let grid = [["#", ".", "#"], [".", "#", "."]]
+
+    for row in grid:
+        print(*row, sep="")
+
+    let more = [60, 100]
+    print([0, *scores, *more])
+    print(sorted(list({*"hello", *"world"})))
+
+    let defaults = {"color": "red", "size": "M"}
+    let order = {"size": "L"}
+    print({**defaults, **order, "gift": "yes"})
+    print(defaults)
