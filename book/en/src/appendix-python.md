@@ -50,7 +50,7 @@ Zamak keeps Python's names and rules wherever it can. This appendix lists what s
 | `import threading`, `queue`, `concurrent.futures` | `thread` | `thread.spawn(f, x)`, then `t.join()?`; `thread.Queue[T]`. |
 | `import re`, `json`, `csv`, `zlib`, `gzip`, `subprocess`, `hashlib`, `base64` | `re`, `json`, `csv`, `zlib`, `process`, `hashlib`, `base64` | Same function names; `re` has no backreferences or lookaround. |
 | `r"\d+"`, `"""..."""`, `r"""..."""` | The same | Multi-line triple-quoted strings (`"""..."""`, `r"""..."""`, `b"""..."""`) keep newlines as written. |
-| `{1, 2}`, `set()` | `{1, 2}`; an empty set: `let s: {i64} = {}` | Values are `i64` or `string`. |
+| `{1, 2}`, `set()` | `{1, 2}`; an empty set: `let s: {i64} = {}` | A set holds the same types that a map takes as keys. |
 | `def f(x, n=1)`, `f(x, n=2)` | `fn f(x: i64, n: i64 = 1)`, `f(x, n=2)` | A default value is a constant, such as `1`, `[]`, or `{}`. |
 | `b"\x00"`, `s.encode()`, `b.decode()` | The same, and the type is `bytes` | Indexing gives an integer from 0 to 255. |
 

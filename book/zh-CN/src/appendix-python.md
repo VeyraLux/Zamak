@@ -50,7 +50,7 @@ Zamak 尽可能沿用 Python 的名字和规则。这篇附录列出哪些与 Py
 | `import threading`、`queue`、`concurrent.futures` | `thread` | `thread.spawn(f, x)` 后 `t.join()?`；`thread.Queue[T]`。 |
 | `import re`、`json`、`csv`、`zlib`、`gzip`、`subprocess`、`hashlib`、`base64` | `re`、`json`、`csv`、`zlib`、`process`、`hashlib`、`base64` | 函数名同 Python；`re` 不支持反向引用与环视。 |
 | `r"\d+"`、`"""..."""`、`r"""..."""` | 相同 | 三引号字符串（`"""..."""`、`r"""..."""`、`b"""..."""`）支持跨行并原样保留换行。 |
-| `{1, 2}`、`set()` | `{1, 2}`；空集合：`let s: {i64} = {}` | 值是 `i64` 或 `string`。 |
+| `{1, 2}`、`set()` | `{1, 2}`；空集合：`let s: {i64} = {}` | 字典能用什么当键，集合里就能放什么。 |
 | `def f(x, n=1)`、`f(x, n=2)` | `fn f(x: i64, n: i64 = 1)`、`f(x, n=2)` | 默认值只能是常量，如 `1`、`[]`、`{}`。 |
 | `b"\x00"`、`s.encode()`、`b.decode()` | 写法相同，类型叫 `bytes` | 下标读出 0–255 的整数。 |
 
