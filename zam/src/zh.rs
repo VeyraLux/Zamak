@@ -640,6 +640,8 @@ static TABLE: &[(&str, &str)] = &[
     ("write it, such as fn(%: i64): ...", "把类型写出来，例如 fn({0}: i64): ..."),
     ("generic function % needs a known function type to be used as a value", "泛型函数 {0} 要当作值使用，需要已知的函数类型"),
     ("annotate it, such as let f: fn(i64) -> i64 = %", "标注类型，例如 let f: fn(i64) -> i64 = {0}"),
+    ("the generic type % never ends: a field of it needs a larger %, and so on", "泛型类型 {0} 没有尽头：它的字段又用到更大的 {1}，一层套一层"),
+    ("use the same type arguments in the field", "字段里请用相同的类型实参"),
     ("too many generic type instances", "泛型类型的实例太多"),
     ("a generic type may expand without end", "某个泛型类型可能在无限展开"),
     ("a type can only be joined with None, as in i64 | None", "类型后面只能接 | None，例如 i64 | None"),

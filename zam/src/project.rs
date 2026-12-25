@@ -1344,28 +1344,48 @@ impl Project {
             linked.functions.entry(name).or_insert(function);
         }
         // 泛型结构体与枚举按用到的类型实参生成实例（`Option[Int]`），字段里的类型参数换成实参。
-        // 实例的字段可能又用到新的实例，检查循环会再链接一遍。
-        if compiler::struct_instance_count() > 10_000 {
-            return Err(
-                "too many generic type instances; a generic type may expand without end".into(),
-            );
-        }
-        for (template, args, name) in compiler::struct_instances() {
-            let Some(declaration) = linked.structs.get(&template) else {
-                continue;
-            };
-            let short = template.rsplit(':').next().unwrap_or(&template);
-            if declaration.generics.len() != args.len() {
+        // 实例的字段可能又用到新的实例（`Page[i64]` 里的 `Option[i64]`），所以一直做到没有新的为止。
+        let mut done = BTreeSet::new();
+        for depth in 0.. {
+            if compiler::struct_instance_count() > 10_000 {
+                return Err(
+                    "too many generic type instances; a generic type may expand without end".into(),
+                );
+            }
+            let mut found = compiler::struct_instances();
+            found.retain(|(_, _, name)| done.insert(name.clone()));
+            if found.is_empty() {
+                break;
+            }
+            // `struct N[T]: more: [N[Option[T]]]`：每一层都用到更大的类型，没有尽头。
+            if depth > 64 {
+                let mut all = compiler::struct_instances();
+                all.retain(|(template, _, _)| template != compiler::OPTION);
+                let largest = all.iter().max_by_key(|(_, _, name)| name.len());
+                let short = largest.map_or("Option", |(template, _, _)| {
+                    template.rsplit(':').next().unwrap_or(template)
+                });
                 return Err(format!(
-                    "type argument count mismatch for {short}: it takes {}",
-                    declaration.generics.len()
+                    "the generic type {short} never ends: a field of it needs a larger {short}, and so on; use the same type arguments in the field"
                 ));
             }
-            let mut instance = declaration.clone();
-            instance.fields =
-                compiler::substitute_fields(&declaration.generics, &args, &declaration.fields)?;
-            instance.generics.clear();
-            linked.structs.insert(name, instance);
+            for (template, args, name) in found {
+                let Some(declaration) = linked.structs.get(&template) else {
+                    continue;
+                };
+                let short = template.rsplit(':').next().unwrap_or(&template);
+                if declaration.generics.len() != args.len() {
+                    return Err(format!(
+                        "type argument count mismatch for {short}: it takes {}",
+                        declaration.generics.len()
+                    ));
+                }
+                let mut instance = declaration.clone();
+                instance.fields =
+                    compiler::substitute_fields(&declaration.generics, &args, &declaration.fields)?;
+                instance.generics.clear();
+                linked.structs.insert(name, instance);
+            }
         }
         compiler::note_plain(&linked.structs);
         for name in rewrite {

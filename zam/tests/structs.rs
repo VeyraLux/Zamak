@@ -475,3 +475,37 @@ fn main():
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(stderr.contains("missing struct field a"), "{stderr}");
 }
+
+/// 泛型结构体的字段又用到别的泛型类型（`Option[T]`、`Page[T]`）时，也能读写 JSON。
+#[test]
+fn generic_structs_with_generic_fields_convert_to_json() {
+    let case = common::Case::new("structs", "generic-json");
+    let output = case.run(
+        r#"use std/json
+
+struct Page[T]:
+    items: [T]
+    next: Option[T]
+
+struct Book[T]:
+    pages: {string: Page[T]}
+
+fn main() -> !string:
+    let page: Page[string] = json.decode('{"items": ["x"], "next": "y"}')?
+    print(page, json.encode(&page)?)
+    let book: Book[i64] = json.decode('{"pages": {"a": {"items": [1, 2]}}}')?
+    print(book, json.encode(&book)?)
+"#,
+    );
+    assert_eq!(
+        stdout(&output),
+        "Page(items=['x'], next='y') {\"items\": [\"x\"], \"next\": \"y\"}\nBook(pages={'a': Page(items=[1, 2], next=None)}) {\"pages\": {\"a\": {\"items\": [1, 2], \"next\": null}}}\n"
+    );
+    // 字段每一层都用到更大的类型：报错，不能一直展开下去。
+    let output = case.run("struct N[T]:\n    value: T\n    more: [N[Option[T]]]\n\nfn main():\n    let n: N[i64] = N(1, [])\n    print(n.value)\n");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("the generic type N never ends: a field of it needs a larger N"),
+        "{stderr}"
+    );
+}

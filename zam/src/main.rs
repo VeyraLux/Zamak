@@ -734,6 +734,7 @@ fn classify(message: &str) -> (&'static str, &'static str, Option<&'static str>)
         "write None last",
         "needs a default value because an earlier",
         "a default value is a constant",
+        "use the same type arguments in the field",
     ]
     .iter()
     .any(|text| message.contains(text))
