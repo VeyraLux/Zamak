@@ -1410,7 +1410,7 @@ mod tests {
                 "ZM200",
             ),
             (
-                "sorted: key= must return a value with an order: i64, f64, bool, string, or a struct that defines __lt__; this key returns Pos",
+                "sorted: key= must return a value with an order: i64, f64, bool, string, a tuple of these, or a struct that defines __lt__; this key returns Pos",
                 "ZM200",
             ),
             (

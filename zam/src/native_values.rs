@@ -2,7 +2,10 @@
 //! 每种类型生成四个 C 函数：`copyX`（深复制）、`eqX`（逐项相等）、`showX`（追加文本）、
 //! `textX`（返回新字符串）。一个目标文件只要用到其中任何一种，就为它的全部结构体与容器生成。
 use super::{ctype, list_suffix, map_name};
-use crate::compiler::{record_id, Elem, Module, Type};
+use crate::compiler::{
+    item_order, record_id, tuple_fields, tuple_id, Elem, ItemOrder, Module, Type,
+};
+use std::collections::BTreeSet;
 
 /// 文本拼接与基本值的显示。字符串在容器与结构体里加引号并转义，与字面量写法一致。
 pub const PRELUDE: &str = r#"static size_t zam_room(size_t n) { size_t c = 16; while (c < n) { if (c > SIZE_MAX / 2) return n; c *= 2; } return c; }
@@ -78,6 +81,57 @@ pub fn equal(ty: Type, a: &str, b: &str) -> String {
         Type::Owned => format!("string_equal({a}, {b})"),
         _ => format!("eq{}({a}, {b})", ctype(ty)),
     }
+}
+
+/// 元组 `*a op *b`（`<`、`<=`、`>`、`>=`）：调用 `ordR<id>`（见 `tuple_order`）。
+pub fn order(ty: Type, a: &str, b: &str, op: &str) -> String {
+    let code = ORDER_OPS.iter().position(|o| *o == op).unwrap_or(0);
+    format!("ord{}({a}, {b}, {code})", ctype(ty))
+}
+
+/// `ordR<id>` 的第三个参数：运算符在这里的下标。
+const ORDER_OPS: [&str; 4] = ["<", "<=", ">", ">="];
+
+/// 元组的 `ordR<id>`。同 Python：先用 `==` 找到第一处不同的项，再对这一项做比较；全部相等时只有
+/// `<=` 和 `>=` 为真。所以 `(nan, 1) < (nan, 2)` 是 false（NaN 与自己不相等，比较就停在第一项），
+/// 和 Python 一样；不能写成“先比小于、再比大于”。
+fn tuple_order(module: &Module, id: u64, protos: &mut String, defs: &mut String) {
+    let t = format!("R{id}");
+    protos.push_str(&format!("static int ord{t}({t} *a, {t} *b, int op);\n"));
+    let mut body = String::new();
+    for (i, item) in tuple_fields(id).unwrap_or_default().into_iter().enumerate() {
+        let (a, b) = (format!("&a->m{i}"), format!("&b->m{i}"));
+        let mut cases = String::new();
+        for (code, op) in ORDER_OPS.iter().enumerate() {
+            let test = match item_order(&module.structs, &module.functions, item, op) {
+                Some(ItemOrder::Scalar) => format!("a->m{i} {op} b->m{i}"),
+                Some(ItemOrder::Text) => format!("string_compare({a}, {b}) {op} 0"),
+                Some(ItemOrder::Tuple(inner)) => format!("ordR{inner}({a}, {b}, {code})"),
+                Some(ItemOrder::Method(name, swapped)) => {
+                    let symbol: String = name.bytes().map(|b| format!("{b:02x}")).collect();
+                    let Type::Record(own) = item else {
+                        unreachable!("operator methods belong to structs")
+                    };
+                    protos.push_str(&format!("int f{symbol}(R{own}* p0, R{own}* p1);\n"));
+                    if swapped {
+                        format!("f{symbol}({b}, {a})")
+                    } else {
+                        format!("f{symbol}({a}, {b})")
+                    }
+                }
+                // 检查器不让这样的项参与比较。
+                None => "0".into(),
+            };
+            cases.push_str(&format!("case {code}: return {test}; "));
+        }
+        body.push_str(&format!(
+            "if (!{}) switch (op) {{ {cases}default: return 0; }} ",
+            equal(item, &a, &b)
+        ));
+    }
+    defs.push_str(&format!(
+        "static int ord{t}({t} *a, {t} *b, int op) {{ {body}return op == 1 || op == 3; }}\n"
+    ));
 }
 
 /// 把 `*ptr` 的显示文本追加到 `out`。
@@ -335,6 +389,7 @@ fn map(key: Elem, value: Elem, protos: &mut String, defs: &mut String) {
 pub fn functions(
     module: &Module,
     records: &[String],
+    ordered: &BTreeSet<u64>,
     lists: &[Elem],
     maps: &[(Elem, Elem)],
 ) -> String {
@@ -342,6 +397,21 @@ pub fn functions(
     let mut defs = String::new();
     for name in records {
         record(module, name, &mut protos, &mut defs);
+    }
+    // 比较过的元组，连同它里面嵌套的元组（`ordR<id>` 递归调用它们的）。
+    let mut pending: Vec<u64> = ordered.iter().copied().collect();
+    let mut done = BTreeSet::new();
+    while let Some(id) = pending.pop() {
+        if !done.insert(id) {
+            continue;
+        }
+        pending.extend(
+            tuple_fields(id)
+                .unwrap_or_default()
+                .into_iter()
+                .filter_map(tuple_id),
+        );
+        tuple_order(module, id, &mut protos, &mut defs);
     }
     for elem in lists {
         list(*elem, &mut protos, &mut defs);

@@ -586,7 +586,7 @@ fn sort_min_max_take_key_and_reverse() {
     let case = Case::new("lists", "keyed");
     assert_eq!(
         stdout(&case.run(include_str!("../../examples/collections/sorting.zm"))),
-        "shortest first: ship, test, plan, write\nlongest first: write, test, plan, ship\nbiggest: write\nopen first: write, ship, test, plan\nby name, z to a: write, test, ship, plan\n[\"fig\", \"pear\", \"kiwi\", \"banana\"]\n[\"pear\", \"kiwi\", \"fig\", \"banana\"]\nfig banana\n[-1, 2, 3, -5]\n"
+        "shortest first: ship, test, plan, write\nlongest first: write, test, plan, ship\nbiggest: write\nopen first: write, ship, test, plan\nby name, z to a: write, test, ship, plan\nlongest, then by name: write, plan, test, ship\n[\"fig\", \"pear\", \"kiwi\", \"banana\"]\n[\"pear\", \"kiwi\", \"fig\", \"banana\"]\nfig banana\n[-1, 2, 3, -5]\n[(2, \"ann\"), (2, \"bo\"), (3, \"al\")] (3, \"al\")\ntrue\n"
     );
     // 结构体的键可以自己定义 __lt__（不用 pub）；接收者是 &mut 参数、字段或元素；局部 fn 当 key 时
     // 只调用 5 次。
@@ -680,7 +680,7 @@ fn main():
         ),
         (
             "let qs = sorted(ps, key=fn(p): p.pos)",
-            "sorted: key= must return a value with an order: i64, f64, bool, string, or a struct that defines __lt__; this key returns Pos",
+            "sorted: key= must return a value with an order: i64, f64, bool, string, a tuple of these, or a struct that defines __lt__; this key returns Pos",
         ),
         // key 里写错了：报 key 里的错，而不是“推断不出类型参数”。
         ("let qs = sorted(ps, key=fn(p): p.nme)", "unknown field nme"),
@@ -716,7 +716,134 @@ fn main():
         .unwrap();
     let stderr = String::from_utf8_lossy(&chinese.stderr);
     assert!(
-        stderr.contains("key= 要返回能比较大小的值：i64、f64、bool、string，或定义了 __lt__ 的结构体；这个 key 返回的是 Pos"),
+        stderr.contains("key= 要返回能比较大小的值：i64、f64、bool、string、由它们组成的元组，或定义了 __lt__ 的结构体；这个 key 返回的是 Pos"),
+        "{stderr}"
+    );
+}
+
+#[test]
+fn tuples_compare_item_by_item() {
+    let case = Case::new("lists", "tuple-order");
+    // 同 Python：第一处不同的项决定结果；NaN 与自己不相等，比较停在那一项（同 Python 里两个
+    // 不同的 NaN 对象）；结构体项用它的 __lt__，只有 __lt__ 时 > 对调两边；元组可以当 key=；
+    // 元组列表可以直接排序、取 min 和 max。
+    let output = case.run(
+        r#"use std/math
+
+struct Version:
+    major: i64
+    minor: i64
+
+    fn __lt__(&self, other: &Version) -> bool:
+        return self.major < other.major or (self.major == other.major and self.minor < other.minor)
+
+struct Person:
+    name: string
+    age: i64
+
+fn later(p: &(i64, string), q: &(i64, string)) -> bool:
+    return p > q
+
+fn main():
+    let a = (1, "b")
+    let b = (1, "c")
+    print(a < b, a <= b, a > b, a >= b, a < a, a <= a)
+    print((2, "a") > (1, "z"), (true, 1) > (false, 9))
+    let n = math.nan
+    print((n, 1) < (n, 2), (n, 1) >= (n, 2), (1.0, n) <= (1.0, n), (-0.0, 1) < (0.0, 2))
+    print(((1, 2), "x") < ((1, 3), "a"), ((1, 2), "x") < ((1, 2), "a"))
+    let v1 = (Version(major=1, minor=2), "x")
+    let v2 = (Version(major=1, minor=10), "a")
+    print(v1 < v2, v1 > v2, v2 > v1)
+    print(later(&a, &b), later(b, a))
+    let people = [Person(name="Bo", age=30), Person(name="Al", age=30), Person(name="Cy", age=25)]
+    let mut rows: [string] = []
+    for p in sorted(people, key=fn(p): (-p.age, p.name)):
+        rows.append(p.name)
+    print(" ".join(rows))
+    let mut back: [string] = []
+    for p in sorted(people, key=fn(p): (p.age, p.name), reverse=True):
+        back.append(p.name)
+    print(" ".join(back))
+    print(max(people, key=fn(p): (p.age, p.name)).name, min(people, key=fn(p): (p.age, p.name)).name)
+    let pairs = [(2, "b"), (1, "z"), (2, "a")]
+    print(sorted(pairs), max(pairs), min(pairs))
+    print(sorted(pairs, reverse=True))
+    let mut nested = [((1, 2), "b"), ((0, 9), "z"), ((1, 2), "a")]
+    nested.sort()
+    print(nested)
+    let vs = [(Version(major=1, minor=10), 1), (Version(major=1, minor=2), 2)]
+    let top = max(vs)
+    print(top.1)
+    let grid = [[(2, "x"), (1, "y")]]
+    print(sorted(grid[0]))
+"#,
+    );
+    assert_eq!(
+        stdout(&output),
+        "true true false false false true\ntrue true\nfalse false false true\ntrue false\ntrue false true\nfalse true\nAl Bo Cy\nBo Al Cy\nBo Cy\n[(1, \"z\"), (2, \"a\"), (2, \"b\")] (2, \"b\") (1, \"z\")\n[(2, \"b\"), (2, \"a\"), (1, \"z\")]\n[((0, 9), \"z\"), ((1, 2), \"a\"), ((1, 2), \"b\")]\n1\n[(1, \"y\"), (2, \"x\")]\n"
+    );
+    let head = "struct P:\n    name: string\n    tags: [string]\nfn main():\n    let p = P(name=\"a\", tags=[])\n    let ps = [P(name=\"a\", tags=[])]\n";
+    for (body, message) in [
+        (
+            "print((1, [2]) < (1, [3]))",
+            "type mismatch: < compares tuples item by item, and item .1 is [i64], which has no order; items can be i64, f64, bool, string, tuples, or structs that define __lt__",
+        ),
+        (
+            "print((1, p) >= (1, p))",
+            "type mismatch: >= compares tuples item by item, and item .1 is P, which has no __ge__; add fn __ge__(&self, other: &P) -> bool to it",
+        ),
+        (
+            "print((1, \"a\") < (1, 2))",
+            "type mismatch: < compares two tuples of the same type; the left is (i64, string) and the right is (i64, i64)",
+        ),
+        (
+            "print(((1, [2]), 1) < ((1, [3]), 1))",
+            "item .0.1 is [i64], which has no order",
+        ),
+        (
+            "let qs = sorted(ps, key=fn(q): (q.name, [len(q.tags)]))",
+            "sorted: key= must return a value with an order; this key returns (string, [i64]), and item .1 is [i64], which has no order",
+        ),
+        (
+            "let m = max(ps, key=fn(q): (1, P(name=q.name, tags=[])))",
+            "max: key= must return a value with an order; this key returns (i64, P), and item .1 is P, which has no __lt__",
+        ),
+        (
+            "let x: i64 = (1, 2) < (1, 3)",
+            "type mismatch: this value is bool, but i64 is expected",
+        ),
+        (
+            "let mut ts = [(1, [2])]\n    ts.sort()",
+            "type mismatch: sort compares tuples item by item, and item .1 is [i64], which has no order",
+        ),
+        (
+            "let ts = [(1, p)]\n    print(max(ts))",
+            "type mismatch: max compares tuples item by item, and item .1 is P, which has no __lt__",
+        ),
+        (
+            "let ts = [(1, [2])]\n    print(sorted(ts, reverse=True))",
+            "type mismatch: sorted compares tuples item by item, and item .1 is [i64], which has no order",
+        ),
+        (
+            "let e: [(i64, string)] = []\n    print(max(e))",
+            "zam: max() of an empty list",
+        ),
+    ] {
+        let source = format!("{head}    {body}\n");
+        rejected(&case.run(&source), message, &source);
+    }
+    let source = format!("{head}    print((1, p) < (1, p))\n");
+    case.run(&source);
+    let chinese = Command::new(env!("CARGO_BIN_EXE_zam"))
+        .arg("check")
+        .arg(case.path("main.zm"))
+        .env("ZAMAK_LANG", "zh")
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&chinese.stderr);
+    assert!(
+        stderr.contains("类型不匹配：< 逐项比较元组，.1 这一项是 P，没有定义 __lt__；给它加上 fn __lt__(&self, other: &P) -> bool"),
         "{stderr}"
     );
 }

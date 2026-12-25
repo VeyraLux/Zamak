@@ -423,6 +423,107 @@ pub fn reflected_method(op: &str) -> Option<&'static str> {
     })
 }
 
+/// 元组 `a < b` 时一项怎么比（检查器检查、生成器生成 C 共用）。规则同 Python：先用 `==` 找到
+/// 第一处不同的项，再对这一项做 `<`；所以每一项都要能用这个运算符比较。
+#[derive(Clone, Debug, PartialEq)]
+pub enum ItemOrder {
+    /// i64、f64、bool：C 里直接比。
+    Scalar,
+    /// string：`string_compare`。
+    Text,
+    /// 嵌套的元组：递归比较。
+    Tuple(u64),
+    /// 结构体的运算符方法（函数表里的名字）；`true` 时是反射的方法，两边对调：
+    /// 只定义了 `__lt__` 时 `a > b` 是 `b.__lt__(a)`，同 Python。
+    Method(String, bool),
+}
+
+/// 元组类型的记录 id；不是元组时返回 None。
+pub fn tuple_id(ty: Type) -> Option<u64> {
+    match ty {
+        Type::Record(id) if tuple_fields(id).is_some() => Some(id),
+        _ => None,
+    }
+}
+
+/// `op`（`<`、`<=`、`>`、`>=`）怎么比较两个 `ty` 类型的值；比不了时返回 None。
+pub fn item_order(
+    structs: &BTreeMap<String, Struct>,
+    functions: &BTreeMap<String, Function>,
+    ty: Type,
+    op: &str,
+) -> Option<ItemOrder> {
+    match ty {
+        Type::Int | Type::Float | Type::Bool => Some(ItemOrder::Scalar),
+        Type::Owned => Some(ItemOrder::Text),
+        Type::Record(id) if tuple_fields(id).is_some() => Some(ItemOrder::Tuple(id)),
+        Type::Record(id) => {
+            let name = structs.keys().find(|name| record_id(name) == id)?;
+            let method = |method: &str| {
+                let prefix = format!("{name}.{method}");
+                functions
+                    .iter()
+                    .find(|(key, function)| {
+                        (**key == prefix
+                            || key
+                                .strip_prefix(prefix.as_str())
+                                .is_some_and(|rest| rest.starts_with('#')))
+                            && function.generics.is_empty()
+                            && function.error.is_none()
+                            && function.result == Type::Bool
+                            && function.params.len() == 2
+                            && function
+                                .params
+                                .iter()
+                                .all(|(_, ty)| *ty == Type::RecordRef(id, false))
+                    })
+                    .map(|(key, _)| key.clone())
+            };
+            if let Some(found) = method(operator_method(op)?) {
+                return Some(ItemOrder::Method(found, false));
+            }
+            method(reflected_method(op)?).map(|found| ItemOrder::Method(found, true))
+        }
+        _ => None,
+    }
+}
+
+/// 检查元组 `ty` 的每一项（含嵌套元组的项）都能用 `op` 比较。报错以 `what` 开头（运算符，
+/// 或 `sort` 这样的方法名）；`path` 是项的位置（`.1.0`）。
+pub fn tuple_order(
+    structs: &BTreeMap<String, Struct>,
+    functions: &BTreeMap<String, Function>,
+    ty: Type,
+    op: &str,
+    what: &str,
+    path: &str,
+) -> Result<(), String> {
+    let Some(id) = tuple_id(ty) else {
+        return Ok(());
+    };
+    for (index, item) in tuple_fields(id).unwrap_or_default().into_iter().enumerate() {
+        let at = format!("{path}.{index}");
+        match item_order(structs, functions, item, op) {
+            Some(ItemOrder::Tuple(_)) => tuple_order(structs, functions, item, op, what, &at)?,
+            Some(_) => {}
+            None => {
+                let shown = type_text(item, structs);
+                let method = operator_method(op).unwrap_or("__lt__");
+                return Err(if matches!(item, Type::Record(_)) {
+                    format!(
+                        "type mismatch: {what} compares tuples item by item, and item {at} is {shown}, which has no {method}; add fn {method}(&self, other: &{shown}) -> bool to it"
+                    )
+                } else {
+                    format!(
+                        "type mismatch: {what} compares tuples item by item, and item {at} is {shown}, which has no order; items can be i64, f64, bool, string, tuples, or structs that define {method}"
+                    )
+                });
+            }
+        }
+    }
+    Ok(())
+}
+
 /// 结构体可以按右操作数的类型写几个同名的运算符方法（`fn __sub__(&self, other: &DateTime)` 和
 /// `fn __sub__(&self, other: &TimeDelta)`）。第二个起在函数表里叫 `__sub__#2`、`__sub__#3`
 /// （`#` 写不进源码，不会和用户的名字冲突），见 `add_methods`。
@@ -1156,6 +1257,16 @@ pub fn method_signature(receiver: Type, method: &str) -> Option<(bool, Vec<Type>
         }
         (Type::List(elem), "min" | "max") if elem.comparable() => (false, Vec::new(), elem.ty()),
         (Type::List(elem), "sorted") if elem.comparable() => (false, Vec::new(), Type::List(elem)),
+        // 元组列表按项排序（同 Python）；每一项能不能比较由检查器另查（Checker::tuple_list）。
+        (Type::List(elem @ Elem::Record(id)), "sort" | "sorted" | "min" | "max")
+            if tuple_fields(id).is_some() =>
+        {
+            match method {
+                "sort" => (true, Vec::new(), Type::Unit),
+                "sorted" => (false, Vec::new(), Type::List(elem)),
+                _ => (false, Vec::new(), elem.ty()),
+            }
+        }
         (Type::Map(_, _), "clear") => (true, Vec::new(), Type::Unit),
         (Type::Map(_, value), "values") if value.copyable() => {
             (false, Vec::new(), Type::List(value))
@@ -2023,16 +2134,28 @@ fn function_error(
 /// `sorted(xs, key=f)` 的 f 返回了没有顺序的值：std/_sort 里比较 key 的 `<` 报错，可用户没写过
 /// `<`，改成说 key= 要返回什么、这个 key 返回的是什么。
 fn keyed_error(instance: &str, error: &str, structs: &BTreeMap<String, Struct>) -> Option<String> {
-    if !instance.starts_with(&format!("{SORT_MODULE}:"))
-        || !error.contains(" compares i64, f64, bool and string values")
-    {
+    if !instance.starts_with(&format!("{SORT_MODULE}:")) {
         return None;
     }
     let args = INSTANCE_ARGS.read().expect("instance args");
-    let key = *args.get(instance)?.get(1)?;
-    Some(format!(
-        "key= must return a value with an order: i64, f64, bool, string, or a struct that defines __lt__; this key returns {}",
-        type_text(key, structs)
+    // `sorted(pairs, reverse=True)` 没有键：std/_sort 里调的是 sort，报错用用户写的名字。
+    if args.get(instance)?.len() == 1 {
+        let (_, rest) = error.split_once(" compares tuples item by item, and ")?;
+        return Some(format!(
+            "type mismatch: {} compares tuples item by item, and {rest}",
+            called(instance)
+        ));
+    }
+    let key = type_text(*args.get(instance)?.get(1)?, structs);
+    // 元组键里有一项比不了：说是哪一项，`<` 是 std/_sort 里的写法，用户没写过。
+    if let Some((_, item)) = error.split_once(" compares tuples item by item, and ") {
+        let item = item.split_once("; ").map_or(item, |(item, _)| item);
+        return Some(format!(
+            "key= must return a value with an order; this key returns {key}, and {item}"
+        ));
+    }
+    error.contains(" compares i64, f64, bool and string values").then(|| format!(
+        "key= must return a value with an order: i64, f64, bool, string, a tuple of these, or a struct that defines __lt__; this key returns {key}"
     ))
 }
 
@@ -8414,6 +8537,7 @@ impl<'a> Checker<'a> {
             let supported = supported_methods(container, method);
             format!("unknown function {receiver}.{method}: {supported}")
         })?;
+        self.tuple_list(container, method)?;
         // `bags[0].items.append(1)` 改的是元素里的字段，同 `AssignIndexField`。
         if mutable && !field.is_empty() {
             if let Some(outer) = self.place(path)?.1.container() {
@@ -8674,6 +8798,7 @@ impl<'a> Checker<'a> {
                 "type mismatch: {path} has no method {method}; {message}"
             ));
         };
+        self.tuple_list(container, method)?;
         method_signature(ty, method).ok_or_else(|| {
             if method == "get" && matches!(container, Type::Map(_, Elem::Record(_))) {
                 return format!(
@@ -8688,6 +8813,21 @@ impl<'a> Checker<'a> {
             let supported = supported_methods(container, method);
             format!("unknown function {path}.{method}: {supported}")
         })
+    }
+    /// 元组列表的 sort、sorted、min、max 按项比较：每一项都要能用 `<` 比较（同 Python 的
+    /// list.sort 只用 `<`）。其他容器与方法不用查。
+    fn tuple_list(&self, container: Type, method: &str) -> Result<(), String> {
+        match (container, method) {
+            (Type::List(Elem::Record(id)), "sort" | "sorted" | "min" | "max") => tuple_order(
+                self.structs,
+                self.functions,
+                Type::Record(id),
+                "<",
+                method,
+                "",
+            ),
+            _ => Ok(()),
+        }
     }
     fn binding(&self, name: &str) -> Result<&Binding, String> {
         let binding = self
@@ -10012,6 +10152,26 @@ impl<'a> Checker<'a> {
                     }
                     _ => String::new(),
                 };
+                // `(1, "b") < (1, "c")`：元组逐项比较，同 Python。两边都只读，不移动。
+                if let (true, Some(ty)) = (
+                    matches!(op.as_str(), "<" | "<=" | ">" | ">="),
+                    left_ty.filter(|ty| tuple_id(*ty).is_some()),
+                ) {
+                    let right_ty = self.value_type(right)?;
+                    if right_ty != ty {
+                        return Err(format!(
+                            "type mismatch: {op} compares two tuples of the same type; the left is {} and the right is {}",
+                            type_text(ty, self.structs),
+                            type_text(right_ty, self.structs)
+                        ));
+                    }
+                    tuple_order(self.structs, self.functions, ty, op, op, "")?;
+                    if expected != Type::Bool {
+                        return Err(self.mismatch(Type::Bool, expected));
+                    }
+                    self.read(left, ty, loans)?;
+                    return self.read(right, ty, loans);
+                }
                 if matches!(op.as_str(), "<" | "<=" | ">" | ">=") && left_ty.is_some_and(compound) {
                     return Err(format!(
                         "type mismatch: {op} compares i64, f64, bool and string values; structs, enums, lists and maps only support == and !={define}"
@@ -10283,6 +10443,7 @@ impl<'a> Checker<'a> {
                 if !matches!(ty, Type::List(_) | Type::Map(_, _)) {
                     return Err(self.chain_error(ty, method));
                 }
+                self.tuple_list(ty, method)?;
                 if result != expected {
                     return Err(format!("return type mismatch for .{method}"));
                 }
@@ -11658,6 +11819,11 @@ fn record_text(id: u64, structs: &BTreeMap<String, Struct>) -> String {
     if let Some((template, args, _)) = instance_of(id) {
         let args: Vec<String> = args.iter().map(|ty| type_text(*ty, structs)).collect();
         return format!("{}[{}]", record_name_text(&template), args.join(", "));
+    }
+    // 元组的名字也是内部写法（`(Int, Owned)`）：按项重拼成 `(i64, string)`。
+    if let Some(items) = tuple_fields(id) {
+        let items: Vec<String> = items.iter().map(|ty| type_text(*ty, structs)).collect();
+        return format!("({})", items.join(", "));
     }
     let Some(name) = structs.keys().find(|name| record_id(name) == id) else {
         return format!("#{id}");

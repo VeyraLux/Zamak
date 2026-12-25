@@ -32,6 +32,9 @@ fn main():
     print("open first:", names(&tasks))
     tasks.sort(key=fn(t): t.name, reverse=True)
     print("by name, z to a:", names(&tasks))
+    # A tuple key sorts by its first item, then the next: longest first, then by name.
+    tasks.sort(key=fn(t): (-t.hours, t.name))
+    print("longest, then by name:", names(&tasks))
 
     let words = ["pear", "fig", "banana", "kiwi"]
     print(sorted(words, key=fn(w): w.len()))
@@ -40,3 +43,8 @@ fn main():
     let mut nums = [3, -1, 2, -5]
     nums.sort(key=fn(n): abs(n))
     print(nums)
+
+    # Tuples compare item by item, so a list of them sorts without a key.
+    let scores = [(2, "bo"), (3, "al"), (2, "ann")]
+    print(sorted(scores), max(scores))
+    print((1, "b") < (1, "c"))

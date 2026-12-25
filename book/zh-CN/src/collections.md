@@ -137,12 +137,12 @@ smallest: Nice
 ["fig", "pear", "banana"]
 ```
 
-- key 函数对每个元素只调用一次，返回 `i64`、`f64`、`bool`、`string`，或定义了 `__lt__` 的结构体。
+- key 函数对每个元素只调用一次，返回 `i64`、`f64`、`bool`、`string`、由它们组成的元组，或定义了 `__lt__` 的结构体。
 - `reverse=True` 时排序仍然稳定：键相等的元素保持原来的先后。
 - `min` 和 `max` 返回键最小或最大的第一个元素的副本。
 - 结构体本身没有顺序，所以不带 key 的 `cities.sort()` 会报错。
 
-一个键表达不了的顺序，就给 `sort_by` 一个函数，`a` 应该排在前面时返回 `true`：
+要按几样东西排序，就让 key 返回元组。元组逐项比较，前面的项相等时才看后面的项：
 
 ```zamak
 struct City:
@@ -156,7 +156,7 @@ fn main():
         City(name: "Brest", people: 340000),
     ]
     # 人口多的在前；人口一样时按名字排。
-    towns.sort_by(fn(a, b): a.people > b.people or (a.people == b.people and a.name < b.name))
+    towns.sort(key=fn(t): (-t.people, t.name))
     for t in towns:
         println(t.name)
 ```
@@ -166,6 +166,8 @@ Lyon
 Brest
 Nice
 ```
+
+找不到合适的键时，给 `sort_by` 一个函数，`a` 应该排在前面时返回 `true`：`towns.sort_by(fn(a, b): a.name.lower() < b.name.lower())`。
 
 ### 在循环里修改元素
 
@@ -335,6 +337,25 @@ three
 [("Ada", 90)]
 ```
 
+同一种类型的元组可以用 `==`、`<`、`<=`、`>`、`>=` 逐项比较，规则同 Python：第一处不同的项决定结果。元组列表不用 key 也能排序：
+
+```zamak
+fn main():
+    println((1, "b") < (1, "c"))
+    let scores = [(2, "bo"), (3, "al"), (2, "ann")]
+    println(sorted(scores))
+    println(max(scores))
+```
+
+```text
+true
+[(2, "ann"), (2, "bo"), (3, "al")]
+(3, "al")
+```
+
+- 每一项都要有顺序：`i64`、`f64`、`bool`、`string`、另一个元组，或定义了相应运算符方法的结构体（`<` 对应 `__lt__`）。否则会报错并指出是哪一项，例如 `.1 这一项是 [i64]，没有顺序`。
+- NaN 与自己不相等，所以比较停在这一项：`(nan, 1) < (nan, 2)` 是 `false`。Python 里两个不同的 NaN 也是这个结果。
+
 元组适合临时组合几个值，例如多个返回值。这组值有自己的含义时，用结构体给它起个名字。
 
 ## 小结
@@ -342,5 +363,5 @@ three
 - 集合 `{1, 2, 3}` 保存不重复的值，类型写 `{i64}`。
 - `[T]` 是可增长的列表。下标从 0 开始，负数从末尾数，越界会让程序停下。
 - `{K: V}` 是字典，键是 `i64` 或 `string`，保持插入顺序。
-- `(A, B)` 是元组，用 `let (a, b) = ...` 拆开。
+- `(A, B)` 是元组，用 `let (a, b) = ...` 拆开。元组逐项比较，所以 `key=fn(p): (p.age, p.name)` 先按年龄、再按名字排序。
 - `for x in &mut xs` 就地修改元素。

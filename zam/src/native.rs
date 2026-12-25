@@ -5,8 +5,8 @@ use crate::compiler::{
     is_bytes, is_string, keyed_call, keyed_method_call, keyed_receiver, lambda_body, lambda_prints,
     linked_tuple, loop_list, membership, method_args, method_signature, nest, nested, numeric,
     option_inner, overload, promote, record_id, record_method_explicit, record_method_with,
-    record_order, sort_by_type, string_method, terminates, tuple_fields, Block, Elem, Expr,
-    Instruction, Module, Pattern, Receiver, Type, COPY, SET,
+    record_order, sort_by_type, string_method, terminates, tuple_fields, tuple_id, Block, Elem,
+    Expr, Instruction, Module, Pattern, Receiver, Type, COPY, SET,
 };
 use crate::project::Result;
 use std::collections::BTreeMap;
@@ -5212,6 +5212,10 @@ struct Generator<'a> {
     values: bool,
     // 函数体里声明过的结构体类型（含推断出来的元组），都要发射定义。
     records: std::collections::BTreeSet<u64>,
+    // 用 `<`、`<=`、`>`、`>=` 比较过的元组类型：只给它们生成 `ordR<id>`。
+    ordered: std::collections::BTreeSet<u64>,
+    // 排过序、取过 min/max 的元组列表的元素类型：给这些列表生成 sort、sorted、min、max。
+    sorted_tuples: std::collections::BTreeSet<u64>,
     // 正按目标类型生成的表达式（地址）与目标类型：`Option.None` 这类构造只能从期望类型得知
     // 类型实参，检查器用的是同一个期望类型。只对这一个表达式生效，不传给子表达式。
     hint: Option<(usize, Type)>,
@@ -5675,18 +5679,11 @@ static void put{l}({l} *l, int64_t i, {a} v) {{ {t} *slot = at{l}(l, i); {drop_s
 {valat}{comparable}"
     )
 }
-/// `xs.sort_by(before)`：稳定的归并排序，`before(b, a)` 为真时 b 才排到 a 前面。
-fn sort_by_helper(elem: Elem) -> String {
-    let l = list_suffix(elem);
-    let t = elem_ctype(elem);
-    let id = sort_by_type(elem);
-    let (x, y) = if by_value(elem.ty()) {
-        ("a[x]", "a[y]")
-    } else {
-        ("&a[x]", "&a[y]")
-    };
+/// 稳定的自底向上归并排序：`head` 是函数头（参数里有 `l`），`before` 为真时 `a[y]` 排到
+/// `a[x]` 前面，相等时保持原来的先后。
+fn merge_sort(head: &str, t: &str, before: &str) -> String {
     format!(
-        "static void sortby{l}({l} *l, F{id} before) {{
+        "{head} {{
     size_t n = l->len, width, i;
     {t} *a = l->data, *b, *tmp;
     if (n < 2) return;
@@ -5697,7 +5694,7 @@ fn sort_by_helper(elem: Elem) -> String {
         for (i = 0; i < n; i += 2 * width) {{
             size_t mid = i + width < n ? i + width : n, hi = i + 2 * width < n ? i + 2 * width : n;
             size_t x = i, y = mid, k = i;
-            while (x < mid && y < hi) b[k++] = before.call(before.env, {y}, {x}) ? a[y++] : a[x++];
+            while (x < mid && y < hi) b[k++] = {before} ? a[y++] : a[x++];
             while (x < mid) b[k++] = a[x++];
             while (y < hi) b[k++] = a[y++];
         }}
@@ -5705,6 +5702,41 @@ fn sort_by_helper(elem: Elem) -> String {
     }}
     if (a != l->data) {{ memcpy(l->data, a, n * sizeof({t})); free(a); }} else free(b);
 }}
+"
+    )
+}
+/// `xs.sort_by(before)`：稳定的归并排序，`before(b, a)` 为真时 b 才排到 a 前面。
+fn sort_by_helper(elem: Elem) -> String {
+    let l = list_suffix(elem);
+    let t = elem_ctype(elem);
+    let id = sort_by_type(elem);
+    let (x, y) = if by_value(elem.ty()) {
+        ("a[x]", "a[y]")
+    } else {
+        ("&a[x]", "&a[y]")
+    };
+    merge_sort(
+        &format!("static void sortby{l}({l} *l, F{id} before)"),
+        &t,
+        &format!("before.call(before.env, {y}, {x})"),
+    )
+}
+/// 元组列表的 sort、sorted、min、max：按 `ordR<id>` 逐项比较（同 Python），min/max 遇到相等
+/// 时取第一个。只给比较过的元组类型生成，`ordR<id>` 在 native_values 里。
+fn tuple_list_helpers(id: u64) -> String {
+    let elem = Elem::Record(id);
+    let l = list_suffix(elem);
+    let t = elem_ctype(elem);
+    let sort = merge_sort(
+        &format!("static void sort{l}({l} *l)"),
+        &t,
+        &format!("ordR{id}(&a[y], &a[x], 0)"),
+    );
+    // 报错照写全文：every_runtime_message_has_chinese 按字面找 zam_panic_one 的文本。
+    format!(
+        "{sort}static {l} sorted{l}({l} *l) {{ {l} out = slice{l}(l, 0, (int64_t)l->len); sort{l}(&out); return out; }}
+static {t} min{l}({l} *l) {{ size_t i, best = 0; if (!l->len) {{ zam_panic_one(\"min() of an empty list\"); exit(1); }} for (i = 1; i < l->len; i++) if (ordR{id}(&l->data[i], &l->data[best], 0)) best = i; return copyR{id}(&l->data[best]); }}
+static {t} max{l}({l} *l) {{ size_t i, best = 0; if (!l->len) {{ zam_panic_one(\"max() of an empty list\"); exit(1); }} for (i = 1; i < l->len; i++) if (ordR{id}(&l->data[best], &l->data[i], 0)) best = i; return copyR{id}(&l->data[best]); }}
 "
     )
 }
@@ -5743,28 +5775,14 @@ fn comparable_list_helpers(elem: Elem) -> String {
         Elem::Float => format!("static double sum{l}({l} *l) {{ double s = 0.0; size_t i; for (i = 0; i < l->len; i++) s += l->data[i]; return s; }}\n"),
         _ => String::new(),
     };
+    let sort = merge_sort(
+        &format!("static void sort{l}({l} *l)"),
+        &t,
+        &format!("cmp{l}(&a[y], &a[x]) < 0"),
+    );
     format!(
         "static int cmp{l}({t} *a, {t} *b) {{ return {compare}; }}
-static void sort{l}({l} *l) {{
-    size_t n = l->len, width, i;
-    {t} *a = l->data, *b, *tmp;
-    if (n < 2) return;
-    if (n > SIZE_MAX / 2 / sizeof({t})) list_alloc_failed();
-    b = ({t}*)malloc(n * sizeof({t}));
-    if (!b) list_alloc_failed();
-    for (width = 1; width < n; width *= 2) {{
-        for (i = 0; i < n; i += 2 * width) {{
-            size_t mid = i + width < n ? i + width : n, hi = i + 2 * width < n ? i + 2 * width : n;
-            size_t x = i, y = mid, k = i;
-            while (x < mid && y < hi) b[k++] = cmp{l}(&a[y], &a[x]) < 0 ? a[y++] : a[x++];
-            while (x < mid) b[k++] = a[x++];
-            while (y < hi) b[k++] = a[y++];
-        }}
-        tmp = a; a = b; b = tmp;
-    }}
-    if (a != l->data) {{ memcpy(l->data, a, n * sizeof({t})); free(a); }} else free(b);
-}}
-static int64_t index{l}({l} *l, {param} v) {{ size_t i; for (i = 0; i < l->len; i++) {{ {t} x = l->data[i]; if ({equal}) return (int64_t)i; }} return -1; }}
+{sort}static int64_t index{l}({l} *l, {param} v) {{ size_t i; for (i = 0; i < l->len; i++) {{ {t} x = l->data[i]; if ({equal}) return (int64_t)i; }} return -1; }}
 static int64_t indexval{l}({l} *l, {param} v) {{ int64_t i = index{l}(l, v); if (i < 0) {{ zam_panic_one(\"list.index(x): x is not in the list\"); exit(1); }} return i; }}
 static int64_t count{l}({l} *l, {param} v) {{ size_t i; int64_t n = 0; for (i = 0; i < l->len; i++) {{ {t} x = l->data[i]; if ({equal}) n++; }} return n; }}
 static int has{l}({l} *l, {param} v) {{ return index{l}(l, v) >= 0; }}
@@ -5821,6 +5839,8 @@ impl<'a> Generator<'a> {
             containers: Containers::new(),
             values: false,
             records: Default::default(),
+            ordered: Default::default(),
+            sorted_tuples: Default::default(),
             hint: None,
             funcs: Default::default(),
             lifted: Vec::new(),
@@ -6049,6 +6069,8 @@ impl<'a> Generator<'a> {
         self.containers.extend(g.containers);
         self.values |= g.values;
         self.records.extend(g.records);
+        self.ordered.extend(g.ordered);
+        self.sorted_tuples.extend(g.sorted_tuples);
         self.boxes.extend(g.boxes);
         self.funcs.extend(g.funcs);
         self.lifted.extend(g.lifted);
@@ -6504,6 +6526,8 @@ impl<'a> Generator<'a> {
                     containers: Containers::new(),
                     values: false,
                     records: Default::default(),
+                    ordered: Default::default(),
+                    sorted_tuples: Default::default(),
                     hint: None,
                     funcs: Default::default(),
                     lifted: Vec::new(),
@@ -7445,6 +7469,18 @@ impl<'a> Generator<'a> {
                     Type::Bool,
                 )
             }
+            // 元组逐项比较（`ordR<id>`，见 native_values::order）。
+            Expr::Binary(op, left, right)
+                if matches!(op.as_str(), "<" | "<=" | ">" | ">=")
+                    && self.known_type(left).and_then(tuple_id).is_some() =>
+            {
+                let ty = self.known_type(left).expect("checked comparison");
+                let a = self.operand_as(left, ty);
+                let b = self.operand_as(right, ty);
+                self.values = true;
+                self.ordered.insert(tuple_id(ty).expect("checked tuple"));
+                self.scalar(&native_values::order(ty, &a, &b, op), Type::Bool)
+            }
             Expr::Binary(op, left, right)
                 if is_text(self.ty(left))
                     && matches!(op.as_str(), "+" | "==" | "!=" | "<" | "<=" | ">" | ">=") =>
@@ -7890,6 +7926,14 @@ impl<'a> Generator<'a> {
             if !elem.comparable() {
                 self.values = true;
             }
+        }
+        // 元组列表的 sort、sorted、min、max 按项比较（tuple_list_helpers）。
+        if let (Type::List(Elem::Record(id)), "sort" | "sorted" | "min" | "max") =
+            (container, method)
+        {
+            self.values = true;
+            self.ordered.insert(id);
+            self.sorted_tuples.insert(id);
         }
         let name = match method {
             "contains" => "has",
@@ -9205,6 +9249,8 @@ pub fn generate_with(
             .clone()
     };
     let mut records = std::collections::BTreeSet::new();
+    let mut ordered = std::collections::BTreeSet::new();
+    let mut sorted_tuples = std::collections::BTreeSet::new();
     let mut needed = std::collections::BTreeSet::new();
     // 装箱时为具体类型生成转发函数，要调用它与接口同名的方法：程序里有接口时把这些方法的原型都带上。
     let dispatched: std::collections::BTreeSet<&str> = module
@@ -9503,6 +9549,8 @@ pub fn generate_with(
             containers: Containers::new(),
             values: false,
             records: Default::default(),
+            ordered: Default::default(),
+            sorted_tuples: Default::default(),
             hint: None,
             funcs: Default::default(),
             lifted: Vec::new(),
@@ -9534,6 +9582,8 @@ pub fn generate_with(
         for id in g.records {
             records.insert(record_name(id));
         }
+        ordered.extend(g.ordered);
+        sorted_tuples.extend(g.sorted_tuples);
         funcs.extend(g.funcs);
         for (interface, concrete) in &g.boxes {
             records.insert(record_name(*interface));
@@ -9758,7 +9808,9 @@ pub fn generate_with(
         source.push_str(&format!("memset(p,0,sizeof(*p)); }}\nstatic R{id} takeR{id}(R{id} *p) {{ R{id} v=*p; memset(p,0,sizeof(*p)); return v; }}\n"));
     }
     if values {
-        source.push_str(&native_values::functions(module, &records, &lists, &maps));
+        source.push_str(&native_values::functions(
+            module, &records, &ordered, &lists, &maps,
+        ));
         // 结构体与嵌套容器列表的切片：逐个深复制，复制函数刚在上面生成。
         for elem in &lists {
             if matches!(elem, Elem::Record(_) | Elem::Nested(_)) {
@@ -9767,6 +9819,14 @@ pub fn generate_with(
                 source.push_str(&format!(
                     "static {l} slice{l}({l} *l, int64_t from, int64_t to) {{ {l} out = {{0}}; int64_t i; zam_clamp(&from, &to, l->len); for (i = from; i < to; i++) push{l}(&out, {copy}); return out; }}\n"
                 ));
+            }
+        }
+        // 排过序、取过 min/max 的元组列表（要用到上面的 slice、copy 和 ord）。
+        for elem in &lists {
+            if let Elem::Record(id) = elem {
+                if sorted_tuples.contains(id) {
+                    source.push_str(&tuple_list_helpers(*id));
+                }
             }
         }
     }

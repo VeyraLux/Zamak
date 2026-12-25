@@ -137,12 +137,12 @@ smallest: Nice
 ["fig", "pear", "banana"]
 ```
 
-- The key function runs once for each element. It returns an `i64`, `f64`, `bool`, `string`, or a struct that defines `__lt__`.
+- The key function runs once for each element. It returns an `i64`, `f64`, `bool`, `string`, a tuple of these, or a struct that defines `__lt__`.
 - Sorting stays stable with `reverse=True`: elements with equal keys keep their order.
 - `min` and `max` return a copy of the first element with the smallest or largest key.
 - A struct has no order of its own, so `cities.sort()` without a key is an error.
 
-For an order that one key can't express, give `sort_by` a function that returns `true` when `a` goes first:
+To sort by several things, return a tuple from the key. Tuples compare item by item, so the second item only matters when the first ones are equal:
 
 ```zamak
 struct City:
@@ -156,7 +156,7 @@ fn main():
         City(name: "Brest", people: 340000),
     ]
     # Most people first; towns of the same size by name.
-    towns.sort_by(fn(a, b): a.people > b.people or (a.people == b.people and a.name < b.name))
+    towns.sort(key=fn(t): (-t.people, t.name))
     for t in towns:
         println(t.name)
 ```
@@ -166,6 +166,8 @@ Lyon
 Brest
 Nice
 ```
+
+When no key fits, give `sort_by` a function that returns `true` when `a` goes first: `towns.sort_by(fn(a, b): a.name.lower() < b.name.lower())`.
 
 ### Change elements in a loop
 
@@ -335,6 +337,25 @@ three
 [("Ada", 90)]
 ```
 
+Tuples of the same type compare with `==`, `<`, `<=`, `>`, and `>=` item by item, as in Python: the first item that differs decides, and a list of tuples sorts without a key:
+
+```zamak
+fn main():
+    println((1, "b") < (1, "c"))
+    let scores = [(2, "bo"), (3, "al"), (2, "ann")]
+    println(sorted(scores))
+    println(max(scores))
+```
+
+```text
+true
+[(2, "ann"), (2, "bo"), (3, "al")]
+(3, "al")
+```
+
+- Each item has to have an order: an `i64`, `f64`, `bool`, `string`, another tuple, or a struct that defines the operator, such as `__lt__` for `<`. Otherwise it's an error that names the item, such as `item .1 is [i64], which has no order`.
+- A NaN item isn't equal to itself, so the comparison stops there: `(nan, 1) < (nan, 2)` is `false`. Python gives the same answer for two different NaN values.
+
 Use a tuple for a short-lived group, such as several return values. When the group has a meaning of its own, give it a name with a struct.
 
 ## Summary
@@ -342,5 +363,5 @@ Use a tuple for a short-lived group, such as several return values. When the gro
 - A set `{1, 2, 3}` holds values without duplicates; its type is `{i64}`.
 - `[T]` is a growable list. Indexes start at 0, negative indexes count from the end, and out-of-range indexes stop the program.
 - `{K: V}` is a map with `i64` or `string` keys that keeps insertion order.
-- `(A, B)` is a tuple; unpack it with `let (a, b) = ...`.
+- `(A, B)` is a tuple; unpack it with `let (a, b) = ...`. Tuples compare item by item, so `key=fn(p): (p.age, p.name)` sorts by age, then name.
 - `for x in &mut xs` changes elements in place.
