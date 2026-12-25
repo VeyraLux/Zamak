@@ -934,9 +934,9 @@ fn inferred_type(context: &Context, name: &str) -> Option<String> {
     } else {
         prefix.clone()
     };
-    let module = compiler::parse(&usable).ok()?;
+    let mut module = compiler::parse(&usable).ok()?;
     // 检查器要知道入口函数，单文件入口是 `main`（与 `zam check` 一致）。
-    compiler::check(&module, "main").ok()?;
+    compiler::check(&mut module, "main").ok()?;
     compiler::local_type(&module, context.line + 1, name)
 }
 

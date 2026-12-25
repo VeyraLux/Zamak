@@ -48,11 +48,11 @@ fn for_ranges_run_once_per_counter_and_reject_misuse() {
             "needs a list or map; to count, write a range",
         ),
         (
-            "fn main():\n    let s = \"x\"\n    for i in 0..3:\n        let t = s",
+            "fn main():\n    let s = [1]\n    for i in 0..3:\n        let t = s",
             "loop moves",
         ),
         (
-            "fn main():\n    let s = \"x\"\n    for i in 0..3:\n        let t = s\n        break",
+            "fn main():\n    let s = [1]\n    for i in 0..3:\n        let t = s\n        break",
             "loop jump moves",
         ),
     ] {
@@ -183,16 +183,16 @@ fn control_flow_and_path_ownership() {
     assert!(String::from_utf8_lossy(&result.stdout)
         .ends_with("3628800\n6\nbranch\nfirst\nnext\nnext\nnext\n"));
     for (source, error) in [
-        ("fn main():\n    let a = \"x\"\n    if true: let b = a\n    println(a)", "use after move"),
-        ("fn main():\n    let a = \"x\"\n    while true: let b = a", "loop moves"),
+        ("fn main():\n    let a = [1]\n    if true: let b = a\n    println(a)", "use after move"),
+        ("fn main():\n    let a = [1]\n    while true: let b = a", "loop moves"),
         ("fn main():\n    if true: let x = 1\n    println(x)", "unknown variable"),
         ("fn main():\n    if main: pass", "a condition needs a bool, a number, a string or a list"),
-        ("fn eat(s: string) -> bool: return true\nfn main():\n    let a = \"x\"\n    let flag = false and eat(a)\n    println(a)", "use after move"),
+        ("fn eat(s: [i64]) -> bool: return true\nfn main():\n    let a = [1]\n    let flag = false and eat(a)\n    println(a)", "use after move"),
         ("fn main(): println(1 and true)", "and gives one of its two values, so both sides need the same type"),
         ("fn main():\n    if true: pass println(1)", "newline"),
         ("fn f() -> i64:\n    if true: return 1\nfn main(): pass", "missing"),
         ("fn main():\n    if true: return\n    else: return\n    println(1)", "unreachable"),
-        ("fn eat(s: string) -> bool: return true\nfn main():\n    let a = \"x\"\n    while eat(a): pass", "use after move"),
+        ("fn eat(s: [i64]) -> bool: return true\nfn main():\n    let a = [1]\n    while eat(a): pass", "use after move"),
     ] {
         fs::write(&file, source).unwrap(); let result = invoke("check");
         assert!(!result.status.success(), "accepted {source}");
@@ -225,7 +225,7 @@ fn control_flow_and_path_ownership() {
     assert!(String::from_utf8_lossy(&result.stdout).ends_with("negative\nzero\none\nmany\nlive\n"));
     for (source, error) in [
         (
-            "fn main():\n    let s = \"x\"\n    if false: pass\n    elif true: let moved = s\n    println(s)",
+            "fn main():\n    let s = [1]\n    if false: pass\n    elif true: let moved = s\n    println(s)",
             "use after move",
         ),
         (

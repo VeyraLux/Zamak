@@ -153,7 +153,7 @@ not: 1
 ## Features
 
 - **Familiar syntax.** `len(xs)`, `for i in range(n)`, `xs[-1]`, `xs[1:3]`, `f"..."`, and Python's division rules. `7 / 2` is `3.5`, `7 // 2` is `3`, and `len("你好")` is 2.
-- **Ownership without a garbage collector.** Values move on assignment; a read-only parameter borrows automatically; `&mut x` marks a call that changes its argument. A borrow lasts one call, so you never write lifetime annotations.
+- **Ownership without a garbage collector.** Lists, maps, and structs move on assignment, and strings stay usable, as in Python; a read-only parameter borrows automatically; `&mut x` marks a call that changes its argument. A borrow lasts one call, so you never write lifetime annotations.
 - **Checked where it matters.** Integer overflow, division by zero, and out-of-bounds access stop the program in every build, and the compiler removes the checks it can prove redundant.
 - **Fast feedback.** `zam check` needs no C compiler and finishes in under 0.1 s on a 5,000-line project; a one-line edit rebuilds in about 0.75 s.
 - **Native, standalone output.** Zamak generates C and compiles it with MSVC, GCC, or Clang. The executable needs neither Zamak nor Rust.
@@ -233,11 +233,11 @@ Blocks are indentation, `T!E` is an error value, `catch` handles it in place, `&
 Every error carries a stable code, the location, and a suggested fix:
 
 ```text
-error[ZM301]: use after move: name
+error[ZM301]: use after move: names
  --> moved.zm:8:5
   |
-8 |     println(name)
-  |     ^^^^^^^^^^^^^
+8 |     println(names)
+  |     ^^^^^^^^^^^^^^
   = help: borrow the value or move it only after the last use
 ```
 

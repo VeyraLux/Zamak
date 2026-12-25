@@ -1,0 +1,25 @@
+# 字符串和元组改不了，所以放进列表、存进结构体、传给函数之后还能接着用，同 Python。
+struct Event:
+    user: string
+    place: (string, i64)
+
+fn describe(user: string, action: string) -> string:
+    return user + " " + action
+
+fn main():
+    let user = "ada"
+    let door = ("door", 2)
+    let mut events: [Event] = []
+    let mut log: [string] = []
+
+    for action in ["opened", "closed"]:
+        let line = describe(user, action)
+        log.append(line)
+        events.append(Event(user, door))
+        print(len(log), line)
+
+    let mut seen: {string: (string, i64)} = {}
+    seen[user] = door
+    let first = events[0].place
+    print(user, door, first, seen)
+    print(log, len(events))

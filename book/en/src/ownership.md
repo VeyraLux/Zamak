@@ -22,30 +22,56 @@ hello
 
 `shout` is freed at the end of the `if` block, and `greeting` at the end of `main`. The compiler inserts these frees for you, so there are no leaks and no double frees.
 
-## Assigning moves the value
+## Assigning a list moves it
 
-Assigning a string, list, map, struct, or enum to another variable moves it. The new variable becomes the owner, and the old one can't be used anymore:
+Assigning a list, map, or struct to another variable moves it. The new variable becomes the owner, and the old one can't be used anymore:
 
 ```zamak,fails
 fn main():
-    let name = "Ada"
-    let other = name
-    println(other)
-    println(name)
+    let names = ["Ada"]
+    let others = names
+    println(others)
+    println(names)
 ```
 
 ```text
-error[ZM301]: use after move: name
+error[ZM301]: use after move: names
  --> main.zm:5:5
   |
-5 |     println(name)
-  |     ^^^^^^^^^^^^^
+5 |     println(names)
+  |     ^^^^^^^^^^^^^^
   = help: borrow the value or move it only after the last use
 ```
 
-Moving is cheap: it copies a pointer, not the text. And because only one variable owns the text, Zamak knows exactly when to free it.
+Moving is cheap: it copies a pointer, not the elements. And because only one variable owns the list, Zamak knows exactly when to free it.
 
-The pointer is copied, but you never get two variables sharing the same text: the old variable is dead after the move, and using it is a compile error, as the example above shows. So changing one variable and watching another change cannot happen here, because the other one is no longer available. When you really do want two copies you can edit independently, use `copy`, below.
+In Python, `names` and `others` would be two names for one list, and a change through one would show in the other. In Zamak only one of them is left after the assignment, so that can't happen. When you want two lists you can edit independently, use `copy`, below.
+
+## Strings and tuples stay usable
+
+A string can't change, so it makes no difference whether two variables share one text or hold two equal ones. You can store, pass, or assign a string and keep using it, as in Python:
+
+```zamak
+struct Event:
+    user: string
+    place: (string, i64)
+
+fn main():
+    let user = "ada"
+    let door = ("door", 2)
+    let mut log: [Event] = []
+    for _ in range(2):
+        log.append(Event(user, door))
+    println(user, door, len(log))
+```
+
+```text
+ada ('door', 2) 2
+```
+
+Zamak moves the string at its last use, and copies it where you store it and use it again later. A string you use once is never copied.
+
+The same goes for tuples, enums, and `Option` values made of numbers, strings, and other such values. When there's a list, map, or struct inside, the value can change, so it moves.
 
 ## Passing to a function can move too
 
@@ -130,7 +156,7 @@ As soon as a struct has a string, list, map, or another field that owns memory, 
 
 ## Make an explicit copy
 
-When you really need two independent values, copy one with `copy`. It makes a deep copy of a string, list, map, struct, or enum:
+When you really need two independent values, copy one with `copy`. It makes a deep copy of a list, map, struct, or any other value:
 
 ```zamak
 fn main():
@@ -146,11 +172,11 @@ fn main():
 [1, 2, 3, 4]
 ```
 
-Copying costs time and memory in proportion to the size of the value, which is why Zamak never does it silently. When you see `copy`, you know a copy happens there.
+Copying costs time and memory in proportion to the size of the value, which is why Zamak never copies a list, map, or struct silently. When you see `copy`, you know a copy happens there.
 
 ## Move a field out of a struct
 
-A string field is copied when you read it. A list, map, or struct field is too big to copy silently, so taking it out of a struct you own uses up the whole struct; the other fields are freed as usual:
+A string or tuple field is copied when you read it. A list, map, or struct field is too big to copy silently, so taking it out of a struct you own uses up the whole struct; the other fields are freed as usual:
 
 ```zamak
 struct Store:
@@ -205,26 +231,29 @@ typedef struct { unsigned char *data; size_t len; size_t chars; } S;
 
 `data` is the address of the text, which is the pointer. `len` counts bytes and `chars` counts characters. Lists and dictionaries work the same way: the variable holds a small record, and the elements live in another block of memory.
 
-`let other = name` compiles to roughly `S other = take(&name);`. `take` does two things:
+When `name` isn't used afterward, `let other = name` compiles to roughly `S other = take(&name);`. `take` does two things:
 
 1. It copies the record from `name` to `other`. Now `other` holds the address of the text.
 2. It clears the record in `name`: the address becomes `NULL`, which points nowhere, and the length becomes 0.
 
 The text doesn't move and isn't freed. It only changes owner. At the end of the block, the compiler frees both `other` and `name`. Freeing `other` releases the text. Freeing `name` does nothing, because its address is `NULL`. So the text is freed exactly once.
 
-After the move, `name` points nowhere, but it isn't dangling. A dangling pointer still holds an address whose memory was already freed and may now hold other data, so reading it gives wrong results. Here it's the opposite: the text is still alive and owned by `other`, `name` holds no address at all, and the compiler won't let you use `name` again.
+After the move, `name` points nowhere, but it isn't dangling. A dangling pointer still holds an address whose memory was already freed and may now hold other data, so reading it gives wrong results. Here it's the opposite: the text is still alive and owned by `other`, `name` holds no address at all, and nothing uses `name` again.
 
-So an assignment in Zamak doesn't give two names for the same data, as in Python. It doesn't give two independent copies either, as with numbers. After the assignment, exactly one name can be used.
+When the program does use `name` later, the line compiles to `S other = copy(&name);` instead. The text is copied into a second block of memory, and each variable frees its own.
+
+Zamak never does that to a list, map, or struct, because Python would share the value and a copy would behave differently. Using the old name is an error instead.
 
 ## Why ownership
 
 - **No garbage collector.** Memory is freed at a known point, so there are no pauses and no extra memory held for later collection.
 - **No memory bugs.** Use after free and double frees can't compile.
-- **No hidden costs.** Large values are never copied unless you write `copy`.
+- **Few hidden costs.** Lists, maps, and structs are never copied unless you write `copy`. A string is copied only when you store it and keep using it.
 
 ## Summary
 
 - Every string, list, map, struct, and enum has one owner, and it's freed when the owner's block ends.
-- Assigning or passing such a value moves it; using the old name afterwards is an error.
+- Assigning or passing a list, map, or struct moves it; using the old name afterwards is an error.
+- Strings, and tuples and enums made of strings and numbers, stay usable.
 - Numbers, booleans, and structs that hold only such values are copied.
 - `copy(&x)` makes an explicit deep copy.

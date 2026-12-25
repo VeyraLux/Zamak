@@ -44,7 +44,7 @@ fn mcp_server_exposes_the_zamak_tools() {
     std::fs::create_dir_all(&root).unwrap();
     std::fs::write(
         root.join("bad.zm"),
-        "fn main():\n    let s = \"hi\"\n    let t = s\n    println(s)\n",
+        "fn main():\n    let s = [1]\n    let t = s\n    println(s)\n",
     )
     .unwrap();
     std::fs::write(
@@ -150,7 +150,7 @@ fn mcp_server_exposes_the_zamak_tools() {
         json!({ "path": "bad.zm", "line": 2, "column": 10 }),
     );
     assert!(!error, "{label}");
-    assert_eq!(label, "s: string", "{label}");
+    assert_eq!(label, "s: [i64]", "{label}");
     let (signature, error) =
         client.tool("hover", json!({ "path": "bad.zm", "line": 4, "column": 6 }));
     assert!(!error, "{signature}");

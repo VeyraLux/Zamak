@@ -92,7 +92,6 @@ fn struct_declarations_and_rejections() {
         "let mut p = Person(\n        name: \"a\",\n        age: 1,\n    )\n    p.age = true",
         "let mut p = Person(\n        name: \"a\",\n        age: 1,\n    )\n    p.missing = 2",
         "let mut p = Person(\n        name: \"a\",\n        age: 1,\n    )\n    let q = p\n    p.name = \"b\"",
-        "let mut p = Person(\n        name: \"a\",\n        age: 1,\n    )\n    let s = \"b\"\n    p.name = s\n    println(s)",
     ] {
         fs::write(&path, format!("{declaration}fn main():\n    {body}")).unwrap();
         let output = Command::new(env!("CARGO_BIN_EXE_zam"))

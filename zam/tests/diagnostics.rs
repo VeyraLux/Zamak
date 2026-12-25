@@ -103,13 +103,13 @@ fn semantic_diagnostics_include_line_and_column() {
     let path = std::env::temp_dir().join(format!("zam-semantic-{}.zm", std::process::id()));
     for (source, line, column, message) in [
         (
-            "fn main():\n    let a = \"x\"\n    let b = a\n    println(a)\n",
+            "fn main():\n    let a = [1]\n    let b = a\n    println(a)\n",
             4,
             5,
             "use after move",
         ),
         (
-            "fn main():\n    let a = \"x\"\n    if true:\n        let b = a\n        println(a)\n",
+            "fn main():\n    let a = [1]\n    if true:\n        let b = a\n        println(a)\n",
             5,
             9,
             "use after move",
@@ -171,7 +171,7 @@ fn every_failing_function_reports_its_first_error() {
     let path = std::env::temp_dir().join(format!("zam-multi-{}.zm", std::process::id()));
     fs::write(
         &path,
-        "fn later():\n    let x: i64 = \"a\"\nfn main():\n    let a = \"x\"\n    let b = a\n    println(a)\n    println(a)\nfn fine(): pass\n",
+        "fn later():\n    let x: i64 = \"a\"\nfn main():\n    let a = [1]\n    let b = a\n    println(a)\n    println(a)\nfn fine(): pass\n",
     )
     .unwrap();
     let output = Command::new(env!("CARGO_BIN_EXE_zam"))
@@ -308,7 +308,7 @@ const REAL_SOURCE_CODES: &[(&str, &str, &str)] = &[
         "name",
     ),
     (
-        "fn main():\n    let a = \"x\"\n    let b = a\n    println(a)\n",
+        "fn main():\n    let a = [1]\n    let b = a\n    println(a)\n",
         "ZM301",
         "ownership",
     ),
@@ -328,7 +328,7 @@ const REAL_SOURCE_CODES: &[(&str, &str, &str)] = &[
         "control_flow",
     ),
     (
-        "fn f(a: &string, b: string) -> i64:\n    return 1\nfn main():\n    let s = \"x\"\n    f(&s, s)\n",
+        "fn f(a: &[i64], b: [i64]) -> i64:\n    return 1\nfn main():\n    let s = [1]\n    f(&s, s)\n",
         "ZM421",
         "ownership",
     ),

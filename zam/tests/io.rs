@@ -423,10 +423,10 @@ fn main():
         &sandbox.run(
             "use std/fs
 
-fn take(s: string): println(s)
+fn take(s: [i64]): println(s)
 
 fn main():
-    let s = \"a\"
+    let s = [1]
     fs.remove(\"nope\") catch e:
         take(s)
     println(s)

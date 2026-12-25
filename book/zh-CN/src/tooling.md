@@ -29,18 +29,18 @@
 
 ```zamak,fails
 fn main():
-    let name = "Ada"
-    let other = name
-    println(other)
-    println(name)
+    let names = ["Ada"]
+    let others = names
+    println(others)
+    println(names)
 ```
 
 ```text
-错误[ZM301]：使用已移走的值：name
+错误[ZM301]：使用已移走的值：names
  --> main.zm:5:5
   |
-5 |     println(name)
-  |     ^^^^^^^^^^^^^
+5 |     println(names)
+  |     ^^^^^^^^^^^^^^
   = 提示：借用这个值，或在最后一次使用之后再移走
 ```
 
@@ -58,7 +58,7 @@ zam check --json main.zm
 ```
 
 ```json
-{"command":"check","ok":false,"diagnostics":[{"file":"main.zm","line":5,"column":5,"function":"main:main","code":"ZM301","category":"ownership","message":"use after move: name","suggestion":"borrow the value or move it only after the last use"}]}
+{"command":"check","ok":false,"diagnostics":[{"file":"main.zm","line":5,"column":5,"function":"main:main","code":"ZM301","category":"ownership","message":"use after move: names","suggestion":"borrow the value or move it only after the last use"}]}
 ```
 
 `zam build --json` 以同样的方式报告构建错误。不论系统语言是什么，JSON 始终是英文，工具可以放心依赖其中的文字。

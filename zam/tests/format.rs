@@ -31,7 +31,6 @@ fn string_interpolation_reads_without_moving() {
         "fn main(): println(f\"{name\")",
         "fn main(): println(f\"a}b\")",
         "fn main(): println(f\"{a{b}}\")",
-        "use std/fmt\nfn main():\n    let s = \"x\"\n    let t = s\n    fmt.println(f\"{s}\")",
         "fn main():\n    let a: [i64; 2] = [1, 2]\n    println(f\"{a}\")",
         "fn main():\n    let s = \"x\"\n    let n: i64 = f\"v={s}\"",
         "fn main():\n    let done = 1 > 0\n    println(f\"{done:>6}\")",

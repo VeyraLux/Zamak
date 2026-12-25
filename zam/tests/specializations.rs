@@ -93,6 +93,20 @@ fn run_and_dump(case: &Case, source: &str) -> (std::process::Output, String) {
 }
 
 #[test]
+fn only_strings_used_again_are_copied() {
+    let case = Case::new("specializations", "last-use");
+    let (output, c) = run_and_dump(
+        &case,
+        "fn main():\n    let mut out: [string] = []\n    let tag = \"tag\"\n    let last = \"last\"\n    out.append(tag)\n    out.append(tag)\n    print(len(last))\n    out.append(last)\n    print(len(out))\n",
+    );
+    assert!(output.status.success());
+    let (_, body) = c.split_once("void f6d61696e3a6d61696e(void) {").unwrap();
+    let (body, _) = body.split_once("\n}\n").unwrap();
+    // 只有第一个 append(tag) 复制。
+    assert_eq!(body.matches("copy(").count(), 1, "{body}");
+}
+
+#[test]
 fn list_indexes_bounded_by_a_stable_length_skip_checks() {
     // 长度不变的列表：for i in range(len(xs)) 与 let n = len(xs) 后的 range(a, n) 都直接访问元素。
     let case = Case::new("specializations", "list-index-proof");

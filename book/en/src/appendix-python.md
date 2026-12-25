@@ -62,7 +62,7 @@ Zamak keeps Python's names and rules wherever it can. This appendix lists what s
 
 ## New in Zamak
 
-- **Ownership.** Assigning a string, list, map, or struct moves it; read-only parameters borrow automatically. See [Moves and copies](ownership.md) and [Borrowing](borrowing.md).
+- **Ownership.** Assigning a list, map, or struct moves it, and the old name can't be used anymore. Strings, numbers, and tuples of them stay usable. Read-only parameters borrow automatically. See [Moves and copies](ownership.md) and [Borrowing](borrowing.md).
 - **Checked integers.** Integers are 64 bits, and overflow stops the program instead of growing into a big integer.
 - **Enums and match.** `enum` with data, checked for exhaustive `match`. See [Enums, Option, and match](enums.md).
 - **Native executables.** `zam build` produces one small file that runs without an interpreter.

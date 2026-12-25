@@ -12,7 +12,7 @@ use std::time::Instant;
 
 pub type Result<T> = std::result::Result<T, String>;
 static TEMP_ID: AtomicU64 = AtomicU64::new(0);
-const VERSION: &str = concat!("zam-", env!("CARGO_PKG_VERSION"), "-native-c-115");
+const VERSION: &str = concat!("zam-", env!("CARGO_PKG_VERSION"), "-native-c-116");
 
 pub fn hash(parts: &[&[u8]]) -> String {
     let mut digest = Sha256::new();
@@ -1127,7 +1127,7 @@ impl Project {
     }
 
     pub fn check(&self) -> Result<()> {
-        self.check_with(self.library)
+        self.check_with(self.library).map(|_| ())
     }
 
     /// 测试函数：各模块里名字以 `test_` 开头的函数（`模块:test_x`），按名字排序。
@@ -1160,8 +1160,8 @@ impl Project {
         Ok(tests)
     }
 
-    /// 测试时不要求 `fn main()`。
-    fn check_with(&self, testing: bool) -> Result<()> {
+    /// 检查并返回链接好的模块，生成代码用它。测试时不要求 `fn main()`。
+    fn check_with(&self, testing: bool) -> Result<Module> {
         if !testing {
             self.modules[&self.entry]
                 .module
@@ -1225,9 +1225,10 @@ impl Project {
                 )
             };
             let known = counts();
-            let result = compiler::check(&self.linked()?, &entry);
+            let mut linked = self.linked()?;
+            let result = compiler::check(&mut linked, &entry);
             if counts() == known {
-                break result;
+                break result.map(|()| linked);
             }
         };
         result.map_err(|errors| {
@@ -2553,7 +2554,7 @@ impl Project {
         }
         let build_started = Instant::now();
         let check_started = Instant::now();
-        self.check_with(!tests.is_empty())?;
+        let linked = self.check_with(!tests.is_empty())?;
         let check_ms = check_started.elapsed().as_secs_f64() * 1000.0;
         let key_started = Instant::now();
         let mut keys = BTreeMap::new();
@@ -2561,7 +2562,6 @@ impl Project {
             self.key(id, &mut keys, &mut BTreeSet::new())?;
         }
         let key_ms = key_started.elapsed().as_secs_f64() * 1000.0;
-        let linked = self.linked()?;
         for (id, input) in &self.modules {
             let bytes = compiler::encode(&input.module);
             let path = cache.join(format!("{}.zmo", keys[id]));

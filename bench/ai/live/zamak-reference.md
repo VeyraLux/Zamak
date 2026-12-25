@@ -95,7 +95,7 @@ Escapes: `\n \r \t \0 \" \' \\ \a \b \f \v`, `\xNN`, `\uXXXX`, `\UXXXXXXXX`. `r"
 
 ## Ownership and borrowing
 
-- Assigning or passing a `string`, struct, enum, list or map moves it; using it afterwards is an error. `i64`, `f64` and `bool` are copied, and so are structs, enums and tuples whose fields are all numbers, bools, function values or other such types (`let b = a` with `a: Point(x: f64, y: f64)` leaves `a` usable; reading `s.p` copies such a field out).
+- Assigning, storing or passing a list, map or struct moves it; using it afterwards is an error (write `copy(x)` where you store it). Strings stay usable, as in Python, and so do tuples, enums and `Option` values made of strings and numbers: `names.append(s)` and `User(s)` leave `s` alone. `i64`, `f64` and `bool` are copied, and so are structs whose fields are all numbers, bools, function values or other such types (`let b = a` with `a: Point(x: f64, y: f64)` leaves `a` usable; reading `s.p` copies such a field out).
 - Parameters typed `&string`, `&[T]`, `&{K: V}`, `&Point` borrow read-only, and a variable, field or element is borrowed automatically: `show(name)`, `show(p.name)`, `show(xs[i])` (writing `&name` also works). Parameters typed `&mut string`, `&mut [T]`, `&mut {K: V}`, `&mut Point` borrow mutably and need an explicit `&mut x` at the call site (the owner must be `let mut`). Borrows cannot be stored in struct fields or returned. A read-only borrow can be kept in a local without a type annotation: `let entry = &entries[i]`, `let name = &p.name`; until the end of that block the borrowed value cannot be replaced, resized or moved (its numbers and fields can change). Numbers and bools are copied instead: `let n = xs[i]`.
 - A `&string` parameter also accepts a string literal or an f-string directly: `string.find(&s, ",")`.
 - Inside a function, a parameter that is already a borrow is passed on without `&`: `fn f(s: &string): g(s)`.
@@ -251,7 +251,7 @@ Any struct or enum with these methods (same parameters and results) satisfies `S
 ## Tuples
 
 - Type `(i64, string)`, value `(3, "three")`, items `t[0]`, `t[-1]` (or `t.0`). The index is a plain number, because items can have different types; a tuple can't be sliced or changed. `x in (1, 2)` and `for x in (1, 2):` work. A function returns several values as a tuple: `fn divmod(a: i64, b: i64) -> (i64, i64): (a // b, a % b)`.
-- `let q, r = divmod(17, 5)` unpacks a tuple (`_` skips an item); the tuple is moved. Tuples can be stored in lists (`[(string, i64)]`) and printed. Tuples of the same type, and lists, compare with `==`, `<`, `<=`, `>`, `>=` item by item, as in Python (`(1, "b") < (1, "c")`), so a list of tuples takes `sorted(xs)`, `xs.sort()`, `min(xs)`, `max(xs)` without a key; each item needs an order (numbers, `bool`, `string`, tuples, lists, or structs with `__lt__`).
+- `let q, r = divmod(17, 5)` unpacks a tuple (`_` skips an item). Tuples can be stored in lists (`[(string, i64)]`) and printed. Tuples of the same type, and lists, compare with `==`, `<`, `<=`, `>`, `>=` item by item, as in Python (`(1, "b") < (1, "c")`), so a list of tuples takes `sorted(xs)`, `xs.sort()`, `min(xs)`, `max(xs)` without a key; each item needs an order (numbers, `bool`, `string`, tuples, lists, or structs with `__lt__`).
 
 ## Enums and match
 
@@ -272,7 +272,7 @@ let area = match s:
 - `match` arms are `Variant(a, b): ...` (bind data by position, `_` skips one) or `_: ...` as the last arm, one arm per line. Arms must cover every variant or end with `_`.
 - As a statement, an arm is one statement on the same line or an indented block; as a value (`let x = match ...`), each arm is one expression.
 - `match` borrows the value: numbers and booleans are copied into the bindings, strings and structs are read-only borrows. Enums compare with `==` (same variant and equal data); use `match` to read the data.
-- Enums move like structs and can be stored in lists, maps and struct fields, or borrowed as `&Shape`.
+- Enums that hold a list, map or struct move like structs; other enums stay usable. They can be stored in lists, maps and struct fields, or borrowed as `&Shape`.
 - `match` also branches on literal values: integers, characters (`ord("a")`), strings and booleans, with `|` for alternatives: `1 | 2: "small"`, `"quit": return`, `_: ...`. A statement match may omit `_`; a match expression needs `_` (or both `true` and `false`).
 
 ## Lists `[T]`

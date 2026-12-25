@@ -6483,12 +6483,11 @@ fn is_plain_c_local(value: &str) -> bool {
 }
 impl crate::desugar::Scope for Generator<'_> {
     fn place_type(&self, path: &str) -> Option<Type> {
-        let root = path.split('.').next().unwrap_or(path);
-        self.locals.contains_key(root).then(|| self.place_ty(path))
+        let (root, field) = path.split_once('.').unwrap_or((path, ""));
+        self.part_type(self.locals.get(root)?.1, field)
     }
     fn element_type(&self, path: &str, field: &str) -> Option<Type> {
-        self.place_type(path)?.container()?;
-        Some(self.element_ty(path, field))
+        self.part_type(item_type(self.place_type(path)?)?, field)
     }
     fn field_type(&self, ty: Type, field: &str) -> Option<Type> {
         field_path(&self.module.structs, ty, field)
@@ -6520,6 +6519,13 @@ impl crate::desugar::Scope for Generator<'_> {
 }
 
 impl<'a> Generator<'a> {
+    /// `ty` 里 `field` 的类型；`field` 为空时是它自己。
+    fn part_type(&self, ty: Type, field: &str) -> Option<Type> {
+        if field.is_empty() {
+            return Some(ty);
+        }
+        crate::desugar::Scope::field_type(self, ty, field)
+    }
     /// 同一个模块与符号表上的空白生成器：求匿名函数体的类型、生成提出去的函数。
     fn sub(&self, locals: BTreeMap<String, (String, Type)>, result: Type) -> Generator<'a> {
         Generator {
@@ -7708,11 +7714,13 @@ impl<'a> Generator<'a> {
         if let Some(value) = self.sequence(expr, ty) {
             return value;
         }
-        // 要的是纯数据的值、给的是它的借用（`&Date` 参数）：复制一份，和数字一样。
+        // 要的是纯数据的值或改不了的值、给的是它的借用（`&Date` 参数）：复制一份，和数字一样。
         if let (Type::Record(id), Expr::Variable(name)) = (ty, expr) {
-            if by_value(ty)
-                && matches!(self.locals.get(name), Some((_, Type::RecordRef(other, _))) if *other == id)
-            {
+            let lent = matches!(self.locals.get(name), Some((_, Type::RecordRef(other, _))) if *other == id);
+            if lent && !by_value(ty) && crate::compiler::immutable(ty, &self.module.structs) {
+                return self.expr(&copy_of(Expr::Borrow(name.clone(), false)));
+            }
+            if lent && by_value(ty) {
                 let pointer = self.locals[name].0.clone();
                 return self.scalar(&format!("*{pointer}"), ty);
             }
@@ -12353,7 +12361,7 @@ mod tests {
         .unwrap();
         let function = module.functions.remove("main").unwrap();
         module.functions.insert("case:main".into(), function);
-        crate::compiler::check(&module, "case:main").unwrap();
+        crate::compiler::check(&mut module, "case:main").unwrap();
         let source = generate(&module, "case:main", "case");
         let body = source
             .split_once("void f636173653a6d61696e(void) {\n")
@@ -12374,7 +12382,7 @@ mod tests {
         .unwrap();
         let function = module.functions.remove("main").unwrap();
         module.functions.insert("case:main".into(), function);
-        crate::compiler::check(&module, "case:main").unwrap();
+        crate::compiler::check(&mut module, "case:main").unwrap();
         let source = generate(&module, "case:main", "case");
         let body = source
             .split_once("void f636173653a6d61696e(void) {\n")
@@ -12438,7 +12446,7 @@ mod tests {
                 (format!("case:{name}"), function)
             })
             .collect();
-        crate::compiler::check(&module, "case:main").unwrap();
+        crate::compiler::check(&mut module, "case:main").unwrap();
         module
     }
     #[test]

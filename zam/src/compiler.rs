@@ -314,8 +314,8 @@ pub fn option_inner(ty: Type) -> Option<Type> {
 }
 /// 要 `Option[T]` 的位置给了 `T` 的值（`found` 是它的类型）：改写成 `Option.Some(value)`，
 /// 同 Python 的 `Optional[int]` 照收 `5`。类型完全相同时不改（`Option[Option[i64]]` 收
-/// `Option[i64]` 是包一层，`Option.None` 取外层类型）；借用不改（要复制才能放进去）；
-/// `Option[f64]` 收整数，同 f64 的位置。if 与 match 整体不改：期望的类型传进各个分支，
+/// `Option[i64]` 是包一层，`Option.None` 取外层类型）；借来的值按它自己的类型看，字符串和别的
+/// 改不了的值会复制一份；`Option[f64]` 收整数，同 f64 的位置。if 与 match 整体不改：期望的类型传进各个分支，
 /// 由分支各自决定（它们的类型只看第一个分支，`if c: 5 else: Option.None` 整体包一层就错了）。
 /// 检查器与生成器共用，两边的判断一致。
 pub fn auto_some(expr: &Expr, found: Type, expected: Type) -> Option<Expr> {
@@ -323,6 +323,7 @@ pub fn auto_some(expr: &Expr, found: Type, expected: Type) -> Option<Expr> {
         return None;
     }
     let inner = option_inner(expected)?;
+    let found = found.borrowable().map_or(found, |(owned, _)| owned);
     let fits = found == inner || (inner == Type::Float && found == Type::Int);
     fits.then(|| Expr::Variant(OPTION.into(), "Some".into(), vec![expr.clone()]))
 }
@@ -6412,20 +6413,16 @@ pub fn catch_tail(block: &Block) -> Option<CatchTail<'_>> {
     let ((Instruction::Call(value), position), prefix) = block.split_last()? else {
         return None;
     };
-    if prefix.is_empty()
-        || matches!(
-            value,
-            Expr::Call(..)
-                | Expr::Method(..)
-                | Expr::ElementMethod(..)
-                | Expr::Chain(..)
-                | Expr::Catch(..)
-                | Expr::Try(..)
-        )
-    {
-        return None;
-    }
-    Some((prefix, value, *position))
+    let called = match value {
+        Expr::Call(name, _) => name != crate::sharing::SHARED,
+        Expr::Method(..)
+        | Expr::ElementMethod(..)
+        | Expr::Chain(..)
+        | Expr::Catch(..)
+        | Expr::Try(..) => true,
+        _ => false,
+    };
+    (!prefix.is_empty() && !called).then_some((prefix, value, *position))
 }
 
 pub fn catch_fallback(block: &Block) -> Option<&Expr> {
@@ -10984,11 +10981,36 @@ struct Checker<'a> {
     // 字段，不受私有字段限制；能不能为 T 合成由 `derive_json` 按 T 的所有者决定。
     derived: bool,
     links: Links,
+    // 已经由 `sharing::share` 加上复制的名字，和这一遍新发现要加的。
+    shared: std::rc::Rc<crate::sharing::Names>,
+    reused: std::rc::Rc<std::cell::RefCell<BTreeSet<String>>>,
 }
 impl<'a> Checker<'a> {
+    /// `name` 移走之后还要用，或者正借着就要移走。改不了的值记下来，先当它还在：检查完由
+    /// `sharing::share` 补上复制，再检查一遍。返回 false 时照常报错。
+    fn reuse(&self, name: &str) -> bool {
+        let known = self.locals.get(name);
+        let fixed = known.is_some_and(|binding| {
+            !copied(binding.ty)
+                && matches!(binding.ty, Type::Owned | Type::Record(_))
+                && immutable(binding.ty, self.structs)
+        });
+        let again = fixed && self.shared.get(name) != Some(&true);
+        if again {
+            self.reused.borrow_mut().insert(name.to_owned());
+        }
+        again
+    }
     /// 就地改 `place` 上的值、独占借用它或移走它之前调用。
     fn thawed(&self, place: &str) -> Result<(), String> {
         self.write(place, false)
+    }
+    /// 移走变量的值。
+    fn take(&mut self, name: &str) -> Result<(), String> {
+        self.thawed(name)
+            .or_else(|error| self.reuse(name).then_some(()).ok_or(error))?;
+        self.locals.get_mut(name).expect("bound").live = false;
+        Ok(())
     }
     /// 改 `place` 之前调用：没有循环或借用正在用它。`replaces` 是整个换成新值。
     fn write(&self, place: &str, replaces: bool) -> Result<(), String> {
@@ -11805,7 +11827,7 @@ impl<'a> Checker<'a> {
             .locals
             .get(name)
             .ok_or_else(|| format!("unknown variable {name}"))?;
-        if !binding.live {
+        if !binding.live && !self.reuse(name) {
             return Err(format!("use after move: {name}"));
         }
         Ok(binding)
@@ -11863,6 +11885,8 @@ impl<'a> Checker<'a> {
             closures: self.closures.clone(),
             derived: self.derived,
             links: self.links.handed(),
+            shared: self.shared.clone(),
+            reused: self.reused.clone(),
         }
     }
     /// 具名函数当值用时的类型。泛型函数、会失败的函数暂时不能当值。
@@ -12099,7 +12123,7 @@ impl<'a> Checker<'a> {
                 .locals
                 .get(name)
                 .ok_or_else(|| format!("unknown variable {name}"))?;
-            if !binding.live {
+            if !binding.live && !self.reuse(name) {
                 return Err(format!("use after move: {name} (the fn {user} uses it)"));
             }
             if *writes {
@@ -12373,6 +12397,8 @@ impl<'a> Checker<'a> {
             closures: BTreeMap::new(),
             derived: self.derived,
             links: self.links.handed(),
+            shared: self.shared.clone(),
+            reused: self.reused.clone(),
                 }
                 .value_type(value)
             }
@@ -13157,8 +13183,9 @@ impl<'a> Checker<'a> {
             }
             Expr::Variable(name) if matches!(expected, Type::Record(_)) => {
                 let ty = self.binding(name)?.ty;
-                // 借来的纯数据值在要值的地方自动复制（`today` 是 `&Date` 参数时，`let d = today`）。
-                if copied(expected)
+                // 借来的纯数据值和改不了的值，在要值的地方自动复制（`today` 是 `&Date` 参数时，
+                // `let d = today`），同字符串。
+                if (copied(expected) || immutable(expected, self.structs))
                     && matches!((ty, expected), (Type::RecordRef(a, _), Type::Record(b)) if a == b)
                 {
                     return Ok(());
@@ -13172,12 +13199,10 @@ impl<'a> Checker<'a> {
                 if copied(ty) {
                     return Ok(());
                 }
-                if loans.contains_key(name) {
+                if loans.contains_key(name) && !self.reuse(name) {
                     return Err("borrow conflict".into());
                 }
-                self.thawed(name)?;
-                self.locals.get_mut(name).unwrap().live = false;
-                Ok(())
+                self.take(name)
             }
             Expr::Variable(name) if matches!(expected, Type::List(_) | Type::Map(_, _)) => {
                 let ty = self.binding(name)?.ty;
@@ -13486,14 +13511,12 @@ impl<'a> Checker<'a> {
                         ))
                     }
                 }
-                if loans.contains_key(name) {
+                if loans.contains_key(name) && !self.reuse(name) {
                     return Err(format!(
                         "borrow conflict: cannot move {name} during a borrow"
                     ));
                 }
-                self.thawed(name)?;
-                self.locals.get_mut(name).unwrap().live = false;
-                Ok(())
+                self.take(name)
             }
             Expr::Variable(name) | Expr::Borrow(name, _) if expected.is_reference() => {
                 // 借用的目标：`&string` 借字符串，`&[T]`、`&{K: V}` 借同类型的容器。
@@ -14396,7 +14419,7 @@ impl<'a> Checker<'a> {
                     if !returns {
                         self.expr(condition, Type::Bool, &mut BTreeMap::new())?;
                         for (name, binding) in &before {
-                            if binding.live && !self.locals[name].live {
+                            if binding.live && !self.locals[name].live && !self.reuse(name) {
                                 return Err(format!(
                                     "loop moves value without reinitialization: {name}"
                                 ));
@@ -14472,7 +14495,7 @@ impl<'a> Checker<'a> {
                     self.loops.pop();
                     if !returns {
                         for (name, binding) in &before {
-                            if binding.live && !self.locals[name].live {
+                            if binding.live && !self.locals[name].live && !self.reuse(name) {
                                 return Err(format!(
                                     "loop moves value without reinitialization: {name}"
                                 ));
@@ -14551,7 +14574,7 @@ impl<'a> Checker<'a> {
                     self.loops.pop();
                     if !returns {
                         for (name, binding) in &before {
-                            if binding.live && !self.locals[name].live {
+                            if binding.live && !self.locals[name].live && !self.reuse(name) {
                                 return Err(format!(
                                     "loop moves value without reinitialization: {name}"
                                 ));
@@ -14571,7 +14594,7 @@ impl<'a> Checker<'a> {
                         .ok_or("loop jump outside while")?;
                     // ponytail: preserve loop-entry owners even on break; merge exit states if move-and-break is needed.
                     for (name, binding) in &before {
-                        if binding.live && !self.locals[name].live {
+                        if binding.live && !self.locals[name].live && !self.reuse(name) {
                             return Err(format!(
                                 "loop jump moves value without reinitialization: {name}"
                             ));
@@ -15081,7 +15104,8 @@ pub fn record_order(module: &Module, roots: &BTreeSet<String>) -> Result<Vec<Str
 pub const DIAGNOSTIC_SEPARATOR: char = '\u{1e}';
 
 /// 逐个函数独立检查：每个出错的函数报它的第一条错误，互不影响；全部检查完再一起返回。
-pub fn check(module: &Module, entry: &str) -> Result<(), String> {
+/// 改不了的值移走之后还在用时，在函数体里补上复制（`sharing`），生成代码要用补过的模块。
+pub fn check(module: &mut Module, entry: &str) -> Result<(), String> {
     // 泛型模板的字段里还有类型参数，不排布局；用到的实例各自排。
     let concrete = module
         .structs
@@ -15099,6 +15123,7 @@ pub fn check(module: &Module, entry: &str) -> Result<(), String> {
     }
     remember_records(&module.structs);
     let mut errors = Vec::new();
+    let mut bodies = Vec::new();
     check_operator_overloads(module, &mut errors);
     for (name, function) in &module.functions {
         // 默认值在声明处就核对类型：没有调用用到它时也能发现写错。
@@ -15128,68 +15153,88 @@ pub fn check(module: &Module, entry: &str) -> Result<(), String> {
             continue;
         }
         let _site = SiteGuard::enter(name, function.position);
-        let mut checker = Checker {
-            structs: &module.structs,
-            functions: &module.functions,
-            locals: BTreeMap::new(),
-            loops: Vec::new(),
-            position: function.position,
-            error: function.error,
-            result: function.result,
-            frozen: Vec::new(),
-            module: name.split(':').next().unwrap_or(name),
-            generic: name.ends_with(']'),
-            declared: Default::default(),
-            caught: Vec::new(),
-            discarded: false,
-            written: Default::default(),
-            links: Links::default(),
-            closures: BTreeMap::new(),
-            derived: [TO_JSON, FROM_JSON, SHAPE]
-                .iter()
-                .any(|derive| name.starts_with(&format!("{derive}["))),
-        };
-        let result = (|| {
-            // 错误类型是字符串、结构体或枚举；C 侧结果结构体按（成功类型, 错误类型）区分。
-            if function
-                .error
-                .is_some_and(|ty| !matches!(ty, Type::Owned | Type::Record(_)))
-            {
-                return Err(
+        let mut shared = crate::sharing::Names::new();
+        let mut body = std::borrow::Cow::Borrowed(&function.body);
+        let (result, position) = loop {
+            let reused = std::rc::Rc::<std::cell::RefCell<BTreeSet<String>>>::default();
+            let mut checker = Checker {
+                structs: &module.structs,
+                functions: &module.functions,
+                locals: BTreeMap::new(),
+                loops: Vec::new(),
+                position: function.position,
+                error: function.error,
+                result: function.result,
+                frozen: Vec::new(),
+                module: name.split(':').next().unwrap_or(name),
+                generic: name.ends_with(']'),
+                declared: Default::default(),
+                caught: Vec::new(),
+                discarded: false,
+                written: Default::default(),
+                links: Links::default(),
+                shared: std::rc::Rc::new(shared.clone()),
+                reused: reused.clone(),
+                closures: BTreeMap::new(),
+                derived: [TO_JSON, FROM_JSON, SHAPE]
+                    .iter()
+                    .any(|derive| name.starts_with(&format!("{derive}["))),
+            };
+            let result = (|| {
+                // 错误类型是字符串、结构体或枚举；C 侧结果结构体按（成功类型, 错误类型）区分。
+                if function
+                    .error
+                    .is_some_and(|ty| !matches!(ty, Type::Owned | Type::Record(_)))
+                {
+                    return Err(
                     "unsupported error type; errors are a string, a struct or an enum, such as -> i64!ParseError"
                         .into(),
                 );
-            }
-            let mut names = BTreeSet::new();
-            for (param, ty) in &function.params {
-                if !names.insert(param.clone()) {
-                    return Err(format!("duplicate binding {param}"));
                 }
-                checker.locals.insert(
-                    param.clone(),
-                    Binding {
-                        ty: *ty,
-                        mutable: false,
-                        live: true,
-                        origin: None,
-                    },
-                );
+                let mut names = BTreeSet::new();
+                for (param, ty) in &function.params {
+                    if !names.insert(param.clone()) {
+                        return Err(format!("duplicate binding {param}"));
+                    }
+                    checker.locals.insert(
+                        param.clone(),
+                        Binding {
+                            ty: *ty,
+                            mutable: false,
+                            live: true,
+                            origin: None,
+                        },
+                    );
+                }
+                let returned = checker.block(&body, function.result)?;
+                checker.position = function.position;
+                if function.result != Type::Unit && !returned {
+                    return Err(checker.missing_return(function.result));
+                }
+                Ok(())
+            })();
+            let reused = reused.take();
+            if reused.is_empty() {
+                break (result, checker.position);
             }
-            let returned = checker.block(&function.body, function.result)?;
-            checker.position = function.position;
-            if function.result != Type::Unit && !returned {
-                return Err(checker.missing_return(function.result));
+            // 第一次按“后面还用不用”复制，还不够的名字，下一次每处都复制。
+            for name in reused {
+                let again = shared.contains_key(&name);
+                shared.insert(name, again);
             }
-            Ok(())
-        })();
-        if let Err(error) = result {
-            errors.push(function_error(
-                name,
-                checker.position,
-                &error,
-                &module.structs,
-            ));
+            let mut marked = function.body.clone();
+            crate::sharing::share(&module.functions, &shared, &mut marked);
+            body = std::borrow::Cow::Owned(marked);
+        };
+        if let std::borrow::Cow::Owned(body) = body {
+            bodies.push((name.clone(), body));
         }
+        if let Err(error) = result {
+            errors.push(function_error(name, position, &error, &module.structs));
+        }
+    }
+    for (name, body) in bodies {
+        module.functions.get_mut(&name).expect("checked").body = body;
     }
     if errors.is_empty() {
         Ok(())
@@ -15240,6 +15285,8 @@ pub fn local_type(module: &Module, line: usize, name: &str) -> Option<String> {
         links: Links::default(),
         closures: BTreeMap::new(),
         derived: false,
+        shared: Default::default(),
+        reused: Default::default(),
     };
     for (param, ty) in &function.params {
         checker.locals.insert(

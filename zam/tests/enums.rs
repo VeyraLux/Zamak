@@ -114,7 +114,7 @@ fn checker_rejects_enum_misuse() {
         ("match s:\n        _:\n            s = Shape.Empty", "borrowed by an enclosing for loop"),
         ("println(s.r)", "unknown field r"),
         ("println(s < s)", "only support == and !="),
-        ("let a = s\n    match s:\n        _: println(1)", "use after move: s"),
+        ("let o = Option.Some([1])\n    let a = o\n    match o:\n        _: println(1)", "use after move: o"),
         ("let x = match s:\n        Circle(r):\n            let y = r\n            y\n        _: 0.0", "a match expression arm holds a single value"),
         ("match s:\n        Circle(r) => println(r)\n        _ => println(0)", "arms are written Circle(r): value, not =>"),
         ("match s: _: println(1)", "expected the match arms on the following lines"),

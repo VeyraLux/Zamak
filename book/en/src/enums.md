@@ -225,7 +225,7 @@ Lin: no email
 Option.Some(1)
 ```
 
-Two things aren't wrapped. A borrow, such as a `&string` parameter, would have to be copied, so it stays an error. A comparison doesn't wrap either: write `x == Option.Some(5)`, not `x == 5`.
+Two things aren't wrapped. A borrowed list, map, or struct, such as a `&[i64]` parameter, would have to be copied, so it stays an error. A comparison doesn't wrap either: write `x == Option.Some(5)`, not `x == 5`.
 
 ## Generic enums
 

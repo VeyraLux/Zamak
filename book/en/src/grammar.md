@@ -66,7 +66,7 @@ let b = a               # a is moved; unusable afterwards
 let c = copy(a)         # deep copy
 ```
 
-Numbers and booleans copy; strings, structs, lists, and dictionaries move.
+Structs, lists, and dictionaries move. Numbers, booleans, strings, and tuples of them stay usable.
 
 See [Move and copy](ownership.md).
 

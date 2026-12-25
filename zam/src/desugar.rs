@@ -28,7 +28,7 @@ pub trait Scope {
     fn type_name(&self, ty: Type) -> String;
 }
 
-use crate::{collections, math, strings};
+use crate::{collections, math, sharing, strings};
 
 /// 解析器给 zip、reversed 的每个来源套上的记号：`let $for0 = $seq(来源)`，见 `sequence`。
 pub const SEQUENCE: &str = "$seq";
@@ -284,6 +284,9 @@ pub fn kept(scope: &dyn Scope, value: &Expr) -> Expr {
 
 /// 检查器与生成器在看一个表达式之前先问这里：要改写时返回新的写法，不用改时是 None。
 pub fn rewrite(scope: &dyn Scope, expr: &Expr) -> Rewritten {
+    if let Some(value) = sharing::rewrite(scope, expr) {
+        return Some(value);
+    }
     if let Some(call) = gathered(scope, expr).or_else(|| collections::rewrite(scope, expr)) {
         return Some(call);
     }
@@ -943,7 +946,11 @@ fn let_value(
     if !borrowed {
         return None;
     }
-    Some(if mutable || annotated {
+    // 改不了的值复制一份，同字符串。
+    let fixed = scope.owned_type(expr).is_some_and(|ty| scope.immutable(ty));
+    Some(if (mutable || annotated) && fixed {
+        Ok(copy_of(auto_borrow(expr).expect("a place")))
+    } else if mutable || annotated {
         let place = place_text(expr);
         let mutable = if mutable { "mut " } else { "" };
         Err(format!(

@@ -301,7 +301,7 @@ fn list_and_map_methods() {
             "borrowed by an enclosing for loop",
         ),
         (
-            "let mut xs: [string] = []\n    let s = \"a\"\n    xs.insert(0, s)\n    println(s)",
+            "let mut xs: [[i64]] = []\n    let s = [1]\n    xs.insert(0, s)\n    println(s)",
             "use after move: s",
         ),
         ("let xs: [i64] = [1]\n    xs.reverse()", "immutable"),

@@ -29,18 +29,18 @@ When `zam check` finds a problem, it shows a stable error code, the location, th
 
 ```zamak,fails
 fn main():
-    let name = "Ada"
-    let other = name
-    println(other)
-    println(name)
+    let names = ["Ada"]
+    let others = names
+    println(others)
+    println(names)
 ```
 
 ```text
-error[ZM301]: use after move: name
+error[ZM301]: use after move: names
  --> main.zm:5:5
   |
-5 |     println(name)
-  |     ^^^^^^^^^^^^^
+5 |     println(names)
+  |     ^^^^^^^^^^^^^^
   = help: borrow the value or move it only after the last use
 ```
 
@@ -58,7 +58,7 @@ zam check --json main.zm
 ```
 
 ```json
-{"command":"check","ok":false,"diagnostics":[{"file":"main.zm","line":5,"column":5,"function":"main:main","code":"ZM301","category":"ownership","message":"use after move: name","suggestion":"borrow the value or move it only after the last use"}]}
+{"command":"check","ok":false,"diagnostics":[{"file":"main.zm","line":5,"column":5,"function":"main:main","code":"ZM301","category":"ownership","message":"use after move: names","suggestion":"borrow the value or move it only after the last use"}]}
 ```
 
 `zam build --json` reports build errors the same way. The JSON is always in English, whatever the system language, so tools can rely on the text.

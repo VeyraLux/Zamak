@@ -10,6 +10,7 @@ mod package;
 mod project;
 mod python;
 mod registry;
+mod sharing;
 mod strings;
 mod zh;
 

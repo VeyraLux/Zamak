@@ -17,12 +17,12 @@
   },
   {
     "id": "ownership-move",
-    "source": "fn main():\n    let a = \"x\"\n    let b = a\n    println(a)\n",
+    "source": "fn main():\n    let a = [1]\n    let b = a\n    println(a)\n",
     "expected_code": "ZM301",
     "patches": [
       { "find": "println(a)", "replace": "println(b)" }
     ],
-    "expected_output": "x\n"
+    "expected_output": "[1]\n"
   },
   {
     "id": "missing-return",

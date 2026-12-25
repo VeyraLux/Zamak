@@ -110,7 +110,7 @@ fn checker_rejects_expression_misuse() {
             "expected a variable, field or index before +=",
         ),
         (
-            "let s = \"x\"\n    let t = if true: s else: \"y\"\n    println(s)",
+            "let s = [1]\n    let t = if true: s else: [2]\n    println(s)",
             "use after move: s",
         ),
         (
@@ -420,11 +420,11 @@ fn tuples_and_multiple_returns() {
         ("let t: (i64) = 1", "at least two types"),
         ("let t = (1, 2)\n    println(t.2)", "unknown field"),
         (
-            "let s = \"a\"\n    let t = (s, 1)\n    println(s)",
+            "let s = [1]\n    let t = (s, 1)\n    println(s)",
             "use after move: s",
         ),
         (
-            "let t = (1, \"x\")\n    let (a, b) = t\n    println(t.0)",
+            "let t = (1, [2])\n    let (a, b) = t\n    println(t.0)",
             "use after move: t",
         ),
         (
@@ -800,12 +800,12 @@ fn main():
         stdout(&case.run(source)),
         "Option.Some(7)\nOption.Some(4) Option.None\nOption.Some(8) Option.None\n5 3\n5 0\nzam world\nTrue False\nOption.Some(P(x=4))\n('t', Option.Some(2))\n"
     );
-    // Never wrapped: a borrow (it would need a copy), `==` (a comparison never quietly
+    // Never wrapped: a borrowed list (it would need a copy), `==` (a comparison never quietly
     // means something else), a value of another type, and a `&Option[T]` parameter.
-    // A wrapped string moves, as it does into a `string` parameter.
+    // A wrapped list moves, as it does into a `[i64]` parameter.
     for (source, message) in [
         (
-            "fn keep(s: &string) -> Option[string]:\n    s\n\nfn main(): println(keep(\"a\"))\n",
+            "fn keep(s: &[i64]) -> Option[[i64]]:\n    s\n\nfn main(): println(keep([1]))\n",
             "cannot move borrowed value s",
         ),
         (
@@ -821,7 +821,7 @@ fn main():
             "type mismatch: this value is i64, but Option[i64] is expected",
         ),
         (
-            "fn main():\n    let s = \"hi\"\n    let o: Option[string] = s\n    println(s)\n",
+            "fn main():\n    let s = [1]\n    let o: Option[[i64]] = s\n    println(s)\n",
             "use after move: s",
         ),
     ] {
@@ -979,10 +979,10 @@ fn local_functions_and_writable_captures() {
         "60\n[1, 101, 201]\n12\n[2, 4, 6, 3, 6, 9]\n3\n40\n"
     );
     let header =
-        "fn run(f: fn()): f()\n\nfn take(s: string): pass\n\nfn both(xs: &[i64], f: fn()): f()\n\n";
+        "fn run(f: fn()): f()\n\nfn take(s: [i64]): pass\n\nfn both(xs: &[i64], f: fn()): f()\n\n";
     for (body, message) in [
         ("fn main():\n    let total = 0\n    fn add():\n        total += 1\n    run(add)\n", "cannot assign immutable value total"),
-        ("fn main():\n    let s = \"a\"\n    fn show(): println(s)\n    take(s)\n    run(show)\n", "use after move: s (the fn show uses it)"),
+        ("fn main():\n    let s = [1]\n    fn show(): println(s)\n    take(s)\n    run(show)\n", "use after move: s (the fn show uses it)"),
         ("fn main():\n    let mut xs: [i64] = []\n    fn add(): xs.push(1)\n    both(&xs, add)\n", "borrow conflict: xs (the fn add changes it)"),
         ("fn main():\n    let mut xs: [i64] = []\n    fn add(): xs.push(1)\n    fn outer(): add()\n    both(&xs, outer)\n", "borrow conflict: xs (the fn outer changes it)"),
         ("fn main():\n    let mut xs: [i64] = [1]\n    fn add(): xs.push(1)\n    for x in &xs:\n        run(add)\n", "xs is borrowed by an enclosing for loop"),
@@ -1384,10 +1384,10 @@ fn option_convenience_methods_handle_scalars_owned_and_none() {
         String::from_utf8_lossy(&panic.stderr)
     );
 
-    // 所有权检查：unwrap 消费 Option，unwrap 后再使用或从列表元素移出含字符串的值都要报错。
+    // 所有权检查：unwrap 消费 Option，里面是列表时，unwrap 后再使用或从列表元素移出都要报错。
     for bad in [
-        "fn main():\n    let o: Option[string] = Option.Some(\"x\")\n    let a = o.unwrap()\n    println(o.is_some())\n",
-        "fn main():\n    let xs: [Option[string]] = [Option.Some(\"x\")]\n    println(xs[0].unwrap())\n",
+        "fn main():\n    let o: Option[[i64]] = Option.Some([1])\n    let a = o.unwrap()\n    println(o.is_some())\n",
+        "fn main():\n    let xs: [Option[[i64]]] = [Option.Some([1])]\n    println(xs[0].unwrap())\n",
     ] {
         let out = case.run(bad);
         assert!(!out.status.success(), "accepted {bad}");

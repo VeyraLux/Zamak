@@ -64,13 +64,13 @@ fn main():
         "世界\n世界\nchanged\nchanged\nreturned\n\nembedded\ttext\n"
     );
     for (source, error) in [
-        ("fn main():\n    let a = \"x\"\n    let b = a\n    println(a)", "use after move"),
-        ("fn eat(x: string): pass\nfn main():\n    let a = \"x\"\n    eat(a)\n    eat(a)", "use after move"),
+        ("fn main():\n    let a = [1]\n    let b = a\n    println(a)", "use after move"),
+        ("fn eat(x: [i64]): pass\nfn main():\n    let a = [1]\n    eat(a)\n    eat(a)", "use after move"),
         ("fn bad() -> &string: return &x\nfn main(): pass", "borrow escape"),
         ("fn main():\n    let a = \"x\"\n    let r: &string = &a", "borrow escape"),
         ("fn f(x: &mut string, y: &string): pass\nfn main():\n    let mut a = \"x\"\n    f(&mut a, &a)", "borrow conflict"),
-        ("fn f(x: &string, y: string): pass\nfn main():\n    let a = \"x\"\n    f(&a, a)", "borrow conflict"),
-        ("fn f(x: string, y: &string): pass\nfn main():\n    let a = \"x\"\n    f(a, &a)", "use after move"),
+        ("fn f(x: &[i64], y: [i64]): pass\nfn main():\n    let a = [1]\n    f(&a, a)", "borrow conflict"),
+        ("fn f(x: [i64], y: &[i64]): pass\nfn main():\n    let a = [1]\n    f(a, &a)", "use after move"),
         ("fn f(x: &mut string): pass\nfn main():\n    let a = \"x\"\n    f(&mut a)", "immutable"),
         ("fn f(x: &string): x = \"x\"\nfn main(): pass", "immutable"),
         ("fn f(x: &mut string): pass\nfn main():\n    let mut a = \"x\"\n    f(a)", "write &mut a"),
@@ -99,8 +99,179 @@ fn main():
 }
 
 #[test]
+fn strings_and_tuples_stay_usable() {
+    // 期望值是 Python 3 对同样程序的输出。
+    let case = Case::new("ownership", "reuse");
+    for (source, expected) in [
+        (
+            include_str!("../../examples/values/reuse.zm"),
+            "1 ada opened\n2 ada closed\nada ('door', 2) ('door', 2) {'ada': ('door', 2)}\n['ada opened', 'ada closed'] 2\n",
+        ),
+        (
+            r#"struct User:
+    name: string
+    tag: string
+
+fn wrap(a: string, b: string) -> string:
+    return "<" + a + b + ">"
+
+fn repeat(s: string, n: i64) -> string:
+    return s * n
+
+fn long(s: string) -> bool:
+    return len(s) > 2
+
+fn pick(xs: &[string], want: string) -> string:
+    for x in xs:
+        if x == want:
+            return want
+    return want + "?"
+
+fn keep(xs: &mut [(string, i64)], t: &(string, i64)) -> (string, i64):
+    xs.append(t)
+    let u = t
+    xs.append(u)
+    return t
+
+fn main():
+    let s = "ab"
+    let t = s
+    let us = [User(s, s), User(t, "z")]
+    print(s, t, us[0].name, us[1].name, wrap(wrap(s, s), wrap(s, "x")), repeat(s, len(s)), len(s))
+    print(pick(["a", "ab"], s), pick(["a"], s), long(s) or long(s), s)
+    let mut d: {string: {string: string}} = {}
+    d[s] = {s: s}
+    d[s][s] = s
+    d.setdefault(t, {t: t})
+    let c = s if len(s) > 1 else t
+    print(d, c, s, t)
+    let mut line = ""
+    let mut lines: [string] = []
+    for w in ["aa", "bb", "cc", s]:
+        if len(line) + len(w) > 3:
+            lines.append(line)
+            line = ""
+        line += w
+        if w == "bb":
+            lines.append(s)
+            continue
+        lines.append(s)
+    lines.append(line)
+    print(lines, line)
+    let mut cur = "a"
+    let mut grown: [string] = []
+    while not long(cur):
+        grown.append(cur)
+        cur = cur + "b"
+    print(grown, cur)
+    let p = ("a", 1)
+    let mut pairs = [p]
+    let q = keep(&mut pairs, p)
+    let mut best = pairs[0]
+    for pair in [("b", 5), ("c", 3)]:
+        pairs.append(pair)
+        if pair[1] > best[1]:
+            best = pair
+        let shown = pair if pair[1] > 3 else p
+        print(shown)
+    print(p, q, best, pairs)
+    for ch in s:
+        lines.append(ch)
+        lines.append(s)
+    let zs = [(x, s) for x in lines[-2:]]
+    print(zs, s)
+"#,
+            "ab ab ab ab <<abab><abx>> abab 2\nab ab? False ab\n{'ab': {'ab': 'ab'}} ab ab ab\n['ab', 'aa', 'ab', 'bb', 'ab', 'cc', 'ab', 'ab'] ab\n['a', 'ab'] abb\n('b', 5)\n('a', 1)\n('a', 1) ('a', 1) ('b', 5) [('a', 1), ('a', 1), ('a', 1), ('b', 5), ('c', 3)]\n[('b', 'ab'), ('ab', 'ab')] ab\n",
+        ),
+        // 枚举、Option、泛型函数、闭包、catch 块里的回退值；同名的变量可以有别的类型。
+        (
+            r#"enum Shape:
+    Named(name: string)
+    Empty
+
+    fn label(self) -> string:
+        return match self:
+            Named(n): n
+            Empty: "none"
+
+struct Node:
+    pair: (string, i64)
+    note: Option[string]
+
+fn risky(s: string) -> string!string:
+    if len(s) > 2:
+        fail s
+    return s + "!"
+
+fn store[T](xs: &mut [T], x: T):
+    xs.append(x)
+
+fn find(xs: &[string], start: &string) -> Option[string]:
+    for x in xs:
+        if x.startswith(start):
+            return x
+    return None
+
+fn fallback(s: string) -> string:
+    let other = "other"
+    let v = risky(s) catch e:
+        print(e)
+        other
+    print(other)
+    return v
+
+fn main():
+    let word = "word"
+    let found = find([word, "x"], "w")
+    print(found.unwrap(), found.unwrap(), found.unwrap_or("z"))
+    let shape = Shape.Named(word)
+    print(shape.label(), shape.label(), len([shape, shape]))
+    print(fallback(word))
+    let r = risky(word) catch e: word
+    print(r, word)
+    let mut names: [string] = []
+    store(&mut names, word)
+    store(&mut names, word)
+    let node = Node((word, 2), word)
+    let a = node.pair
+    let b = node.pair
+    print(names, a, b, node.note.is_some())
+    let show = fn(): print(word)
+    names.append(word)
+    show()
+    let first = &word
+    names.append(word)
+    print(first, len(names))
+    if len(names) > 1:
+        let v = "same name"
+        names.append(v)
+        names.append(v)
+    for i in range(2):
+        let v = i
+        print(v, v)
+"#,
+            "word word word\nword word 2\nword\nother\nother\nword word\n['word', 'word'] ('word', 2) ('word', 2) True\nword\nword 4\n0 0\n1 1\n",
+        ),
+    ] {
+        let output = case.run(source);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(output.status.success(), "{stderr}");
+        assert_eq!(
+            String::from_utf8_lossy(&output.stdout).replace("\r\n", "\n"),
+            expected
+        );
+    }
+    // 能改的值仍然只有一个主人：同一个函数里别的变量补了复制，也不影响它报错。
+    let output = case.run(
+        "fn main():\n    let s = \"x\"\n    let xs = [s, s]\n    let ys = xs\n    print(xs, ys)\n",
+    );
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("use after move: xs"), "{stderr}");
+}
+
+#[test]
 fn plain_structs_enums_and_tuples_are_copied() {
-    // 只含数字、布尔值与这类值的类型赋值时复制，原来的变量照样能用；含字符串的照旧移动。
+    // 只含数字、布尔值与这类值的类型赋值时复制，原来的变量照样能用。
     let root = std::env::temp_dir().join(format!("zam-plain-{}", std::process::id()));
     fs::create_dir_all(&root).unwrap();
     let path = root.join("main.zm");

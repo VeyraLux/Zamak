@@ -16,11 +16,11 @@
 不带 `--json` 时，有位置的诊断在 stderr 渲染成：
 
 ```text
-error[ZM301]: use after move: name
+error[ZM301]: use after move: names
  --> src/main.zm:8:5
   |
-8 |     println(name)
-  |     ^^^^^^^^^^^^^
+8 |     println(names)
+  |     ^^^^^^^^^^^^^^
   = help: borrow the value or move it only after the last use
 ```
 

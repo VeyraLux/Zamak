@@ -215,7 +215,7 @@ fn compound_values_copy_compare_and_print() {
             "only support == and !=",
         ),
         (
-            "let p = (1, \"a\")\n    let q = p\n    println(p.0)",
+            "let p = (1, [\"a\"])\n    let q = p\n    println(p.0)",
             "use after move: p",
         ),
         (
