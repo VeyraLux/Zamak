@@ -11286,11 +11286,15 @@ impl<'a> Checker<'a> {
                 || auto_some(value, || checker.ty(value).ok(), ty).is_some()
         }
         // 嵌套的 Option 是 Zamak 自己的写法，不自动拆开。
-        let plain = option_inner(ty).is_some_and(|inner| option_inner(inner).is_none());
-        if plain && some(self, value, ty) {
-            let at = (at, written(path));
-            self.facts.borrow_mut().filled.insert(at);
-        }
+        let Some(inner) = option_inner(ty) else {
+            return;
+        };
+        let at = (at, written(path));
+        let mut facts = self.facts.borrow_mut();
+        match option_inner(inner).is_none() && some(self, value, ty) {
+            true => facts.filled.insert(at),
+            false => facts.emptied.insert(at),
+        };
     }
     /// `ty` 的方法的参数类型（不含 self），交给 `each`。
     fn arguments(
@@ -15665,9 +15669,12 @@ pub fn check(module: &mut Module, entry: &str) -> Result<(), String> {
         let mut shared = crate::sharing::Names::new();
         let mut facts = Facts::default();
         let mut body = std::borrow::Cow::Borrowed(&function.body);
-        if let Some(narrowed) = narrow(&module.functions, &facts, &function.body) {
-            body = std::borrow::Cow::Owned(narrowed);
+        let mut trusted = crate::narrow::Places::new();
+        if let Some((narrowed, trusts)) = narrow(&module.functions, &facts, &function.body) {
+            (body, trusted) = (std::borrow::Cow::Owned(narrowed), trusts);
         }
+        // 假设循环里赋的值不是 None 时的报错：不这样假设也通不过，就报它。
+        let mut doubted = None;
         let (result, position) = loop {
             let found = std::rc::Rc::<std::cell::RefCell<Facts>>::default();
             CREATED.with(|created| created.borrow_mut().clear());
@@ -15729,23 +15736,32 @@ pub fn check(module: &mut Module, entry: &str) -> Result<(), String> {
                 }
                 Ok(())
             })();
-            let reused = reused.take();
-            let known = facts.len();
-            facts.extend(found.take());
-            if facts.len() > known {
+            let mut reused = reused.take();
+            if facts.extend(found.take()) {
                 // 知道了更多，有些值的类型会变：按旧类型生成的泛型副本不要了。
                 forget_created();
+                reused.clear();
             } else if reused.is_empty() {
                 let result = result.map_err(|error| checker.unchecked(&body).unwrap_or(error));
-                break (result, checker.position);
+                // 新生成的泛型副本还没链接进来：现在的报错不算，外面会从头再检查一遍。
+                let unlinked = CREATED.with(|created| !created.borrow().is_empty());
+                if result.is_ok() || unlinked || !facts.unseen(&trusted) {
+                    break match (doubted, result) {
+                        (Some(doubted), Err(_)) => doubted,
+                        (_, result) => (result, checker.position),
+                    };
+                }
+                doubted.get_or_insert((result, checker.position));
+                forget_created();
             }
             // 第一次按“后面还用不用”复制，还不够的名字，下一次每处都复制。
-            for name in reused.into_iter().filter(|_| facts.len() == known) {
+            for name in reused {
                 let again = shared.contains_key(&name);
                 shared.insert(name, again);
             }
-            let mut marked = narrow(&module.functions, &facts, &function.body)
-                .unwrap_or_else(|| function.body.clone());
+            let (mut marked, trusts) = narrow(&module.functions, &facts, &function.body)
+                .unwrap_or_else(|| (function.body.clone(), Default::default()));
+            trusted = trusts;
             crate::sharing::share(&module.functions, &shared, &mut marked);
             body = std::borrow::Cow::Owned(marked);
         };

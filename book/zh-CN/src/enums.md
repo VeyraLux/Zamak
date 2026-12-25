@@ -206,7 +206,7 @@ apple 4
 fig is not sold here
 ```
 
-`if`、`elif`、`while`、`and`、`or`、`not`、`a if c else b`、`assert`，以及提前的 `return`、`break`、`continue`，Zamak 都看得懂。给变量重新赋值，或者调用了会改它的方法之后，它可能又是 `None`，这时要重新判断：
+`if`、`elif`、`while`、`and`、`or`、`not`、`a if c else b`、`assert`，以及提前的 `return`、`break`、`continue`，Zamak 都看得懂。赋一个不是 `None` 的值也算：写了 `if n is None: n = 10`，`n` 就是数字了，之后在循环里写 `n -= 1` 也还是。赋的值可能是 `None`，或者调用了会改它的方法之后，它可能又是 `None`，这时要重新判断：
 
 ```zamak,ignore
 fn main():

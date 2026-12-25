@@ -206,7 +206,7 @@ apple 4
 fig is not sold here
 ```
 
-Zamak follows `if`, `elif`, `while`, `and`, `or`, `not`, `a if c else b`, `assert`, and an early `return`, `break`, or `continue`. Once the variable might be `None` again, because you assign to it or call a method that changes it, Zamak asks for another test:
+Zamak follows `if`, `elif`, `while`, `and`, `or`, `not`, `a if c else b`, `assert`, and an early `return`, `break`, or `continue`. Assigning a value that isn't `None` counts as well, so `if n is None: n = 10` makes `n` a number, and a loop with `n -= 1` keeps it one. Once the variable might be `None` again, because you assign a value that can be `None` or call a method that changes it, Zamak asks for another test:
 
 ```zamak,ignore
 fn main():

@@ -18,23 +18,57 @@ use crate::sharing::SHARED;
 /// `Option.Some` 装着的值，在 `Option` 的字段里叫这个名字。
 pub const PAYLOAD: &str = "Some$value";
 
-/// 检查器看了类型才知道的事，按（语句的位置, 变量或字段）记。
+/// （语句的位置, 变量或字段）。
+pub type Places = BTreeSet<(SourcePosition, String)>;
+
+/// 检查器看了类型才知道的事。
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Facts {
     /// 赋给它的值不是 None。
-    pub filled: BTreeSet<(SourcePosition, String)>,
+    pub filled: Places,
     /// 它是 Option，直接写在条件里：`if name:`。
-    pub tested: BTreeSet<(SourcePosition, String)>,
+    pub tested: Places,
+    /// 赋给它的值可能是 None。
+    pub emptied: Places,
 }
 
 impl Facts {
     pub fn len(&self) -> usize {
         self.filled.len() + self.tested.len()
     }
-    pub fn extend(&mut self, other: Facts) {
+    /// 并入检查器这一遍看到的，返回有没有变。先假设循环里赋的值都不是 None，看完一遍、再也没有
+    /// 新的发现时，可能是 None 的才记进 `emptied`；按错的假设得出的 `filled` 都不要了，重新来。
+    pub fn extend(&mut self, other: Facts) -> bool {
+        let known = self.len();
         self.filled.extend(other.filled);
         self.tested.extend(other.tested);
+        self.len() > known || self.doubt(other.emptied)
     }
+    /// 这些地方赋的值可能是 None，返回是不是新知道的。
+    fn doubt(&mut self, places: Places) -> bool {
+        let known = self.emptied.len();
+        self.emptied.extend(places);
+        if self.emptied.len() > known {
+            self.filled.clear();
+            self.tested.clear();
+            return true;
+        }
+        false
+    }
+    /// 检查器遇到错误就停下，后面的赋值还没看到：那些不再假设不是 None。返回有没有这样的。
+    pub fn unseen(&mut self, trusted: &Places) -> bool {
+        self.doubt(trusted.difference(&self.filled).cloned().collect())
+    }
+}
+
+/// 变过的变量或字段。
+#[derive(Clone)]
+struct Change {
+    path: String,
+    /// 是不是整个换成别的值。
+    whole: bool,
+    /// 赋值语句的位置；借出去改的、方法改的没有。
+    assigned: Option<SourcePosition>,
 }
 
 /// 肯定不是 None 的变量和字段，按源码的写法（`v`、`user.email`）。
@@ -100,12 +134,14 @@ struct Narrow<'a> {
     /// 有没有写 `is None`。
     asked: bool,
     /// 每个循环（按先后）里改过的，第一遍记下；`next` 是第二遍走到第几个。
-    loops: Vec<Vec<(String, bool)>>,
+    loops: Vec<Vec<Change>>,
     next: usize,
     /// 外面每层循环：各个 break 处都知道的；还没遇到 break 时是 None。
     breaks: Vec<Option<Known>>,
-    /// 到目前为止改过的：（路径, 是不是整个换掉）。
-    changes: Vec<(String, bool)>,
+    /// 到目前为止改过的。
+    changes: Vec<Change>,
+    /// 循环里假设赋的值不是 None 的地方。
+    trusted: Places,
     /// 在匿名函数里改过的变量：什么时候改说不准，一律不算。
     unsure: BTreeSet<String>,
     lambdas: usize,
@@ -115,12 +151,12 @@ struct Narrow<'a> {
     fills: BTreeSet<(&'a str, usize)>,
 }
 
-/// 改写过的函数体；用不着改写时是 None。
+/// 改写过的函数体，和循环里假设赋的值不是 None 的地方；用不着改写时是 None。
 pub fn narrow(
     functions: &BTreeMap<String, Function>,
     facts: &Facts,
     body: &Block,
-) -> Option<Block> {
+) -> Option<(Block, Places)> {
     let mut narrow = Narrow {
         functions,
         facts,
@@ -132,6 +168,7 @@ pub fn narrow(
         next: 0,
         breaks: Vec::new(),
         changes: Vec::new(),
+        trusted: Places::new(),
         unsure: BTreeSet::new(),
         lambdas: 0,
         changers: BTreeSet::new(),
@@ -166,7 +203,7 @@ pub fn narrow(
         }
         narrow.block(&mut body);
     }
-    Some(body)
+    Some((body, narrow.trusted))
 }
 
 impl Narrow<'_> {
@@ -200,7 +237,11 @@ impl Narrow<'_> {
             self.unsure.insert(root(&path).to_owned());
         }
         self.forget(&path, whole);
-        self.changes.push((path, whole));
+        self.changes.push(Change {
+            path,
+            whole,
+            assigned: None,
+        });
     }
 
     fn forget(&mut self, path: &str, whole: bool) {
@@ -214,12 +255,20 @@ impl Narrow<'_> {
         self.forget(name, true);
     }
 
-    /// `at` 处的语句给 `path` 赋了值，检查器说它不是 None。
+    /// `at` 处的语句声明了 `path` 或给它赋了值；检查器说它不是 None 时记下来。
     fn assigned(&mut self, at: SourcePosition, path: &str) {
-        let filled = self.facts.filled.contains(&(at, path.to_owned()));
+        let at = (at, path.to_owned());
+        let filled = self.facts.filled.contains(&at) && !self.facts.emptied.contains(&at);
         if filled && !self.first && !self.unsure.contains(root(path)) {
-            self.known.insert(path.to_owned());
+            self.known.insert(at.1);
         }
+    }
+
+    /// `at` 处的语句把 `path` 整个换成别的值。
+    fn assign(&mut self, at: SourcePosition, path: &str) {
+        self.change(path, true);
+        self.changes.last_mut().expect("just pushed").assigned = Some(at);
+        self.assigned(at, path);
     }
 
     /// 条件（已经改写过）的结果是 `truth` 时，肯定不是 None 的。
@@ -266,7 +315,7 @@ impl Narrow<'_> {
         let state = |truth| {
             let mut known = self.implied(condition, truth);
             // `n.next is not None and n.advance()`：后一半可能又改了它。
-            for (path, whole) in &self.changes[before..] {
+            for Change { path, whole, .. } in &self.changes[before..] {
                 let inside = format!("{path}.");
                 known.retain(|known| !(known.starts_with(&inside) || *whole && known == path));
             }
@@ -303,8 +352,7 @@ impl Narrow<'_> {
             }
             Instruction::Assign(name, value) => {
                 self.expr(value);
-                self.change(name, true);
-                self.assigned(at, name);
+                self.assign(at, name);
             }
             Instruction::AssignField(root, field, value) => {
                 self.expr(value);
@@ -313,9 +361,7 @@ impl Narrow<'_> {
                 if let Some((first, rest)) = path.split_once('.').filter(|_| path != source) {
                     (*root, *field) = (first.to_owned(), rest.to_owned());
                 }
-                let source = written(&source);
-                self.change(&source, true);
-                self.assigned(at, &source);
+                self.assign(at, &written(&source));
             }
             Instruction::AssignIndex(path, index, value)
             | Instruction::AssignIndexField(path, index, _, value) => {
@@ -405,15 +451,20 @@ impl Narrow<'_> {
         true
     }
 
-    /// 进入循环：循环体可能再来一轮，里面会改的都先忘掉。
+    /// 进入循环：循环体可能再来一轮，里面会改的都先忘掉。里面只是重新赋值的，先假设赋的都不是
+    /// None（`n -= 1`），检查器看到可能是 None 的会记进 `emptied`，再走一遍。
     fn enter(&mut self) -> (usize, usize) {
         let id = self.next;
         self.next += 1;
         if self.first {
             self.loops.push(Vec::new());
         } else {
-            for (path, whole) in self.loops[id].clone() {
-                self.forget(&path, whole);
+            for change in self.loops[id].clone() {
+                let place = change.assigned.map(|at| (at, change.path.clone()));
+                let kept = place.filter(|place| !self.facts.emptied.contains(place));
+                self.forget(&change.path, change.whole && kept.is_none());
+                self.trusted
+                    .extend(kept.filter(|(_, path)| self.known.contains(path)));
             }
         }
         (id, self.changes.len())
@@ -606,7 +657,7 @@ impl Narrow<'_> {
                 let changed: BTreeSet<String> = self
                     .changes
                     .iter()
-                    .map(|(path, _)| root(path).to_owned())
+                    .map(|change| root(&change.path).to_owned())
                     .collect();
                 changed.iter().for_each(|root| self.forget(root, true));
                 params.iter().for_each(|(name, _)| self.declare(name));

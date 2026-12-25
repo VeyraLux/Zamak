@@ -450,6 +450,63 @@ fn tuples_and_multiple_returns() {
         .contains("tuples hold owned values; copy borrowed values first, such as copy(p)"));
 }
 
+/// 循环里重新赋的值都不是 None 时，循环里外都还能直接用；可能赋了 None 的要重新判断。
+/// 期望值用 CPython 核对过。
+#[test]
+fn a_loop_that_never_assigns_none_keeps_the_value() {
+    let case = Case::new("expressions", "narrowing-loops");
+    let output = case.run(
+        r#"fn maybe(k: i64) -> i64 | None:
+    return None if k > 2 else k
+
+fn count_down(start: i64 | None) -> i64:
+    let mut n = start
+    if n is None:
+        n = 5
+    let mut total = 0
+    while n > 0:
+        total += n
+        n -= 1
+    return total
+
+fn main():
+    print(count_down(None), count_down(3))
+    let mut a: i64 | None = 1
+    let mut b: i64 | None = 2
+    for k in range(4):
+        a = b
+        b = k
+        if k == 3:
+            b = b * 50
+            break
+    print(a + b)
+    let mut v: i64 | None = 1
+    for k in range(5):
+        let x = v
+        print("gone" if x is None else str(x + 1), end=" ")
+        v = maybe(k)
+    print(v)
+"#,
+    );
+    assert_eq!(stdout(&output), "15 6\n152\n2 1 2 3 gone None\n");
+    for (other, body, name) in [
+        ("2", "print(a + 1)\n        a = None", "a"),
+        ("2", "print(b + 1)\n        b = a\n        a = None", "b"),
+        ("None", "print(a + 1)\n        a, b = b, a", "a"),
+    ] {
+        let source = format!(
+            "fn main():\n    let mut a: i64 | None = 1\n    let mut b: i64 | None = {other}\n    for k in range(3):\n        {body}\n"
+        );
+        let output = case.run(&source);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(!output.status.success(), "accepted {source}");
+        assert!(
+            stderr.contains(&format!("{name} may be None here")),
+            "{source}: {stderr}"
+        );
+    }
+}
+
 /// 判断过不是 None 的变量和字段就是里面的值，直到它可能又变了。期望值用 CPython 3.13 核对过。
 /// 判断错了会读到空的内容，所以每一种“可能又变了”都要报错。
 #[test]
