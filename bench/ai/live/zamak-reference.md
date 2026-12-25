@@ -188,7 +188,7 @@ else:
 ```
 
 - Conditions follow Python: `0`, `0.0`, `""` and empty lists, maps and sets are false; a struct uses `__bool__` or `__len__`. `name or "guest"` and `xs and ys` give one of the two values (same type on both sides); `bool(x)` gives a `bool`. An `Option` is false when it's `None` or holds a false value. A tuple or a plain struct in a condition is an error. A single `=` in a condition is an error. There is no `else if`; write `elif`.
-- Comparisons chain: `0 <= i < len(xs)`; the middle value is evaluated once.
+- Comparisons chain: `0 <= i < len(xs)`; the middle value is evaluated once. `x in range(a, b, step)` works on an `i64` and builds no list.
 - To choose a value, write `let v = a if c else b` (as in Python) or `let v = if c: a elif d: b else: e`; it needs `else`, and each branch is a single expression.
 - `while cond:`, `break`, `continue`. An `else:` after a `for` or `while` loop runs if there was no `break`, as in Python.
 - `for i in range(n):`, `range(a, b)`, `range(a, b, step)` and `a..b` iterate integers up to but not including the end. `for x in xs:` is the same as `for x in &xs:` (it borrows, it does not move).

@@ -6541,6 +6541,10 @@ impl Source {
     }
 }
 
+fn lazy_value(name: &str) -> String {
+    format!("{name}(...) gives its values one at a time; loop over it with for, or write list({name}(...)) to store them")
+}
+
 const RANGE_USAGE: &str =
     "range takes one to three arguments, such as range(n), range(a, b) or range(a, b, step)";
 
@@ -7702,8 +7706,24 @@ impl Parser {
                 left = Expr::Call("$pow".into(), vec![left, right]);
                 continue;
             }
-            let right = self.binary(priority + 1)?;
+            let within = op.ends_with("in")
+                && self.lazy_follows()
+                && self.peek() == Some(&Token::Word("range".into()));
+            let right = match within {
+                // `i in range(n)`：只算范围，不收成列表。
+                true => {
+                    self.position += 2;
+                    let (from, to, step) = self.range_args()?;
+                    let step = step.unwrap_or(Expr::Int(1));
+                    Expr::Call(crate::desugar::WITHIN.into(), vec![from, to, step])
+                }
+                false => self.binary(priority + 1)?,
+            };
             if priority == 3 {
+                if matches!(compared.last(), Some((_, Expr::Call(name, _))) if name == crate::desugar::WITHIN)
+                {
+                    return Err(lazy_value("range"));
+                }
                 compared.push((op, right));
                 continue;
             }
@@ -8146,9 +8166,7 @@ impl Parser {
             return self.after_call(value);
         }
         if self.lazy_name(&name) {
-            return Err(format!(
-                "{name}(...) gives its values one at a time; loop over it with for, or write list({name}(...)) to store them"
-            ));
+            return Err(lazy_value(&name));
         }
         let mut args = self.arguments()?;
         // `bool(x)`：和写在条件里一样判断真假。
@@ -8295,16 +8313,7 @@ impl Parser {
             let name = self.word()?;
             self.take();
             if name == "range" {
-                let mut args = self.arguments()?;
-                if args.is_empty()
-                    || args.len() > 3
-                    || args.iter().any(|a| keyword_arg(a).is_some())
-                {
-                    return Err(RANGE_USAGE.into());
-                }
-                let step = (args.len() == 3).then(|| args.remove(2));
-                let to = args.pop().expect("checked count");
-                let from = args.pop().unwrap_or(Expr::Int(0));
+                let (from, to, step) = self.range_args()?;
                 return Ok(Source::Range(from, to, step));
             }
             if name == "map" || name == "filter" {
@@ -8437,6 +8446,17 @@ impl Parser {
             _ => (Target::Tuple(targets), Source::Zip(sources)),
         };
         Ok(Source::Map(target, Box::new(source), value))
+    }
+    /// `range` 括号里的：从哪里开始、到哪里为止、每步多少。
+    fn range_args(&mut self) -> Result<(Expr, Expr, Option<Expr>), String> {
+        let mut args = self.arguments()?;
+        if args.is_empty() || args.len() > 3 || args.iter().any(|a| keyword_arg(a).is_some()) {
+            return Err(RANGE_USAGE.into());
+        }
+        let step = (args.len() == 3).then(|| args.remove(2));
+        let to = args.pop().expect("checked count");
+        let from = args.pop().unwrap_or(Expr::Int(0));
+        Ok((from, to, step))
     }
     /// 见 `collections::hoisted`。
     fn hoisted(
@@ -11300,7 +11320,7 @@ pub fn encode(module: &Module) -> Vec<u8> {
         .map(|(name, constant)| (name, constant.public, &constant.value))
         .collect();
     format!(
-        "ZAM-IR-54\n{declarations:?}\n{constants:?}\n{:?}\n{:?}\n{:?}\n",
+        "ZAM-IR-55\n{declarations:?}\n{constants:?}\n{:?}\n{:?}\n{:?}\n",
         module.type_names, module.imports, module.functions
     )
     .into_bytes()

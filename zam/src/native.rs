@@ -4025,6 +4025,14 @@ return p2 < 0 && r ? -(int64_t)(m - r) : (int64_t)r;"#,
         fallible: false,
         body: "if (p2 == 0) { zam_panic_one(\"range() arg 3 must not be zero\"); exit(1); } if (p2 > 0 ? p0 >= p1 : p0 <= p1) return 0; uint64_t gap = p2 > 0 ? (uint64_t)p1 - (uint64_t)p0 : (uint64_t)p0 - (uint64_t)p1; uint64_t step = p2 > 0 ? (uint64_t)p2 : 0 - (uint64_t)p2; uint64_t count = (gap - 1) / step + 1; if (count > INT64_MAX) arithmetic_error(); return (int64_t)count;",
     },
+    // `x in range(a, b, step)`。
+    Builtin {
+        name: "std/core:in_range",
+        params: &[Type::Int, Type::Int, Type::Int, Type::Int],
+        result: Type::Bool,
+        fallible: false,
+        body: "if (p3 == 0) { zam_panic_one(\"range() arg 3 must not be zero\"); exit(1); } if (p3 > 0) return p0 >= p1 && p0 < p2 && ((uint64_t)p0 - (uint64_t)p1) % (uint64_t)p3 == 0; return p0 <= p1 && p0 > p2 && ((uint64_t)p1 - (uint64_t)p0) % (0 - (uint64_t)p3) == 0;",
+    },
     Builtin {
         name: "std/core:min",
         params: &[Type::Int, Type::Int],

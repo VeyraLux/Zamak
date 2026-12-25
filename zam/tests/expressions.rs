@@ -727,6 +727,37 @@ fn comparisons_chain() {
     );
 }
 
+/// `x in range(a, b, step)` 只算范围，不建列表；期望的输出来自 CPython 3.13。
+#[test]
+fn a_number_is_tested_against_a_range() {
+    let case = Case::new("expressions", "in-range");
+    let output = case.run(
+        r#"
+fn main():
+    let w = 5
+    for x in [-1, 0, 4, 5]:
+        print(x in range(w), x not in range(1, w), x in range(0, 10, 2), x in range(5, 0, -1), 0 <= x in range(3))
+    let big = 9223372036854775807
+    print(big in range(-big, big), big - 1 in range(-big, big, 2), -big in range(big, -big - 1, -big), -7 in range(5, -10, -3))
+"#,
+    );
+    assert_eq!(
+        stdout(&output),
+        "False True False False False\n\
+         True True True False True\n\
+         True False True True False\n\
+         False True False True False\n\
+         False False True True\n"
+    );
+    let output = case.run("fn main():\n    let step = 0\n    print(1 in range(0, 9, step))\n");
+    assert!(!output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("range() arg 3 must not be zero"),
+        "{stderr}"
+    );
+}
+
 /// `a, b = b, a`：右边的值先全部算好，再从左到右赋值；两个下标互换时元素是什么类型都行。
 #[test]
 fn several_variables_are_assigned_at_once() {

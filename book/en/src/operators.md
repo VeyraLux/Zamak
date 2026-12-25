@@ -193,6 +193,8 @@ True
 False
 ```
 
+`x in range(a, b)` tests whether a whole number is in a range, without counting through it: `5 in range(0, 10, 2)` is `False`.
+
 `and` and `or` stop as soon as the result is known, so the right side runs only when it's needed. Their precedence follows Python: `not` binds tighter than `and`, which binds tighter than `or`.
 
 Zamak doesn't accept `&&`, `||`, or `!` for logic; it reports an error that suggests the word to use.

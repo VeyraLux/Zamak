@@ -12,7 +12,7 @@ use std::time::Instant;
 
 pub type Result<T> = std::result::Result<T, String>;
 static TEMP_ID: AtomicU64 = AtomicU64::new(0);
-const VERSION: &str = concat!("zam-", env!("CARGO_PKG_VERSION"), "-native-c-121");
+const VERSION: &str = concat!("zam-", env!("CARGO_PKG_VERSION"), "-native-c-122");
 
 pub fn hash(parts: &[&[u8]]) -> String {
     let mut digest = Sha256::new();
@@ -2279,6 +2279,7 @@ impl Project {
                         | "$copy"
                         | "$min"
                         | "$range_count"
+                        | "$in_range"
                 ) && self.resolve(module, name).is_err() =>
             {
                 // `ord("a")`：编译期就能算出来，在循环里和写 97 一样快。

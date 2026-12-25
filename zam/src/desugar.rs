@@ -37,6 +37,8 @@ pub const SEQUENCE: &str = "$seq";
 
 /// `xs.extend(ys)`、`xs += ys`，ys 是现成的列表：复制它的元素，ys 照样能用，同 Python。
 pub const EXTEND: &str = "$extend";
+/// `x in range(a, b, step)` 右边的范围。
+pub const WITHIN: &str = "$within";
 
 /// `$rebind(name, 是不是参数)`：参数或循环变量要在循环、分支里重新赋值，开头先换成自己的一份。
 pub const REBIND: &str = "$rebind";
@@ -912,6 +914,14 @@ pub fn chained(
 ) -> Expr {
     if rest.len() < 2 {
         return match rest.pop() {
+            Some((op, Expr::Call(name, mut args))) if name == WITHIN => {
+                args.insert(0, first);
+                let test = Expr::Call("$in_range".into(), args);
+                match op == "in" {
+                    true => test,
+                    false => Expr::Unary('!', Box::new(test)),
+                }
+            }
             Some((op, right)) => binary(&op, first, right),
             None => first,
         };
