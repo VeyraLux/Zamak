@@ -338,7 +338,12 @@ fn a_whole_number_becomes_a_float_where_one_is_wanted() {
 fn numbers_match_cpython_to_the_last_digit() {
     let case = Case::new("floats", "cpython");
     let output = case.run(
-        r#"fn divide(a: i64, b: i64) -> f64:
+        r#"const RATE: f64 = 1
+const ROOT = 2 ** 0.5
+const WIDE = 9007199254740993 == 9007199254740992.0
+const HALF = 3 / 2 > 1
+
+fn divide(a: i64, b: i64) -> f64:
     return a / b
 
 fn compare(n: i64, x: f64):
@@ -359,11 +364,12 @@ fn main():
     print(sum([math.inf, 1.0]), sum([1e308, 1e308, -1e308]), sum([math.inf, -math.inf]))
     let gap = math.nan
     print(min([gap, 1.0]), max([gap, 1.0]), min([3.0, gap, 2.0]), max([1.0, gap, 2.0]))
+    print(RATE, ROOT, WIDE, HALF)
 "#,
     );
     assert_eq!(
         stdout(&output),
-        "9.0 0.09999999999999995 (9.0, 0.09999999999999995)\n69.0 0.09999999999999962 (69.0, 0.09999999999999962)\n9.0 9.999999999999992e+21 (9.0, 9.999999999999992e+21)\n-11.0 0.0 (-11.0, 0.0)\n-3.0 -2.7755575615628914e-17 (-3.0, -2.7755575615628914e-17)\n-1.0 inf (-1.0, inf)\n1.3698630136986302e+299 0.7299664879653811 (1.3698630136986302e+299, 0.7299664879653811)\n3002399751580331.0 1023.9999999999999\n-6.588122883467697e+17 -0.0009765625 -0.0\n1.2345678901234568e+17 3.5\nFalse True False False True True False True True False False\nFalse True True True False False False False False True True\nFalse True False False False False False False False False False\nFalse True True True\n1.0 1.0 1.1 3.6\ninf inf nan\nnan nan 2.0 2.0\n"
+        "9.0 0.09999999999999995 (9.0, 0.09999999999999995)\n69.0 0.09999999999999962 (69.0, 0.09999999999999962)\n9.0 9.999999999999992e+21 (9.0, 9.999999999999992e+21)\n-11.0 0.0 (-11.0, 0.0)\n-3.0 -2.7755575615628914e-17 (-3.0, -2.7755575615628914e-17)\n-1.0 inf (-1.0, inf)\n1.3698630136986302e+299 0.7299664879653811 (1.3698630136986302e+299, 0.7299664879653811)\n3002399751580331.0 1023.9999999999999\n-6.588122883467697e+17 -0.0009765625 -0.0\n1.2345678901234568e+17 3.5\nFalse True False False True True False True True False False\nFalse True True True False False False False False True True\nFalse True False False False False False False False False False\nFalse True True True\n1.0 1.0 1.1 3.6\ninf inf nan\nnan nan 2.0 2.0\n1.0 1.4142135623730951 False True\n"
     );
 }
 

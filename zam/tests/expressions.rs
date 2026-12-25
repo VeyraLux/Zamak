@@ -332,8 +332,24 @@ fn constants_fold_and_inline() {
             "constants can only use literals",
         ),
         (
-            "const A: f64 = 1\nfn main(): pass",
-            "declared f64 but its value is i64",
+            "const A: i64 = 1.0\nfn main(): pass",
+            "constant A does not have the declared type",
+        ),
+        (
+            "const A = 2 ** -1\nfn main(): pass",
+            "negative exponent in an integer power; use floats such as 2.0 ** -1.0",
+        ),
+        (
+            "const A = 2 ** 63\nfn main(): pass",
+            "a constant does not fit in i64",
+        ),
+        (
+            "const A = (-8.0) ** 0.5\nfn main(): pass",
+            "x is negative and y is not a whole number",
+        ),
+        (
+            "const A = 7 // 0\nfn main(): pass",
+            "division by zero in a constant",
         ),
         (
             "const A = 1 / 0\nfn main(): pass",
@@ -341,7 +357,7 @@ fn constants_fold_and_inline() {
         ),
         (
             "const A = 1 << 64\nfn main(): pass",
-            "integer arithmetic error in constant",
+            "a constant is shifted by a count outside 0 to 63",
         ),
         (
             "const A = B\nconst B = 1\nfn main(): pass",

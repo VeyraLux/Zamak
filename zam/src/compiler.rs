@@ -5399,11 +5399,38 @@ fn floor_division(a: f64, b: f64) -> (f64, f64) {
     (if whole - down > 0.5 { down + 1.0 } else { down }, rest)
 }
 
+/// 整数和小数比大小，用精确的值（运行时的 `zam_order`）；NaN 是 None。
+fn exact_order(n: i64, x: f64) -> Option<std::cmp::Ordering> {
+    // 2 的 63 次方以外的小数比所有 i64 都大或都小；以内的整数部分放得进 i64。
+    if x.is_nan() || x.abs() >= 9223372036854775808.0 {
+        return 0.0.partial_cmp(&x);
+    }
+    let whole = x.trunc();
+    let rest = 0.0.partial_cmp(&(x - whole))?;
+    Some(n.cmp(&(whole as i64)).then(rest))
+}
+
+/// 小数的 `**`；没有 f64 结果时报错，同运行时。
+fn power(x: f64, y: f64) -> Result<f64, String> {
+    let result = x.powf(y);
+    if result.is_finite() || !x.is_finite() || !y.is_finite() {
+        return Ok(result);
+    }
+    Err(match (x < 0.0 && y.fract() != 0.0, x == 0.0) {
+        (true, _) => "x ** y: x is negative and y is not a whole number",
+        (_, true) => "x ** y: x is 0 and y is negative",
+        _ => "x ** y: the result does not fit in f64",
+    }
+    .into())
+}
+
 /// 在编译期算出常量表达式：只能用字面量、前面声明过的常量和运算符。整数溢出、除零、
 /// 移位量越界在这里直接报错，与运行时的规则一致。
 fn fold(expr: &Expr, constants: &BTreeMap<String, Constant>) -> Result<Expr, String> {
     let fail = || "constants can only use literals, earlier constants and operators".to_owned();
-    let overflow = || "integer arithmetic error in constant".to_owned();
+    let overflow = || {
+        "a constant does not fit in i64, which ends at 9223372036854775807; start with a float such as 2.0 ** 70, or use smaller numbers".to_owned()
+    };
     Ok(match expr {
         Expr::Int(_) | Expr::Float(_) | Expr::Bool(_) | Expr::Text(_) => expr.clone(),
         Expr::Call(name, args) if name == "ord" => code_point(args).ok_or_else(fail)?,
@@ -5435,7 +5462,13 @@ fn fold(expr: &Expr, constants: &BTreeMap<String, Constant>) -> Result<Expr, Str
         // `2 ** 10`
         Expr::Call(name, args) if name == "$pow" && args.len() == 2 => {
             match (fold(&args[0], constants)?, fold(&args[1], constants)?) {
-                (Expr::Int(x), Expr::Int(y)) if y >= 0 => {
+                (Expr::Int(_), Expr::Int(y)) if y < 0 => {
+                    return Err(
+                        "negative exponent in an integer power; use floats such as 2.0 ** -1.0"
+                            .into(),
+                    )
+                }
+                (Expr::Int(x), Expr::Int(y)) => {
                     let power = u32::try_from(y).ok().and_then(|y| x.checked_pow(y));
                     // 底数是 0、1、-1 时，指数多大都不会溢出。
                     Expr::Int(match (power, x) {
@@ -5445,7 +5478,10 @@ fn fold(expr: &Expr, constants: &BTreeMap<String, Constant>) -> Result<Expr, Str
                         _ => return Err(overflow()),
                     })
                 }
-                _ => return Err(fail()),
+                (Expr::Int(x), Expr::Float(y)) => Expr::Float(power(x as f64, y)?),
+                (Expr::Float(x), Expr::Int(y)) => Expr::Float(power(x, y as f64)?),
+                (Expr::Float(x), Expr::Float(y)) => Expr::Float(power(x, y)?),
+                _ => return Err("type mismatch in constant".into()),
             }
         }
         Expr::Binary(op, left, right) => {
@@ -5469,6 +5505,14 @@ fn fold(expr: &Expr, constants: &BTreeMap<String, Constant>) -> Result<Expr, Str
                         return Err("division by zero in a constant".into());
                     }
                     Expr::Float(quotient(x, y))
+                }
+                (Expr::Int(_), Expr::Int(0)) if op == "//" || op == "%" => {
+                    return Err("division by zero in a constant".into())
+                }
+                (Expr::Int(_), Expr::Int(y))
+                    if matches!(op.as_str(), "<<" | ">>") && !(0..64).contains(&y) =>
+                {
+                    return Err("a constant is shifted by a count outside 0 to 63".into())
                 }
                 (Expr::Int(x), Expr::Int(y)) => Expr::Int(
                     match op.as_str() {
@@ -5498,8 +5542,8 @@ fn fold(expr: &Expr, constants: &BTreeMap<String, Constant>) -> Result<Expr, Str
                         "&" => Some(x & y),
                         "|" => Some(x | y),
                         "^" => Some(x ^ y),
-                        "<<" => (0..64).contains(&y).then(|| ((x as u64) << y) as i64),
-                        ">>" => (0..64).contains(&y).then(|| x >> y),
+                        "<<" => Some(((x as u64) << y) as i64),
+                        ">>" => Some(x >> y),
                         _ => return Err("type mismatch in constant".into()),
                     }
                     .ok_or_else(overflow)?,
@@ -5532,6 +5576,15 @@ fn fold(expr: &Expr, constants: &BTreeMap<String, Constant>) -> Result<Expr, Str
                 }),
                 (Expr::Text(x), Expr::Text(y)) if comparison => compare(x.cmp(&y)),
                 (Expr::Text(x), Expr::Text(y)) if op == "+" => Expr::Text(x + &y),
+                // 比大小用精确的值；NaN 与任何数比较都不成立，只有 != 为真。
+                (Expr::Int(x), Expr::Float(y)) if comparison => match exact_order(x, y) {
+                    Some(order) => compare(order),
+                    None => Expr::Bool(op == "!="),
+                },
+                (Expr::Float(x), Expr::Int(y)) if comparison => match exact_order(y, x) {
+                    Some(order) => compare(order.reverse()),
+                    None => Expr::Bool(op == "!="),
+                },
                 // 整数与小数混用：整数变成小数（与 Python 相同）。
                 (Expr::Int(x), Expr::Float(y)) => {
                     return fold(
@@ -10801,17 +10854,17 @@ pub fn parse(source: &str) -> Result<Module, String> {
                 }
                 let annotation = if p.symbol(':') { Some(p.ty()?) } else { None };
                 p.expect('=')?;
-                let value = fold(&p.expr()?, &module.constants)?;
+                let mut value = fold(&p.expr()?, &module.constants)?;
                 p.check_prefixes(&module.constants.keys().cloned().collect());
                 if let Some(ty) = annotation {
-                    let found = literal_type(&value);
-                    if ty != found {
-                        return Err(match (ty, found) {
-                            (Type::Float, Type::Int) => format!(
-                                "type mismatch: constant {name} is declared f64 but its value is i64; write it as 1.0"
-                            ),
-                            _ => format!("type mismatch: constant {name} does not have the declared type"),
-                        });
+                    // `const RATE: f64 = 1`：同 `let`，整数存成小数。
+                    if let (Type::Float, Expr::Int(n)) = (ty, &value) {
+                        value = Expr::Float(*n as f64);
+                    }
+                    if ty != literal_type(&value) {
+                        return Err(format!(
+                            "type mismatch: constant {name} does not have the declared type"
+                        ));
                     }
                 }
                 p.constants.insert(

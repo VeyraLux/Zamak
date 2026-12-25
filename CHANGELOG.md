@@ -85,6 +85,7 @@ and this file is the source for the text of each GitHub release.
 
 ### Fixes
 
+- **Constants follow the same number rules as the rest of a program.** `const RATE: f64 = 1` and `const ROOT = 2 ** 0.5` work. `2 ** -1`, `2 ** 63`, and `7 // 0` in a constant say what's wrong and what to write instead.
 - **Numbers match Python to the last digit in more places.** `1.0 // 0.1` is `9.0`, not `10.0`, because `//` and `%` on `f64` use Python's algorithm. `/` between integers beyond 2^53 rounds once instead of three times. Comparing an integer with an `f64` uses the exact values, so `9007199254740993 == 9007199254740992.0` is false. `sum` of floats compensates for rounding, as in Python 3.12 and later: `sum([0.1] * 10)` is `1.0`. `min` and `max` of a list with NaN pick the same item as Python.
 - **An `f64` variable that starts as a whole number keeps its decimals.** After `let mut total: f64 = 0`, `total += 0.5` left `total` at `0.0`, because the generated C declared the variable as an integer. The same went for assigning a whole number later.
 - A list, dict, or tuple that starts with `None` can be an argument: `f([None, 1])` stopped the compiler with an internal error.
@@ -588,6 +589,7 @@ this preview.
 
 ### 修复
 
+- **常量里的数字规则和程序其他地方一致。** `const RATE: f64 = 1`、`const ROOT = 2 ** 0.5` 能用了；常量里写 `2 ** -1`、`2 ** 63`、`7 // 0` 时，报错会说清哪里不对、该怎么写。
 - **更多地方的数字和 Python 一位不差。** `1.0 // 0.1` 是 `9.0`，不再是 `10.0`：小数的 `//`、`%` 用了 Python 的算法。超过 2^53 的整数用 `/` 相除时只舍入一次，以前是三次。整数和 `f64` 比大小用精确的值，`9007199254740993 == 9007199254740992.0` 是假。小数的 `sum` 会补回舍入丢掉的部分，同 Python 3.12 及以后：`sum([0.1] * 10)` 是 `1.0`。列表里有 NaN 时，`min`、`max` 选中的元素和 Python 相同。
 - **用整数起头的 `f64` 变量不再丢掉小数部分。** `let mut total: f64 = 0` 之后写 `total += 0.5`，`total` 一直是 `0.0`，因为生成的 C 把它声明成了整数。之后再给它赋整数也一样。
 - 以 `None` 开头的列表、字典、元组可以直接当实参：`f([None, 1])` 以前会让编译器内部出错。
