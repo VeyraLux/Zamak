@@ -43,7 +43,7 @@ From the loosest to the tightest binding. Operators on the same row group from l
 | `*`, `/`, `//`, `%` | Multiplication and division |
 | `-x`, `~x` | Negation and bitwise not |
 | `**` | Power |
-| `x[i]`, `x[a:b]`, `x.f`, `f(...)`, `x?` | Index, slice, field, call, error propagation |
+| `x[i]`, `x[a:b]`, `x[a:b:step]`, `x.f`, `f(...)`, `x?` | Index, slice, field, call, error propagation |
 
 This order is the same as Python's. For example, `-2 ** 2` is `-(2 ** 2)`, and `x & 1 == 1` is `(x & 1) == 1`:
 

@@ -105,7 +105,7 @@ min 1, max 4, sum 9
 - `xs.index(x)` 是第一个等于 `x` 的元素的位置。没有时程序停下，与 Python 相同。`xs.index_of(x)` 则返回 -1。
 - `xs.count(x)` 数出等于 `x` 的元素个数。
 - `sorted(xs)` 返回排好序的副本，`xs.sort()` 就地排序，两者都是稳定排序。
-- 切片 `xs[a:b]` 复制列表的一部分，与 Python 相同。
+- 切片 `xs[a:b]` 复制列表的一部分，与 Python 相同。第三个数是步长：`xs[::2]` 隔一个取一个，`xs[::-1]` 是倒过来的副本。
 
 要按值本身以外的东西排序，就像 Python 一样传 `key=`。`reverse=True` 让键最大的排在前面，`min` 和 `max` 也接受 `key=`：
 

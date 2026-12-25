@@ -139,6 +139,7 @@ fn main():
     println(word[2:5])
     println(word[:5])
     println(word[6:])
+    println(word[::-1])
 ```
 
 ```text
@@ -150,11 +151,13 @@ N
 ïve
 naïve
 你好
+好你 evïan
 ```
 
 - `len(s)` counts characters. `s.byte_len()` counts UTF-8 bytes.
 - `s[i]` is the character at position `i`, as a one-character string. A negative index counts from the end. It works wherever a string does: `word[0].upper()`, `int(s[i])`, `"x" in s[i]`.
 - `s[a:b]` copies the characters from `a` up to, but not including, `b`. Leave out either end to start at the beginning or stop at the end. Bounds out of range are clamped, as in Python.
+- `s[a:b:step]` takes every `step`th character, and a negative step goes backward, so `s[::-1]` is the text reversed.
 
 ## Loop over characters
 

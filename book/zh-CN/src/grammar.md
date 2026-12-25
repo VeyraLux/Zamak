@@ -168,7 +168,8 @@ xs.push(4)
 xs.sort()
 println(xs[0])          # 1
 println(xs[-1])         # 4，负数从末尾数
-println(xs.slice(1, 3)) // [2, 3]
+println(xs[1:3])        # [2, 3]
+println(xs[::-1])       # [4, 3, 2, 1]
 
 let mut counts: {string: i64} = {}
 counts["a"] = 1

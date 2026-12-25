@@ -83,6 +83,13 @@ pub fn rewrite(scope: &dyn Scope, expr: &Expr) -> Rewritten {
         {
             compared_to_none(scope, expr)
         }
+        Expr::Method(_, method, _)
+        | Expr::ElementMethod(_, _, _, method, _)
+        | Expr::Chain(_, method, _)
+            if matches!(method.as_str(), "slice" | "$stride") =>
+        {
+            tuple_access(scope, expr).or_else(|| unsliced(scope, expr, method).map(Err))
+        }
         _ => tuple_access(scope, expr),
     }
 }
@@ -127,6 +134,28 @@ pub fn call_on(value: &Expr, method: &str, args: Vec<Expr>) -> Expr {
         }
         value => Expr::Chain(Box::new(value.clone()), method, args),
     }
+}
+
+/// 切片用在不能切的值上（数字、字典）时的报错。结构体可以有自己的 slice 方法，只有带步长的不行。
+fn unsliced(scope: &dyn Scope, expr: &Expr, method: &str) -> Option<String> {
+    let ty = match expr {
+        Expr::Method(path, _, _) => scope.place_type(path)?,
+        Expr::ElementMethod(path, _, field, _, _) => scope.element_type(path, field)?,
+        Expr::Chain(value, _, _) => scope.owned_type(value)?,
+        _ => return None,
+    };
+    let ty = ty.borrowable().map_or(ty, |(owned, _)| owned);
+    let fits = match ty {
+        Type::Owned | Type::List(_) => true,
+        Type::Record(_) => method == "slice",
+        _ => false,
+    };
+    (!fits).then(|| {
+        format!(
+            "type mismatch: only strings and lists can be sliced, but this value is {}",
+            scope.type_name(ty)
+        )
+    })
 }
 
 fn binary(op: &str, left: Expr, right: Expr) -> Expr {

@@ -636,6 +636,7 @@ static TABLE: &[(&str, &str)] = &[
     ("use a list to pick an item with a variable", "要用变量选一项，请用列表"),
     ("type mismatch: tuple index % is out of range: the tuple has % items", "类型不匹配：元组下标 {0} 越界：这个元组有 {1} 项"),
     ("a tuple cannot be sliced", "元组不能切片"),
+    ("only strings and lists can be sliced, but this value is %", "只有字符串和列表能切片，这个值是 {0}"),
     ("take the items you need, such as t[0], or use a list", "取需要的那几项，例如 t[0]，或者用列表"),
     ("expected a tuple of % items, found %", "这里需要 {0} 项的元组，却是 {1}"),
     ("let (a, b) = ... needs a tuple value", "let (a, b) = ... 的右边必须是元组"),

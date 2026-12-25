@@ -93,6 +93,7 @@ static const char *zam_zh(const char *en) {
         {"cannot read standard input", "无法读取标准输入"},
         {"input() reached the end of standard input; use io.read_line()? to handle it", "input() 读到了标准输入的末尾；要自己处理这种情况，请用 io.read_line()?"},
         {"range() arg 3 must not be zero", "range() 的步长不能是 0"},
+        {"slice step cannot be zero", "切片的步长不能是 0"},
         {"list.remove(x): x is not in the list", "list.remove(x)：列表里没有 x"},
         {"list.index(x): x is not in the list", "list.index(x)：列表里没有 x"},
         {"date value out of range: years go from 1 to 9999", "日期超出范围：年份只能是 1 到 9999"},
@@ -211,6 +212,22 @@ static void zam_clamp(int64_t *from, int64_t *to, size_t length) {
     if (*from > n) *from = n;
     if (*to > n) *to = n;
     if (*to < *from) *to = *from;
+}
+// xs[from:to:step] 取几项，并把 from 换成第一项的位置，同 Python 的 slice.indices。left_out 的 1 是
+// 没写起点，2 是没写终点。
+static int64_t zam_stride(int64_t *from, int64_t to, int64_t step, int64_t left_out, size_t length) {
+    int64_t n = (int64_t)length, low = step < 0 ? -1 : 0, high = step < 0 ? n - 1 : n;
+    if (!step) { zam_panic_one("slice step cannot be zero"); exit(1); }
+    if (*from < 0) *from += n;
+    if (to < 0) to += n;
+    if (left_out & 1) *from = step < 0 ? high : low;
+    if (left_out & 2) to = step < 0 ? low : high;
+    if (*from < low) *from = low;
+    if (*from > high) *from = high;
+    if (to < low) to = low;
+    if (to > high) to = high;
+    if (step < 0) return to < *from ? (int64_t)((uint64_t)(*from - to - 1) / (0 - (uint64_t)step)) + 1 : 0;
+    return *from < to ? (to - *from - 1) / step + 1 : 0;
 }
 static int64_t checked_index(int64_t index, size_t length) {
     if (index < 0) index += (int64_t)length;
@@ -4666,6 +4683,34 @@ a = zam_byte_of(p0, (size_t)p1); b = zam_byte_of(p0, (size_t)p2);
 return own(p0->data + a, b - a);"#,
     },
     Builtin {
+        name: "std/string:$stride",
+        params: &[Type::Shared, Type::Int, Type::Int, Type::Int, Type::Int],
+        result: Type::Owned,
+        fallible: false,
+        // `s[a:b:step]`：每个字符最多取一次，所以结果不会比原来长。
+        body: r#"size_t chars = zam_chars(p0), at, end, out = 0;
+int64_t i, k, n = zam_stride(&p1, p2, p3, p4, chars);
+unsigned char *p = (unsigned char*)malloc(p0->len ? p0->len : 1);
+S s;
+if (!p) zam_alloc_failed();
+if (chars == p0->len) {
+    for (i = 0; i < n; i++) p[i] = p0->data[(uint64_t)p1 + (uint64_t)i * (uint64_t)p3];
+    out = (size_t)n;
+} else if (n) {
+    at = zam_byte_of(p0, (size_t)p1);
+    for (i = 0; ; ) {
+        for (end = at + 1; end < p0->len && (p0->data[end] & 0xC0) == 0x80; end++) { }
+        memcpy(p + out, p0->data + at, end - at);
+        out += end - at;
+        if (++i == n) break;
+        if (p3 > 0) for (k = 0; k < p3; k++) { at++; while (at < p0->len && (p0->data[at] & 0xC0) == 0x80) at++; }
+        else for (k = p3; k < 0; k++) { at--; while (at && (p0->data[at] & 0xC0) == 0x80) at--; }
+    }
+}
+s.data = p; s.len = out; s.chars = 0;
+return s;"#,
+    },
+    Builtin {
         name: "std/string:char_at",
         params: &[Type::Shared, Type::Int],
         result: Type::Owned,
@@ -5217,6 +5262,8 @@ struct Generator<'a> {
     ordered: std::collections::BTreeSet<u64>,
     // 排过序、取过 min/max 的元组列表的元素类型：给这些列表生成 sort、sorted、min、max。
     sorted_tuples: std::collections::BTreeSet<u64>,
+    // 用到了的列表函数（元素, 函数名），见 `list_extra`。
+    extras: std::collections::BTreeSet<(Elem, &'static str)>,
     // 正按目标类型生成的表达式（地址）与目标类型：`Option.None` 这类构造只能从期望类型得知
     // 类型实参，检查器用的是同一个期望类型。只对这一个表达式生效，不传给子表达式。
     hint: Option<(usize, Type)>,
@@ -5753,6 +5800,27 @@ static {t} max{l}({l} *l) {{ size_t i, best = 0; if (!l->len) {{ zam_panic_one(\
 "
     )
 }
+/// 用到时才生成的列表函数（见 `Generator::extras`）。这时元素的复制函数都已经有了，所以每一种
+/// 元素都用同一份写法。
+fn list_extra(elem: Elem, name: &str) -> String {
+    let l = list_suffix(elem);
+    let t = elem_ctype(elem);
+    let copy = |ptr: &str| native_values::copy(elem.ty(), ptr);
+    match name {
+        "stride" => format!(
+            "static {l} stride{l}({l} *l, int64_t from, int64_t to, int64_t step, int64_t left_out) {{
+    {l} out = {{0}};
+    int64_t i, n = zam_stride(&from, to, step, left_out, l->len);
+    reserve{l}(&out, (size_t)n);
+    for (i = 0; i < n; i++) {{ {t} *x = &l->data[(uint64_t)from + (uint64_t)i * (uint64_t)step]; out.data[out.len++] = {}; }}
+    return out;
+}}
+",
+            copy("x")
+        ),
+        _ => unreachable!("list function"),
+    }
+}
 /// 能比较的元素（整数、浮点、布尔、字符串）才有排序、查找与切片：结构体还不能比较或复制。
 fn comparable_list_helpers(elem: Elem) -> String {
     let l = list_suffix(elem);
@@ -5884,6 +5952,7 @@ impl<'a> Generator<'a> {
             records: Default::default(),
             ordered: Default::default(),
             sorted_tuples: Default::default(),
+            extras: Default::default(),
             hint: None,
             funcs: Default::default(),
             lifted: Vec::new(),
@@ -6115,6 +6184,7 @@ impl<'a> Generator<'a> {
         self.records.extend(g.records);
         self.ordered.extend(g.ordered);
         self.sorted_tuples.extend(g.sorted_tuples);
+        self.extras.extend(g.extras);
         self.boxes.extend(g.boxes);
         self.called.extend(g.called);
         self.funcs.extend(g.funcs);
@@ -8085,6 +8155,11 @@ impl<'a> Generator<'a> {
         }
         names
     }
+    /// 记下要用到的列表函数；元素不是标量或字符串时，它的复制函数也要生成。
+    fn extra(&mut self, elem: Elem, name: &'static str) {
+        self.extras.insert((elem, name));
+        self.values |= !elem.comparable();
+    }
     /// 容器方法的 C 调用；`values` 的第一项是接收者指针。
     fn method_call_taken(
         &mut self,
@@ -8101,6 +8176,9 @@ impl<'a> Generator<'a> {
             if !elem.comparable() {
                 self.values = true;
             }
+        }
+        if let (Type::List(elem), "$stride") = (container, method) {
+            self.extra(elem, "stride");
         }
         // 元组列表的 sort、sorted、min、max 按项比较（tuple_list_helpers）。
         if let (Type::List(Elem::Record(id)), "sort" | "sorted" | "min" | "max") =
@@ -8123,6 +8201,7 @@ impl<'a> Generator<'a> {
             "sort_by" => "sortby",
             "$at" => "valat",
             "$put" => "put",
+            "$stride" => "stride",
             crate::compiler::SWAP => "swap",
             other => other,
         };
@@ -9497,6 +9576,7 @@ pub fn generate_with(
     let mut records = std::collections::BTreeSet::new();
     let mut ordered = std::collections::BTreeSet::new();
     let mut sorted_tuples = std::collections::BTreeSet::new();
+    let mut extras = std::collections::BTreeSet::new();
     let mut needed = std::collections::BTreeSet::new();
     // 装箱时为具体类型生成转发函数，要调用它与接口同名的方法：程序里有接口时把这些方法的原型都带上。
     let dispatched: std::collections::BTreeSet<&str> = module
@@ -9797,6 +9877,7 @@ pub fn generate_with(
             records: Default::default(),
             ordered: Default::default(),
             sorted_tuples: Default::default(),
+            extras: Default::default(),
             hint: None,
             funcs: Default::default(),
             lifted: Vec::new(),
@@ -9847,6 +9928,7 @@ pub fn generate_with(
         }
         ordered.extend(g.ordered);
         sorted_tuples.extend(g.sorted_tuples);
+        extras.extend(g.extras);
         funcs.extend(g.funcs);
         for (interface, concrete) in &g.boxes {
             records.insert(record_name(*interface));
@@ -10074,9 +10156,9 @@ pub fn generate_with(
         source.push_str(&native_values::functions(
             module, &records, &ordered, &lists, &maps,
         ));
-        // 结构体与嵌套容器列表的切片：逐个深复制，复制函数刚在上面生成。
+        // 结构体、嵌套容器与函数值列表的切片：逐个深复制，复制函数刚在上面生成。
         for elem in &lists {
-            if matches!(elem, Elem::Record(_) | Elem::Nested(_)) {
+            if !elem.comparable() {
                 let l = list_suffix(*elem);
                 let copy = native_values::copy(elem.ty(), "&l->data[i]");
                 source.push_str(&format!(
@@ -10092,6 +10174,9 @@ pub fn generate_with(
                 }
             }
         }
+    }
+    for (elem, name) in &extras {
+        source.push_str(&list_extra(*elem, name));
     }
     // 失败函数的结果结构体与构造器；调用点只读 ok 相符的那一半。
     for (ty, error) in &fallible {

@@ -105,7 +105,7 @@ min 1, max 4, sum 9
 - `xs.index(x)` is the position of the first element equal to `x`. When there's none, the program stops, as in Python. `xs.index_of(x)` returns -1 instead.
 - `xs.count(x)` counts the elements equal to `x`.
 - `sorted(xs)` returns a sorted copy, and `xs.sort()` sorts in place. Both are stable.
-- A slice `xs[a:b]` copies part of the list, as in Python.
+- A slice `xs[a:b]` copies part of the list, as in Python. A third number is the step: `xs[::2]` takes every other element, and `xs[::-1]` is a reversed copy.
 
 To sort by something other than the value itself, pass `key=`, as in Python. `reverse=True` puts the largest key first, and `min` and `max` take `key=` too:
 

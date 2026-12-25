@@ -983,3 +983,58 @@ fn main():
         "{stderr}"
     );
 }
+
+/// `xs[a:b:step]`、`s[::-1]`、`grid[i][a:b]` 和字面量后面的下标，结果同 Python（期望值用 CPython 3.11 跑
+/// 出来核对过）。步长为 0 时停下程序。
+#[test]
+fn slices_take_a_step() {
+    let case = Case::new("lists", "stride");
+    let output = case.run(include_str!("../../examples/collections/slices.zm"));
+    assert_eq!(
+        stdout(&output),
+        "['Mon', 'Tue', 'Wed', 'Thu', 'Fri'] ['Sat', 'Sun']\n['Mon', 'Wed', 'Fri', 'Sun']\nSun ['Sat', 'Thu', 'Tue']\n[5, 6] [[3, 2, 1], [6, 5, 4]]\ndesserts él yes\nTrue False\n"
+    );
+    let output = case.run(
+        r#"
+struct P:
+    x: i64
+
+fn main():
+    let xs = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+    print(xs[1::3], xs[8:2:-2], xs[:3:-1], xs[-3::-3], xs[100::-1], xs[5:100:3], xs[2:2:1], xs[1:4:])
+    print(xs[::9223372036854775807], xs[2:-9223372036854775807:-1], xs[-100:2])
+    let s = "日本語テキスト"
+    print(s[::2], s[::-2], s[-1:0:-3], s[1::3], ""[::-1] + "|", "abc"[1], "abc"[-1])
+    let ps = [P(1), P(2), P(3)]
+    print(ps[::-2], [(1, "a"), (2, "b")][::-1], [1.5, 2.5][::-1], b"abc"[::-1])
+    let fs = [fn(x: i64) -> i64: x + 1, fn(x: i64) -> i64: x * 2]
+    let flipped = fs[::-1]
+    print(flipped[0](5), len(fs[1:]))
+    let mut rows = [[1], [2], [3]]
+    let part = rows[::2]
+    rows[0].append(9)
+    print(part, rows)
+"#,
+    );
+    assert_eq!(
+        stdout(&output),
+        "[1, 4, 7] [8, 6, 4] [9, 8, 7, 6, 5, 4] [7, 4, 1] [9, 8, 7, 6, 5, 4, 3, 2, 1, 0] [5, 8] [] [1, 2, 3]\n[0] [2, 1, 0] [0, 1]\n日語キト トキ語日 トテ 本キ | b c\n[P(x=3), P(x=1)] [(2, 'b'), (1, 'a')] [2.5, 1.5] b'cba'\n10 1\n[[1], [3]] [[1, 9], [2], [3]]\n"
+    );
+    for (body, message) in [
+        ("print([1, 2][::0])", "zam: slice step cannot be zero"),
+        ("print(\"ab\"[::0])", "zam: slice step cannot be zero"),
+        (
+            "let n = 5\n    print(n[::2])",
+            "only strings and lists can be sliced, but this value is i64",
+        ),
+        (
+            "print({\"a\": 1}[0:1])",
+            "only strings and lists can be sliced, but this value is {string: i64}",
+        ),
+        ("print((1, 2)[::2])", "a tuple cannot be sliced"),
+        ("print([1][])", "expected an index or a slice inside [ ]"),
+    ] {
+        let source = format!("fn main():\n    {body}\n");
+        rejected(&case.run(&source), message, &source);
+    }
+}

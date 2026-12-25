@@ -1,0 +1,16 @@
+# 切片和 Python 一样：xs[起点:终点:步长]，三项都可以不写，负的步长倒着取。得到的是新的列表或字符串。
+fn is_palindrome(text: &string) -> bool:
+    let letters = "".join(ch.lower() for ch in text if ch.isalpha())
+    letters == letters[::-1]
+
+fn main():
+    let days = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+    print(days[:5], days[-2:])
+    print(days[::2])
+    print(days[::-1][0], days[5:0:-2])
+
+    let grid = [[1, 2, 3], [4, 5, 6]]
+    print(grid[1][1:], [row[::-1] for row in grid])
+
+    print("stressed"[::-1], "héllo"[1:3], ["no", "yes"][1])
+    print(is_palindrome("Never odd or even"), is_palindrome("Zamak"))

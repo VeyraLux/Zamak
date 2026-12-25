@@ -1318,9 +1318,9 @@ pub fn method_signature(receiver: Type, method: &str) -> Option<(bool, Vec<Type>
         (Type::List(elem), "remove") if elem.comparable() => {
             (true, vec![elem.key_arg()], Type::Unit)
         }
-        (Type::List(elem), "slice") if !matches!(elem, Elem::Func(_)) => {
-            (false, vec![Type::Int, Type::Int], Type::List(elem))
-        }
+        (Type::List(elem), "slice") => (false, vec![Type::Int, Type::Int], Type::List(elem)),
+        // `xs[a:b:step]`，见解析器的 subscript。
+        (Type::List(elem), "$stride") => (false, vec![Type::Int; 4], Type::List(elem)),
         (Type::List(elem @ (Elem::Int | Elem::Float | Elem::Byte)), "sum") => {
             (false, Vec::new(), elem.ty())
         }
@@ -6625,7 +6625,7 @@ impl Parser {
                     }
                     self.expect(',')?;
                 }
-                return Ok(Expr::Tuple(items));
+                return self.indexed(Expr::Tuple(items));
             }
             self.expect(')')?;
             // `(a + b).upper()`：括号里的值也能接方法调用、`?` 和 `catch`。
@@ -6710,7 +6710,7 @@ impl Parser {
                     let args = self.arguments()?;
                     return self.after_call(Expr::Chain(Box::new(value), method, args));
                 }
-                return Ok(value);
+                return self.indexed(value);
             }
         }
         // `b"..."`：每个字节写成两位十六进制交给 `std/core:bytes_literal`，不做插值。
@@ -6745,7 +6745,7 @@ impl Parser {
                 let args = self.arguments()?;
                 return self.after_call(Expr::Chain(Box::new(value), method, args));
             }
-            return Ok(value);
+            return self.indexed(value);
         }
         if self.symbol('{') {
             // 字典字面量：`{k: v, k2: v2}`，条目之间用逗号，可以分行写。
@@ -6809,7 +6809,7 @@ impl Parser {
                 }
                 self.expect(',')?;
             }
-            return Ok(Expr::Array(values));
+            return self.indexed(Expr::Array(values));
         }
         if self.symbol('&') {
             let mutable = self.keyword("mut");
@@ -6864,41 +6864,28 @@ impl Parser {
                 }
             }
             if self.symbol('[') {
-                // Python 的切片 `xs[a:b]`、`xs[:b]`、`s[a:]`：等于 `xs.slice(a, b)`，复制出一段。
-                let from = if self.peek() == Some(&Token::Symbol(':')) {
-                    None
-                } else {
-                    Some(self.expr()?)
-                };
-                if self.symbol(':') {
-                    let to = if self.peek() == Some(&Token::Symbol(']')) {
-                        None
-                    } else {
-                        Some(self.expr()?)
-                    };
-                    self.expect(']')?;
-                    let bounds = vec![
-                        from.unwrap_or(Expr::Int(0)),
-                        to.unwrap_or(Expr::Int(i64::MAX)),
-                    ];
-                    return self.after_call(Expr::Method(name, "slice".into(), bounds));
+                let (method, mut args) = self.subscript()?;
+                if method != "$at" {
+                    return self.after_call(Expr::Method(name, method.into(), args));
                 }
-                let index = from.expect("index expression");
-                self.expect(']')?;
+                let index = args.remove(0);
                 // `grid[i][j]`：嵌套容器的第二层下标，读写由内层容器的 `$at`/`$put` 完成。
                 if self.symbol('[') {
-                    let inner = self.expr()?;
-                    self.expect(']')?;
-                    if matches!(self.peek(), Some(Token::Symbol('[' | '.'))) {
-                        return Err("index at most two levels deep, such as grid[i][j]; borrow a row with for row in &grid".into());
-                    }
-                    return Ok(Expr::ElementMethod(
+                    let (method, args) = self.subscript()?;
+                    let inner = Expr::ElementMethod(
                         name,
                         Box::new(index),
                         String::new(),
-                        "$at".into(),
-                        vec![inner],
-                    ));
+                        method.into(),
+                        args,
+                    );
+                    if method != "$at" {
+                        return self.after_call(inner);
+                    }
+                    if matches!(self.peek(), Some(Token::Symbol('[' | '.'))) {
+                        return Err("index at most two levels deep, such as grid[i][j]; borrow a row with for row in &grid".into());
+                    }
+                    return Ok(inner);
                 }
                 let field = self.field_path()?;
                 if !field.is_empty() {
@@ -7726,28 +7713,8 @@ impl Parser {
                 call = Expr::Chain(Box::new(call), format!("$field.{field}"), Vec::new());
                 chained = true;
             } else if self.symbol('[') {
-                let from = if self.peek() == Some(&Token::Symbol(':')) {
-                    None
-                } else {
-                    Some(self.expr()?)
-                };
-                if self.symbol(':') {
-                    let to = if self.peek() == Some(&Token::Symbol(']')) {
-                        None
-                    } else {
-                        Some(self.expr()?)
-                    };
-                    self.expect(']')?;
-                    let bounds = vec![
-                        from.unwrap_or(Expr::Int(0)),
-                        to.unwrap_or(Expr::Int(i64::MAX)),
-                    ];
-                    call = Expr::Chain(Box::new(call), "slice".into(), bounds);
-                } else {
-                    self.expect(']')?;
-                    let index = from.ok_or("expected an index or a slice inside [ ]")?;
-                    call = Expr::Chain(Box::new(call), "$at".into(), vec![index]);
-                }
+                let (method, args) = self.subscript()?;
+                call = Expr::Chain(Box::new(call), method.into(), args);
                 chained = true;
             } else {
                 break;
@@ -8052,6 +8019,50 @@ impl Parser {
         self.keyword("fn");
         let (name, function) = self.function(public, start, imports, Some(owner))?;
         Ok((format!("{owner}.{name}"), function))
+    }
+    /// 字面量后面接着的下标或切片：`"abc"[::-1]`、`["no", "yes"][n]`。
+    fn indexed(&mut self, literal: Expr) -> Result<Expr, String> {
+        match self.peek() {
+            Some(Token::Symbol('[')) => self.after_call(literal),
+            _ if matches!(literal, Expr::Array(_)) && self.member_follows() => {
+                self.after_call(literal)
+            }
+            _ => Ok(literal),
+        }
+    }
+    /// `[` 之后到 `]` 为止，写成方法名和实参：`[i]` 是 `$at(i)`；`[a:b]` 是 `slice(a, b)`，复制出
+    /// 一段；`[a:b:step]` 是 `$stride(a, b, step, 省略)`，省略的 1 表示没写 a，2 表示没写 b（走的
+    /// 方向不同，默认的起点和终点也不同，见 C 里的 zam_stride）。
+    fn subscript(&mut self) -> Result<(&'static str, Vec<Expr>), String> {
+        let bound = |parser: &mut Self| match parser.peek() {
+            Some(Token::Symbol(':' | ']')) => Ok(None),
+            _ => parser.expr().map(Some),
+        };
+        let from = bound(self)?;
+        if !self.symbol(':') {
+            self.expect(']')?;
+            let index = from.ok_or("expected an index or a slice inside [ ]")?;
+            return Ok(("$at", vec![index]));
+        }
+        let to = bound(self)?;
+        let step = match self.symbol(':') {
+            true => bound(self)?,
+            false => None,
+        };
+        self.expect(']')?;
+        let Some(step) = step else {
+            let from = from.unwrap_or(Expr::Int(0));
+            return Ok(("slice", vec![from, to.unwrap_or(Expr::Int(i64::MAX))]));
+        };
+        let left_out = i64::from(from.is_none()) + 2 * i64::from(to.is_none());
+        let zero = || Expr::Int(0);
+        let args = vec![
+            from.unwrap_or_else(zero),
+            to.unwrap_or_else(zero),
+            step,
+            Expr::Int(left_out),
+        ];
+        Ok(("$stride", args))
     }
     /// 左括号之后的实参列表，读到右括号为止。
     fn arguments(&mut self) -> Result<Vec<Expr>, String> {
@@ -9553,7 +9564,7 @@ pub fn encode(module: &Module) -> Vec<u8> {
         .map(|(name, constant)| (name, constant.public, &constant.value))
         .collect();
     format!(
-        "ZAM-IR-43\n{declarations:?}\n{constants:?}\n{:?}\n{:?}\n{:?}\n",
+        "ZAM-IR-44\n{declarations:?}\n{constants:?}\n{:?}\n{:?}\n{:?}\n",
         module.type_names, module.imports, module.functions
     )
     .into_bytes()
