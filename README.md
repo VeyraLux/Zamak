@@ -136,7 +136,7 @@ fn main() -> !string:
     for word in text.words():
         counts[word] = counts.get(word, 0) + 1
 
-    for word, n in counts:
+    for word, n in counts.items():
         print(f"{word}: {n}")
 ```
 

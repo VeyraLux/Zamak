@@ -199,7 +199,7 @@ fn stable_lists(body: &Block) -> BTreeMap<String, u32> {
                 }
                 Instruction::While(_, body)
                 | Instruction::For(_, _, _, body)
-                | Instruction::Each(_, _, _, _, body) => assigned(body, out),
+                | Instruction::Each(_, _, _, _, _, body) => assigned(body, out),
                 Instruction::Match(_, arms) => {
                     for (_, body) in arms {
                         assigned(body, out);
@@ -220,7 +220,7 @@ fn stable_lists(body: &Block) -> BTreeMap<String, u32> {
         Expr::Method(name, method, _)
             if matches!(
                 method.as_str(),
-                "push" | "pop" | "insert" | "remove" | "clear" | "extend"
+                "push" | "append" | "pop" | "insert" | "remove" | "clear" | "extend"
             ) =>
         {
             unstable.insert(root(name));
@@ -228,7 +228,9 @@ fn stable_lists(body: &Block) -> BTreeMap<String, u32> {
         Expr::Borrow(name, true) => {
             unstable.insert(root(name));
         }
-        Expr::Lambda(_, _, block) | Expr::Catch(_, _, block) => nested.push(block),
+        Expr::Lambda(_, _, block) | Expr::Catch(_, _, block) | Expr::Collect(_, _, block) => {
+            nested.push(block)
+        }
         _ => {}
     });
     assigned(body, &mut unstable);
@@ -355,6 +357,11 @@ impl Analysis {
                 );
                 // Checked catch handlers always return; none of their assignments flow out.
                 self.block(block, handler, collect);
+                Interval::TOP
+            }
+            // 推导式不改外面的变量；里面的循环自己分析。
+            Expr::Collect(_, _, block) => {
+                self.block(block, env.clone(), collect);
                 Interval::TOP
             }
             Expr::Unary(_, inner)
@@ -659,7 +666,7 @@ impl Analysis {
                         flow.merge(self.block(body, opaque(&env, bindings), collect))
                     });
             }
-            Instruction::Each(name, second, _, _, body) => {
+            Instruction::Each(name, second, _, _, _, body) => {
                 // Elements are opaque here; the loop may run any number of times.
                 let mut env = env;
                 if let Some(second) = second {
@@ -895,7 +902,10 @@ fn refine_bound(env: &Env, name: &str, lo: i128, hi: i128) -> State {
 fn expression_cost(expr: &Expr) -> Option<i128> {
     let children = match expr {
         // Hidden handler control flow and mutable borrows are outside this recognizer.
-        Expr::Catch(_, _, _) | Expr::Borrow(_, true) | Expr::Match(_, _) => return None,
+        Expr::Catch(_, _, _)
+        | Expr::Collect(_, _, _)
+        | Expr::Borrow(_, true)
+        | Expr::Match(_, _) => return None,
         Expr::Variant(_, _, values) => values
             .iter()
             .try_fold(0, |cost, value| Some(cost + expression_cost(value)?))?,
@@ -944,7 +954,7 @@ fn body_cost(block: &Block, writes: &mut BTreeMap<String, usize>) -> Option<i128
             Instruction::Continue
             | Instruction::While(_, _)
             | Instruction::For(_, _, _, _)
-            | Instruction::Each(_, _, _, _, _)
+            | Instruction::Each(_, _, _, _, _, _)
             | Instruction::Unpack(_, _, _)
             | Instruction::Match(_, _) => return None,
             Instruction::Let(_, _, _, expr)
@@ -1051,7 +1061,7 @@ fn forget_mutations(block: &Block, env: &mut Env) {
             }
             Instruction::While(_, body)
             | Instruction::For(_, _, _, body)
-            | Instruction::Each(_, _, _, _, body) => forget_mutations(body, env),
+            | Instruction::Each(_, _, _, _, _, body) => forget_mutations(body, env),
             Instruction::Match(_, arms) => {
                 for (_, body) in arms {
                     forget_mutations(body, env);

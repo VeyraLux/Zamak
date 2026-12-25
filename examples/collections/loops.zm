@@ -7,7 +7,7 @@ struct Item:
 fn main():
     let words: [string] = ["zero", "one", "two"]
 
-    for i, word in &words:
+    for i, word in enumerate(words):
         println(f"{i}: {word}")
 
     let mut prices = {"tea": 3.5, "cake": 4.0}
@@ -29,7 +29,7 @@ fn main():
 
     let mut names: [string] = ["amy", "bob"]
 
-    for i, name in &mut names:
+    for i, name in enumerate(&mut names):
         name = f"{i}-{name}"
 
     println(names)

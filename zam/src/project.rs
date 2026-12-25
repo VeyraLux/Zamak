@@ -12,7 +12,7 @@ use std::time::Instant;
 
 pub type Result<T> = std::result::Result<T, String>;
 static TEMP_ID: AtomicU64 = AtomicU64::new(0);
-const VERSION: &str = concat!("zam-", env!("CARGO_PKG_VERSION"), "-native-c-95");
+const VERSION: &str = concat!("zam-", env!("CARGO_PKG_VERSION"), "-native-c-97");
 
 pub fn hash(parts: &[&[u8]]) -> String {
     let mut digest = Sha256::new();
@@ -1564,7 +1564,7 @@ impl Project {
         while index < body.len() {
             let (instruction, position) = &body[index];
             let position = *position;
-            if let Instruction::Each(_, _, container, _, _) = instruction {
+            if let Instruction::Each(_, _, container, _, _, _) = instruction {
                 let path = container.clone();
                 let target = match path.split_once('.') {
                     Some((root, field)) => Expr::Field(root.into(), field.into()),
@@ -1576,13 +1576,25 @@ impl Project {
                         .map_err(|error| self.located(module, position, error))?
                     {
                         let hidden = format!("$for_const_{}_{}", position.0, position.1);
-                        if let (Instruction::Each(_, _, container, _, _), _) = &mut body[index] {
+                        if let (Instruction::Each(_, _, container, _, _, _), _) = &mut body[index] {
                             *container = hidden.clone();
                         }
                         body.insert(
                             index,
                             (Instruction::Let(hidden, false, None, value), position),
                         );
+                        index += 1;
+                    } else if let (
+                        Instruction::Each(a, b, _, _, compiler::Walk::Items, nested),
+                        _,
+                    ) = &body[index]
+                    {
+                        // `for a, b in shop.items():`，shop 是模块：调用它的 items 函数。
+                        let mut call = compiler::items_call(a, b, &path, nested);
+                        if let (Instruction::Let(_, _, _, value), _) = &mut call[0] {
+                            *value = Expr::Call(format!("{path}.items"), Vec::new());
+                        }
+                        body.splice(index..=index, call);
                         index += 1;
                     }
                 }
@@ -1651,7 +1663,7 @@ impl Project {
                     self.resolve_body(module, locals, nested)?;
                     Some(end)
                 }
-                Instruction::Each(_, _, _, _, nested) => {
+                Instruction::Each(_, _, _, _, _, nested) => {
                     self.resolve_body(module, locals, nested)?;
                     None
                 }
@@ -1812,13 +1824,17 @@ impl Project {
         // `NAMES[1]`、`NAMES.index_of(x)`：接收者是列表或字典常量时，换成对字面量取下标或调方法
         // （同调用结果上的 `f()[i]`、`f().m()`）。
         if let Expr::Index(path, _)
+        | Expr::BorrowIndex(path, _, _, false)
         | Expr::Method(path, _, _)
         | Expr::ElementMethod(path, _, _, _, _) = expr
         {
             let path = path.clone();
             // `xs[i].tags.m()` 这种元素里的字段不改写，照常解析。
-            let plain =
-                !matches!(expr, Expr::ElementMethod(_, _, field, _, _) if !field.is_empty());
+            let plain = !matches!(
+                expr,
+                Expr::ElementMethod(_, _, field, _, _) | Expr::BorrowIndex(_, _, field, _)
+                    if !field.is_empty()
+            );
             let root = path.split('.').next().unwrap_or(&path);
             if plain && !locals.contains(root) {
                 let target = match path.split_once('.') {
@@ -1829,7 +1845,7 @@ impl Project {
                     self.constant_use(module, locals, &target)?
                 {
                     *expr = match std::mem::replace(expr, Expr::Bool(false)) {
-                        Expr::Index(_, index) => {
+                        Expr::Index(_, index) | Expr::BorrowIndex(_, index, _, _) => {
                             Expr::Chain(Box::new(value), "$at".into(), vec![*index])
                         }
                         Expr::Method(_, method, args) => Expr::Chain(Box::new(value), method, args),
@@ -2126,6 +2142,9 @@ impl Project {
                         | "chr"
                         | "ord"
                         | "$pow"
+                        | "$copy"
+                        | "$min"
+                        | "$range_count"
                 ) && self.resolve(module, name).is_err() =>
             {
                 // `ord("a")`：编译期就能算出来，在循环里和写 97 一样快。
@@ -2161,7 +2180,9 @@ impl Project {
             }
             // `print(..., end="")` 改写成的内置调用：名字已经是链接名，只解析实参。用户的代码
             // 写不出带 `/` 和 `:` 的名字，所以不会和用户的函数混淆。
-            Expr::Call(name, args) if name == crate::compiler::PRINT_WRITE => {
+            Expr::Call(name, args)
+                if name == crate::compiler::PRINT_WRITE || name == crate::compiler::EMIT =>
+            {
                 self.resolve_args(module, locals, args)?;
             }
             Expr::Call(name, args) => {
@@ -2294,6 +2315,7 @@ impl Project {
                 self.resolve_expr(module, locals, inner)?;
                 self.resolve_body(module, locals, block)?;
             }
+            Expr::Collect(_, _, block) => self.resolve_body(module, locals, block)?,
             Expr::Array(values) | Expr::Tuple(values) => {
                 for value in values {
                     self.resolve_expr(module, locals, value)?;
@@ -2991,6 +3013,10 @@ pub fn declared(body: &Block, names: &mut BTreeSet<String>) {
                 values.iter().for_each(|value| expr(value, names));
             }
             Expr::WithTypes(_, inner) => expr(inner, names),
+            Expr::Collect(_, name, block) => {
+                names.insert(name.clone());
+                declared(block, names);
+            }
             Expr::Catch(inner, binding, block) => {
                 names.insert(binding.clone());
                 declared(block, names);
@@ -3082,7 +3108,7 @@ pub fn declared(body: &Block, names: &mut BTreeSet<String>) {
                 expr(end, names);
                 declared(nested, names);
             }
-            Instruction::Each(name, second, _, _, nested) => {
+            Instruction::Each(name, second, _, _, _, nested) => {
                 names.insert(name.clone());
                 names.extend(second.iter().cloned());
                 declared(nested, names);

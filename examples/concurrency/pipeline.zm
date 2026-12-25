@@ -26,7 +26,7 @@ fn main() -> !string:
 
     let lines: [string] = ["the quick brown fox", "jumps over", "the lazy dog", "a", "threads share nothing but queues"]
 
-    for i, line in &lines:
+    for i, line in enumerate(lines):
         jobs.put(Job(id: i, text: copy(line)))?
 
     jobs.close()
@@ -42,5 +42,5 @@ fn main() -> !string:
             Some(done): counts[done.id] = done.words
             None: break
 
-    for i, line in &lines:
+    for i, line in enumerate(lines):
         println(f"{counts[i]} words: {line}")

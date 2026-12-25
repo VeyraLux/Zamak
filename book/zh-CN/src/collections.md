@@ -169,6 +169,51 @@ Nice
 
 找不到合适的键时，给 `sort_by` 一个函数，`a` 应该排在前面时返回 `True`：`towns.sort_by(fn(a, b): a.name.lower() < b.name.lower())`。
 
+### 用一个列表做出另一个
+
+推导式用一行写出新的列表、字典或集合。写法同 Python：先写值，再写 `for`，后面可以有 `if`；`for` 和 `if` 都可以有好几个：
+
+```zamak
+fn main():
+    let words = ["tea", "coffee", "milk"]
+    print([len(word) for word in words])
+    print([word.upper() for word in words if len(word) > 3])
+    print({word: len(word) for word in words})
+    print({len(word) % 2 for word in words})
+    print([(x, y) for x in range(3) for y in range(x)])
+```
+
+```text
+[3, 6, 4]
+['COFFEE', 'MILK']
+{'tea': 3, 'coffee': 6, 'milk': 4}
+{1, 0}
+[(1, 0), (2, 0), (2, 1)]
+```
+
+新列表里是副本，改它不会动到原来的列表。推导式里写 `?`，遇到第一个错误就离开所在的函数。
+
+推导式当一次调用的唯一实参时，可以省掉方括号。`any` 和 `all` 一旦知道答案就停下。`list`、`set`、`dict` 把循环会给出的值存起来：
+
+```zamak
+fn main():
+    let prices = [2.5, 4.0]
+    let counts = [2, 1]
+    print(sum(price * count for price, count in zip(prices, counts)))
+    print(any(price > 3 for price in prices))
+    print(all(count > 1 for count in counts))
+    print(list(enumerate("ab")))
+    print(dict(zip(["pen", "cup"], prices)))
+```
+
+```text
+9.0
+True
+False
+[(0, 'a'), (1, 'b')]
+{'pen': 2.5, 'cup': 4.0}
+```
+
 ### 在循环里修改元素
 
 `for x in &mut xs` 让循环可以修改每个元素。给 `x` 赋值就是写回元素：
@@ -242,7 +287,7 @@ True
 - `k in m` 和 `m.contains(k)` 判断键是否存在，`m.remove(k)` 返回是否删掉了一个键。
 - `m.keys()` 和 `m.values()` 按插入顺序返回列表。
 
-用 `for k in m` 遍历键，用 `for k, v in m` 同时遍历键和值。
+用 `for k in m` 遍历键，用 `for k, v in m.items()` 同时遍历键和值；`for k, v in m` 也一样。
 
 ### 计数
 

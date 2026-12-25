@@ -35,7 +35,7 @@ fn size[T](tree: &Tree[T]) -> i64:
             total
 
 fn find(names: &[string], wanted: &string) -> Option[i64]:
-    for i, name in names:
+    for i, name in enumerate(names):
         if name == wanted:
             return Option.Some(i)
 

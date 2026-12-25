@@ -179,6 +179,20 @@ An empty list or dictionary needs a type annotation. `for x in &xs` borrows with
 
 A set is written `{1, 2, 3}` and its type is `{i64}`.
 
+Comprehensions and the loop helpers are Python's:
+
+```zamak,ignore
+let squares = [x * x for x in range(10) if x % 2 == 0]
+let lengths = {word: len(word) for word in words}
+let total = sum(item.price for item in items)
+
+for i, x in enumerate(xs):          # also enumerate(xs, 1)
+for a, b in zip(xs, ys):
+for k, v in counts.items():
+for i in range(10, 0, -2):
+for x in reversed(xs):
+```
+
 See [Lists, maps, sets, and tuples](collections.md).
 
 ## Errors
@@ -267,7 +281,7 @@ See [Calling C](c-libraries.md).
 | `std/ui` | Windows with native controls; see [Windows and controls](gui.md) |
 | `std/hashlib`, `std/base64` | SHA-256, SHA-1, MD5, HMAC; base64 |
 
-Python builtins available without an import: `len`, `abs`, `min`, `max`, `sum`, `sorted`, `str`, `int`, `float`, `print`, `println`.
+Python builtins available without an import: `len`, `abs`, `min`, `max`, `sum`, `sorted`, `any`, `all`, `enumerate`, `zip`, `reversed`, `range`, `list`, `set`, `dict`, `str`, `int`, `float`, `ord`, `chr`, `input`, `print`.
 
 See [Standard library](standard-library.md).
 

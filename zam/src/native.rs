@@ -1,12 +1,14 @@
 use crate::compiler::{
     auto_borrow, auto_some, bitwise, block_roots, borrow_of, bytes_method, captured_view, char_at,
-    compound, constructed, copied, copy_of, each_bindings, elem_from, field_function, field_path,
-    func_error, func_sig, func_type, func_type_full, generic_value, instance_explicit, instance_of,
-    is_bytes, is_string, keyed_call, keyed_method_call, keyed_receiver, lambda_body, lambda_prints,
-    linked_tuple, loop_list, membership, method_args, method_signature, nest, nested, numeric,
-    option_inner, overload, promote, record_id, record_method_explicit, record_method_with,
-    record_order, sort_by_type, string_method, terminates, tuple_fields, tuple_id, Block, Elem,
-    Expr, Instruction, Module, Pattern, Receiver, Type, COPY, SET,
+    collect_fits, collect_type, collected, compound, constructed, copied, copied_item, copy_of,
+    each_bindings, elem_from, field_function, field_path, func_error, func_sig, func_type,
+    func_type_full, generic_value, instance_explicit, instance_of, is_bytes, is_string, items_call,
+    items_of, keyed_call, keyed_method_call, keyed_receiver, lambda_body, lambda_prints,
+    linked_tuple, loop_list, map_value, membership, method_args, method_signature, nest, nested,
+    numeric, option_inner, overload, promote, record_id, record_method_explicit,
+    record_method_with, record_order, sort_by_type, string_method, terminates, tuple_fields,
+    tuple_id, Block, Elem, Expr, Instruction, Module, Pattern, Receiver, Type, Walk, COPY, EMIT,
+    SET,
 };
 use crate::project::Result;
 use std::collections::BTreeMap;
@@ -90,6 +92,7 @@ static const char *zam_zh(const char *en) {
         {"cannot start a thread", "无法启动线程"},
         {"cannot read standard input", "无法读取标准输入"},
         {"input() reached the end of standard input; use io.read_line()? to handle it", "input() 读到了标准输入的末尾；要自己处理这种情况，请用 io.read_line()?"},
+        {"range() arg 3 must not be zero", "range() 的步长不能是 0"},
         {"list.remove(x): x is not in the list", "list.remove(x)：列表里没有 x"},
         {"list.index(x): x is not in the list", "list.index(x)：列表里没有 x"},
         {"date value out of range: years go from 1 to 9999", "日期超出范围：年份只能是 1 到 9999"},
@@ -3703,6 +3706,14 @@ return own(text, n);"#,
 if (!n || n != p0->len) { zam_panic_one("ord() needs a string of exactly one character"); exit(1); }
 return c;"#,
     },
+    // `range(a, b, step)` 一共几个数。step 是 0 时停下，同 Python。
+    Builtin {
+        name: "std/core:range_count",
+        params: &[Type::Int, Type::Int, Type::Int],
+        result: Type::Int,
+        fallible: false,
+        body: "if (p2 == 0) { zam_panic_one(\"range() arg 3 must not be zero\"); exit(1); } if (p2 > 0 ? p0 >= p1 : p0 <= p1) return 0; uint64_t gap = p2 > 0 ? (uint64_t)p1 - (uint64_t)p0 : (uint64_t)p0 - (uint64_t)p1; uint64_t step = p2 > 0 ? (uint64_t)p2 : 0 - (uint64_t)p2; uint64_t count = (gap - 1) / step + 1; if (count > INT64_MAX) arithmetic_error(); return (int64_t)count;",
+    },
     Builtin {
         name: "std/core:min",
         params: &[Type::Int, Type::Int],
@@ -6174,6 +6185,86 @@ impl<'a> Generator<'a> {
         field_function(&self.module.structs, self.place_ty(path), method)?;
         Some((format!("{path}.{method}"), args.clone()))
     }
+    /// 推导式里 `$emit` 的各个值的类型，同检查器的 `emitted`。
+    fn emitted(&self, body: &Block) -> Vec<Type> {
+        let mut inner = self.sub(self.locals.clone(), self.result);
+        let mut body = std::borrow::Cow::Borrowed(body);
+        loop {
+            let mut next = None;
+            for (instruction, _) in body.iter() {
+                let mut bind = |name: &str, ty: Type| {
+                    inner.locals.insert(name.to_owned(), (String::new(), ty));
+                };
+                match instruction {
+                    Instruction::Call(Expr::Call(name, values)) if name == EMIT => {
+                        return values.iter().map(|value| inner.ty(value)).collect();
+                    }
+                    Instruction::Let(name, _, _, value) => {
+                        let ty = inner.let_type(name, value);
+                        inner.locals.insert(name.clone(), (String::new(), ty));
+                    }
+                    Instruction::Unpack(names, _, value) => {
+                        let borrowed = matches!(value, Expr::Borrow(_, false));
+                        let Type::Record(id) = inner.value_type(value) else {
+                            unreachable!("checked tuple")
+                        };
+                        let fields = tuple_fields(id).expect("checked tuple");
+                        for (name, ty) in names.iter().zip(fields) {
+                            let ty = match borrowed {
+                                true => borrow_of(ty, false).unwrap_or(ty),
+                                false => ty,
+                            };
+                            inner.locals.insert(name.clone(), (String::new(), ty));
+                        }
+                    }
+                    Instruction::If(_, yes, _) => next = Some(yes.clone()),
+                    Instruction::For(name, _, _, nested) => {
+                        bind(name, Type::Int);
+                        next = Some(nested.clone());
+                    }
+                    Instruction::Each(first, second, path, mutable, walk, nested) => {
+                        let ty = inner.place_ty(path);
+                        let container = match ty.container() {
+                            _ if is_string(ty) => Type::List(Elem::Str),
+                            Some(map) if map_value(ty).is_some() => map,
+                            _ if *walk == Walk::Items => {
+                                next = Some(items_call(first, second, path, nested));
+                                break;
+                            }
+                            other => other.expect("checked loop"),
+                        };
+                        let types = each_bindings(container, second.is_some(), *mutable, *walk)
+                            .expect("checked loop");
+                        for (name, (ty, _)) in std::iter::once(first).chain(second).zip(types) {
+                            inner.locals.insert(name.clone(), (String::new(), ty));
+                        }
+                        next = Some(nested.clone());
+                    }
+                    _ => {}
+                }
+                if next.is_some() {
+                    break;
+                }
+            }
+            body = std::borrow::Cow::Owned(next.expect("checked comprehension"));
+        }
+    }
+    /// `let local = expr` 里值的类型，同检查器的 `let_type`。
+    fn let_type(&self, local: &str, expr: &Expr) -> Type {
+        let borrowed = |owned: Type| {
+            let owned = owned.borrowable().map_or(owned, |(owned, _)| owned);
+            borrow_of(owned, false).unwrap_or(owned)
+        };
+        match (expr, loop_list(local, expr)) {
+            (Expr::Borrow(path, false), _) => borrowed(self.place_ty(path)),
+            (Expr::BorrowIndex(path, _, field, false), _) => borrowed(self.element_ty(path, field)),
+            (_, Some(first)) => Type::List(
+                elem_from(crate::compiler::literal_list(self.ty(first), first))
+                    .expect("checked loop list"),
+            ),
+            _ => self.ty(expr),
+        }
+    }
     /// 字符串上的方法改写成 std/string 的调用（检查器已确认存在）。
     /// `for w in text.words():` / `text.lines()`：解析器把它拆成隐藏变量 `$forN` 的 let
     /// 加上遍历。原文在循环期间不可能改变时（不可变绑定或只读借用，循环体里也没提到它），
@@ -6186,7 +6277,8 @@ impl<'a> Generator<'a> {
         let (Instruction::Let(hidden, false, _, value), _) = &body[at] else {
             return None;
         };
-        let Some((Instruction::Each(name, None, path, false, nested), _)) = body.get(at + 1) else {
+        let Some((Instruction::Each(name, None, path, false, _, nested), _)) = body.get(at + 1)
+        else {
             return None;
         };
         if path != hidden || !hidden.starts_with("$for") {
@@ -6405,6 +6497,28 @@ impl<'a> Generator<'a> {
                 let element = Expr::BorrowIndex(path.clone(), index.clone(), field.clone(), false);
                 return Some(copy_of(element));
             }
+            Expr::Method(path, method, args) if method == "items" && args.is_empty() => {
+                let root = path.split('.').next().unwrap_or(path);
+                if self.locals.contains_key(root) {
+                    if let Some(value) = map_value(self.place_ty(path)) {
+                        return Some(items_of(Ok(path.clone()), value, Default::default()));
+                    }
+                }
+            }
+            Expr::ElementMethod(path, index, field, method, args)
+                if method == "items" && args.is_empty() =>
+            {
+                if let Some(value) = map_value(self.element_ty(path, field)) {
+                    let element =
+                        Expr::BorrowIndex(path.clone(), index.clone(), field.clone(), false);
+                    return Some(items_of(Err(element), value, Default::default()));
+                }
+            }
+            Expr::Chain(dict, method, args) if method == "items" && args.is_empty() => {
+                if let Some(value) = map_value(self.ty(dict)) {
+                    return Some(items_of(Err((**dict).clone()), value, Default::default()));
+                }
+            }
             _ => {}
         }
         if let Some(call) = self.bytes_call(expr) {
@@ -6570,6 +6684,9 @@ impl<'a> Generator<'a> {
                 Type::Map(elem_of(self.ty(key)), elem_of(self.ty(value)))
             }
             Expr::SetLit(items) => Type::Map(elem_of(self.ty(&items[0])), SET),
+            Expr::Collect(kind, _, body) => {
+                collect_type(*kind, &self.emitted(body)).expect("checked comprehension")
+            }
             Expr::IndexField(path, _, field) => self.element_ty(path, field),
             Expr::BorrowIndex(path, _, field, mutable) => {
                 borrow_of(self.element_ty(path, field), *mutable).expect("checked borrow")
@@ -6585,7 +6702,10 @@ impl<'a> Generator<'a> {
                     .2
             }
             Expr::Tuple(items) => Type::Record(linked_tuple(
-                items.iter().map(|item| self.ty(item)).collect(),
+                items
+                    .iter()
+                    .map(|item| crate::compiler::tuple_item(self.ty(item)))
+                    .collect(),
             )),
             Expr::Chain(receiver, method, _) if crate::compiler::call_field(method).is_some() => {
                 let field = crate::compiler::call_field(method).expect("guarded");
@@ -6873,6 +6993,25 @@ impl<'a> Generator<'a> {
                     self.code
                         .push_str(&format!("set{}(&{local}, {k}, {v});\n", ctype(ty)));
                 }
+                local
+            }
+            // 推导式：展开成代码块，块尾把攒好的结果移进外面的变量。
+            (Expr::Collect(kind, name, body), _) => {
+                let types = self.emitted(body);
+                let ty = match collect_fits(*kind, ty) {
+                    true => ty,
+                    false => collect_type(*kind, &types).expect("checked comprehension"),
+                };
+                let copies: Vec<bool> = types.iter().map(|ty| copied_item(*ty)).collect();
+                let block = collected(*kind, name, ty, &copies, body);
+                let local = self.scalar("{0}", ty);
+                if owned(ty) {
+                    self.owners.push((local.clone(), ty));
+                }
+                self.code.push_str("{\n");
+                let tail = Expr::Variable(name.clone());
+                self.block_tail(&block, self.result, Some((&tail, ty, &local)));
+                self.code.push_str("}\n");
                 local
             }
             // 匿名函数按目标函数类型确定参数与返回类型（参数类型可以省略）。
@@ -7210,7 +7349,7 @@ impl<'a> Generator<'a> {
                 values.insert(0, format!("&{target}"));
                 self.method_call_taken(receiver, method, &values, result, &taken)
             }
-            Expr::MapLit(_) | Expr::SetLit(_) => {
+            Expr::MapLit(_) | Expr::SetLit(_) | Expr::Collect(..) => {
                 let ty = self.ty(expr);
                 self.expr_as(expr, ty)
             }
@@ -7731,7 +7870,8 @@ impl<'a> Generator<'a> {
                 let tail = crate::compiler::catch_tail(block).filter(|_| result != Type::Unit);
                 let returned = if let Some((prefix, value, _)) = tail {
                     let prefix: Block = prefix.to_vec();
-                    self.block_tail(&prefix, self.result, Some((value, result, &temp)))
+                    let target = format!("{temp}.ok = 1;\n{temp}.value");
+                    self.block_tail(&prefix, self.result, Some((value, result, &target)))
                 } else if let Some(value) = fallback {
                     // 回退值的临时变量声明在 `if` 块里，也要在块里释放（移走后只剩空壳）。
                     let scope = self.owners.len();
@@ -8396,7 +8536,19 @@ impl<'a> Generator<'a> {
                         _ => unreachable!("borrow expression"),
                     };
                     let owned = owned.borrowable().map_or(owned, |(owned, _)| owned);
-                    let ty = borrow_of(owned, false).expect("checked local borrow");
+                    // 数字与布尔按值读。
+                    let Some(ty) = borrow_of(owned, false) else {
+                        let value = match expr {
+                            Expr::BorrowIndex(path, index, field, _) => {
+                                self.element(path, index, field)
+                            }
+                            Expr::Borrow(path, _) => format!("*({})", self.pointer(path)),
+                            _ => unreachable!("borrow expression"),
+                        };
+                        let value = self.scalar(&value, owned);
+                        self.locals.insert(name.clone(), (value, owned));
+                        continue;
+                    };
                     let pointer = match expr {
                         Expr::Borrow(path, _) => {
                             let pointer = self.pointer(path);
@@ -8407,14 +8559,7 @@ impl<'a> Generator<'a> {
                     self.locals.insert(name.clone(), (pointer, ty));
                 }
                 Instruction::Let(name, _, annotation, expr) => {
-                    let ty = match (annotation, loop_list(name, expr)) {
-                        (Some(ty), _) => *ty,
-                        (None, Some(first)) => Type::List(
-                            elem_from(crate::compiler::literal_list(self.ty(first), first))
-                                .expect("checked loop list"),
-                        ),
-                        (None, None) => self.ty(expr),
-                    };
+                    let ty = annotation.unwrap_or_else(|| self.let_type(name, expr));
                     // 函数里定义的 fn：函数体可能调用自己，递归在 `lambda_named` 里直接
                     // 生成对它自己静态函数的调用，不经过这里的局部变量。
                     let value = match expr {
@@ -8427,7 +8572,12 @@ impl<'a> Generator<'a> {
                 }
                 // `for ch in s:`：在 UTF-8 字节上逐个切出字符。每个字符是一个临时字符串：continue 与
                 // 正常的下一轮在 for 的递增部分释放，break 在循环后释放，return 经 owners 释放（drop 可重复）。
-                Instruction::Each(name, second, path, _, nested)
+                Instruction::Each(first, second, path, _, Walk::Items, nested)
+                    if map_value(self.place_ty(path)).is_none() =>
+                {
+                    self.block(&items_call(first, second, path, nested), result_type);
+                }
+                Instruction::Each(name, second, path, _, _, nested)
                     if is_string(self.place_ty(path)) =>
                 {
                     let source = self.scalar(&self.pointer(path), Type::Shared);
@@ -8462,7 +8612,7 @@ impl<'a> Generator<'a> {
                     self.moved_out.retain(|c| before_loop.contains(c));
                     self.code.push_str(&format!("}}\ndrop(&{ch});\n"));
                 }
-                Instruction::Each(name, second, path, mutable, nested) => {
+                Instruction::Each(name, second, path, mutable, walk, nested) => {
                     let container = self.place_ty(path).container().expect("checked loop");
                     let borrowed = match container {
                         Type::List(elem) => Type::ListRef(elem, *mutable),
@@ -8473,19 +8623,29 @@ impl<'a> Generator<'a> {
                     let handle = self.scalar(&self.pointer(path), borrowed);
                     let index = format!("v{}", self.next);
                     self.next += 1;
+                    let counted = *walk == Walk::Enumerate;
+                    // 字典里删掉的项还占着位置，enumerate 的序号另外数。
+                    let count = format!("{index}n");
+                    if counted && matches!(container, Type::Map(..)) {
+                        self.code.push_str(&format!("int64_t {count} = -1;\n"));
+                    }
                     self.code.push_str(&format!(
                         "for (size_t {index} = 0; {index} < {handle}->len; {index}++) {{\n"
                     ));
-                    // 列表取（下标与）元素；字典按插入顺序取键（与值），跳过已删除的项。
-                    let accesses = match container {
-                        Type::List(_) => vec![
-                            format!("(int64_t){index}"),
-                            format!("{handle}->data[{index}]"),
+                    // 列表取元素（二元组拆成两项）；字典按插入顺序取键（与值），跳过已删除的项。
+                    let mut accesses = match container {
+                        Type::List(_) if second.is_some() && !counted => vec![
+                            format!("{handle}->data[{index}].m0"),
+                            format!("{handle}->data[{index}].m1"),
                         ],
+                        Type::List(_) => vec![format!("{handle}->data[{index}]")],
                         Type::Map(_, _) => {
                             self.code.push_str(&format!(
                                 "if (!{handle}->entries[{index}].live) continue;\n"
                             ));
+                            if counted {
+                                self.code.push_str(&format!("{count}++;\n"));
+                            }
                             vec![
                                 format!("{handle}->entries[{index}].key"),
                                 format!("{handle}->entries[{index}].value"),
@@ -8493,14 +8653,17 @@ impl<'a> Generator<'a> {
                         }
                         _ => unreachable!(),
                     };
-                    let types =
-                        each_bindings(container, second.is_some(), *mutable).expect("checked loop");
-                    // 一个名字的列表遍历只绑定元素；其余情况按顺序对应。
-                    let accesses = if matches!(container, Type::List(_)) && second.is_none() {
-                        &accesses[1..]
-                    } else {
-                        &accesses[..]
-                    };
+                    if counted {
+                        accesses.insert(
+                            0,
+                            match container {
+                                Type::Map(..) => count,
+                                _ => format!("(int64_t){index}"),
+                            },
+                        );
+                    }
+                    let types = each_bindings(container, second.is_some(), *mutable, *walk)
+                        .expect("checked loop");
                     let names: Vec<&String> = std::iter::once(name).chain(second).collect();
                     for ((name, (ty, alias)), access) in names.iter().zip(types).zip(accesses) {
                         let item = if alias {
@@ -8513,7 +8676,7 @@ impl<'a> Generator<'a> {
                         } else if ty.is_reference() {
                             self.scalar(&format!("&{access}"), ty)
                         } else {
-                            self.scalar(access, ty)
+                            self.scalar(&access, ty)
                         };
                         self.locals.insert((*name).clone(), (item, ty));
                     }
@@ -8770,6 +8933,25 @@ impl<'a> Generator<'a> {
                     }
                     returned = true;
                 }
+                // `let (a, b) = &pair`：各项是指向元组里面的借用，数字与布尔按值读。
+                Instruction::Unpack(names, _, expr @ Expr::Borrow(path, false)) => {
+                    let Type::Record(id) = self.value_type(expr) else {
+                        unreachable!("checked tuple")
+                    };
+                    let tuple = self.pointer(path);
+                    let fields = tuple_fields(id).expect("checked tuple");
+                    for (i, (name, field)) in names.iter().zip(fields).enumerate() {
+                        if name == "_" {
+                            continue;
+                        }
+                        let (item, ty) = match borrow_of(field, false) {
+                            Some(ty) => (format!("&({tuple})->m{i}"), ty),
+                            None => (format!("({tuple})->m{i}"), field),
+                        };
+                        let local = self.scalar(&item, ty);
+                        self.locals.insert(name.clone(), (local, ty));
+                    }
+                }
                 Instruction::Unpack(names, _, expr) => {
                     let ty = self.ty(expr);
                     let Type::Record(id) = ty else {
@@ -8820,8 +9002,7 @@ impl<'a> Generator<'a> {
             if !returned {
                 let value = self.expr_as(value, ty);
                 let value = self.moved(&value, ty);
-                self.code
-                    .push_str(&format!("{target}.ok = 1;\n{target}.value = {value};\n"));
+                self.code.push_str(&format!("{target} = {value};\n"));
             }
         }
         self.drop_and_truncate(scope_start, !returned);
@@ -8879,7 +9060,7 @@ impl<'a> Generator<'a> {
                 }
                 Instruction::While(_, nested)
                 | Instruction::For(_, _, _, nested)
-                | Instruction::Each(_, _, _, _, nested) => Self::loop_mutations(nested, mutated),
+                | Instruction::Each(_, _, _, _, _, nested) => Self::loop_mutations(nested, mutated),
                 Instruction::Match(_, arms) => {
                     for (_, body) in arms {
                         Self::loop_mutations(body, mutated);
@@ -8928,7 +9109,7 @@ fn mutable_names(function: &crate::compiler::Function) -> std::collections::BTre
                 }
                 Instruction::While(_, nested)
                 | Instruction::For(_, _, _, nested)
-                | Instruction::Each(_, _, _, _, nested) => walk(nested, names),
+                | Instruction::Each(_, _, _, _, _, nested) => walk(nested, names),
                 Instruction::Match(_, arms) => {
                     for (_, arm) in arms {
                         walk(arm, names);
@@ -9002,6 +9183,7 @@ fn visit_exprs<'a>(body: &'a Block, visit: &mut impl FnMut(&'a Expr)) {
                 expr(inner, visit);
                 visit_exprs(body, visit);
             }
+            Expr::Collect(_, _, body) => visit_exprs(body, visit),
             Expr::Record(_, fields) => {
                 for (_, value) in fields {
                     expr(value, visit);
@@ -9063,7 +9245,7 @@ fn visit_exprs<'a>(body: &'a Block, visit: &mut impl FnMut(&'a Expr)) {
                 expr(end, visit);
                 visit_exprs(body, visit);
             }
-            Instruction::Each(_, _, _, _, body) => visit_exprs(body, visit),
+            Instruction::Each(_, _, _, _, _, body) => visit_exprs(body, visit),
             Instruction::Match(scrutinee, arms) => {
                 expr(scrutinee, visit);
                 for (_, body) in arms {

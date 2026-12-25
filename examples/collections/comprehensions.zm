@@ -1,0 +1,46 @@
+# Python's comprehensions, and enumerate, zip, reversed, range with a step, any and all.
+
+struct Task:
+    name: string
+    hours: f64
+    done: bool
+
+# `?` works inside a comprehension: the first failure leaves the function.
+fn parse_all(texts: [string]) -> [i64]!string:
+    return [int(text)? for text in texts]
+
+fn main() -> !string:
+    let words = ["tea", "coffee", "milk", "tea"]
+    print([word.upper() for word in words])
+    print([word for word in words if len(word) > 3])
+    print({word: len(word) for word in words})
+    print(len({word for word in words}))
+    print([(x, y) for x in range(3) for y in range(x)])
+
+    let grid = [[1, 2, 3], [4, 5, 6]]
+    print([[row[i] for row in grid] for i in range(3)])
+
+    for number, word in enumerate(words, start=1):
+        print(number, word)
+
+    for word, cell in zip(words, grid[0]):
+        print(word, cell)
+
+    for number, (word, cell) in enumerate(zip(words, reversed(grid[1]))):
+        print(number, word, cell)
+
+    for n in range(10, 0, -4):
+        print(n)
+
+    let tasks = [Task(name="write", hours=2.5, done=True), Task(name="test", hours=1.5, done=False)]
+    print(sum(task.hours for task in tasks))
+    print(any(task.done for task in tasks), all(task.done for task in tasks))
+    print(", ".join(task.name for task in tasks if not task.done))
+
+    let prices = dict(zip(["pen", "cup"], [1.5, 4.0]))
+
+    for name, price in prices.items():
+        print(name, price)
+
+    print(parse_all(["1", "20"])?)
+    print(parse_all(["1", "x"]) catch e: [])

@@ -422,7 +422,7 @@ fn tuples_and_multiple_returns() {
         ),
         (
             "let n = 3\n    for x in n: pass",
-            "to count, write for i in 0..n",
+            "to count, write for i in range(n)",
         ),
         ("let (a, a) = (1, 2)", "duplicate binding a"),
     ] {
@@ -432,8 +432,15 @@ fn tuples_and_multiple_returns() {
         let stderr = String::from_utf8_lossy(&output.stderr);
         assert!(stderr.contains(message), "{source}: {stderr}");
     }
-    let output = case.run("fn f(name: &string):\n    let t = (name, 1)\nfn main(): f(\"a\")\n");
-    assert!(String::from_utf8_lossy(&output.stderr).contains("tuples hold owned values"));
+    // 借来的字符串放进元组时自动复制；结构体要自己写 copy。
+    let output = case
+        .run("fn f(name: &string):\n    let t = (name, 1)\n    println(t)\nfn main(): f(\"a\")\n");
+    assert_eq!(stdout(&output), "('a', 1)\n");
+    let output = case.run(
+        "struct P:\n    s: string\nfn f(p: &P):\n    let t = (p, 1)\nfn main(): f(P(s=\"a\"))\n",
+    );
+    assert!(String::from_utf8_lossy(&output.stderr)
+        .contains("tuples hold owned values; copy borrowed values first, such as copy(p)"));
 }
 
 /// 泛型函数：按实参类型生成副本，`&T` 遇到数字按值传，跨模块调用，推断失败与副本里的类型错误。
@@ -726,7 +733,7 @@ fn generic_structs_enums_and_option() {
     .unwrap();
     std::fs::write(
         project.join("src/box.zm"),
-        "pub struct Box[T]:\n    item: T\n\n    pub fn get(&self) -> T: copy(&self.item)\n\npub fn find(xs: &[i64], n: i64) -> Option[i64]:\n    for i, x in xs:\n        if x == n: return Option.Some(i)\n    Option.None\n",
+        "pub struct Box[T]:\n    item: T\n\n    pub fn get(&self) -> T: copy(&self.item)\n\npub fn find(xs: &[i64], n: i64) -> Option[i64]:\n    for i, x in enumerate(xs):\n        if x == n: return Option.Some(i)\n    Option.None\n",
     )
     .unwrap();
     std::fs::write(
@@ -894,7 +901,7 @@ fn lists_and_maps_of_functions() {
 fn equality_infers_constructors_and_generic_function_values() {
     let case = Case::new("expressions", "infer-values");
     // == / != 一边是看不出类型的构造时，按另一边的类型构造。
-    let source = "enum Shape:\n    Circle(r: f64)\n    Empty\n\nfn find(xs: &[i64], n: i64) -> Option[i64]:\n    for i, x in xs:\n        if x == n: return Option.Some(i)\n    Option.None\n\nfn main():\n    let xs: [i64] = [4, 5]\n    println(find(&xs, 9) == Option.None)\n    println(Option.None == find(&xs, 5))\n    println(find(&xs, 5) == Option.Some(1))\n    println(find(&xs, 5) != Option.Some(0))\n    let s = Shape.Circle(1.0)\n    println(s == Shape.Empty)\n    let nested: Option[Option[i64]] = Option.Some(Option.None)\n    println(nested == Option.Some(Option.None))\n";
+    let source = "enum Shape:\n    Circle(r: f64)\n    Empty\n\nfn find(xs: &[i64], n: i64) -> Option[i64]:\n    for i, x in enumerate(xs):\n        if x == n: return Option.Some(i)\n    Option.None\n\nfn main():\n    let xs: [i64] = [4, 5]\n    println(find(&xs, 9) == Option.None)\n    println(Option.None == find(&xs, 5))\n    println(find(&xs, 5) == Option.Some(1))\n    println(find(&xs, 5) != Option.Some(0))\n    let s = Shape.Circle(1.0)\n    println(s == Shape.Empty)\n    let nested: Option[Option[i64]] = Option.Some(Option.None)\n    println(nested == Option.Some(Option.None))\n";
     assert_eq!(
         stdout(&case.run(source)),
         "True\nFalse\nTrue\nTrue\nFalse\nTrue\n"
@@ -948,7 +955,7 @@ fn python_style_conveniences() {
     let case = Case::new("expressions", "conveniences");
     // 直接遍历调用结果与列表字面量；print 同 println（模块自己定义了 print 时用自己的）；
     // 调用结果、拼接、if 的值可以直接借给只读借用参数，`&f(x)` 等于 `f(x)`。
-    let source = "use std/string\n\nstruct P:\n    name: string\n\nfn words() -> [string]: string.words(\"b a c\")\n\nfn total(xs: &[i64]) -> i64:\n    let mut sum = 0\n    for x in xs: sum += x\n    sum\n\nfn shout(s: &string) -> string: string.upper(s)\n\nfn label(p: &P) -> string: copy(&p.name)\n\nfn main() -> !string:\n    for w in words():\n        print(w)\n    for i, w in string.split(\"x,y\", \",\"):\n        print(f\"{i} {w}\")\n    for n in [3, 1, 2]:\n        if n > 1:\n            for k in words():\n                print(f\"{n}{k}\")\n    for name, count in {\"a\": 1, \"b\": 2}:\n        print(f\"{name}={count}\")\n    print()\n    let line = \"  42 \"\n    print(string.parse_i64(string.trim(&line))?)\n    let xs: [i64] = [1, 2, 3, 4]\n    print(total(&xs.slice(0, 2)))\n    print(total(xs.slice(1, 4)))\n    print(shout(\"a\" + \"b\"))\n    print(shout(if true: \"yes\" else: \"no\"))\n    print(label(P(name: \"p\")))\n    print(string.byte_len(&string.repeat(\"ab\", 3)))\n";
+    let source = "use std/string\n\nstruct P:\n    name: string\n\nfn words() -> [string]: string.words(\"b a c\")\n\nfn total(xs: &[i64]) -> i64:\n    let mut sum = 0\n    for x in xs: sum += x\n    sum\n\nfn shout(s: &string) -> string: string.upper(s)\n\nfn label(p: &P) -> string: copy(&p.name)\n\nfn main() -> !string:\n    for w in words():\n        print(w)\n    for i, w in enumerate(string.split(\"x,y\", \",\")):\n        print(f\"{i} {w}\")\n    for n in [3, 1, 2]:\n        if n > 1:\n            for k in words():\n                print(f\"{n}{k}\")\n    for name, count in {\"a\": 1, \"b\": 2}:\n        print(f\"{name}={count}\")\n    print()\n    let line = \"  42 \"\n    print(string.parse_i64(string.trim(&line))?)\n    let xs: [i64] = [1, 2, 3, 4]\n    print(total(&xs.slice(0, 2)))\n    print(total(xs.slice(1, 4)))\n    print(shout(\"a\" + \"b\"))\n    print(shout(if true: \"yes\" else: \"no\"))\n    print(label(P(name: \"p\")))\n    print(string.byte_len(&string.repeat(\"ab\", 3)))\n";
     assert_eq!(
         stdout(&case.run(source)),
         "b\na\nc\n0 x\n1 y\n3b\n3a\n3c\n2b\n2a\n2c\na=1\nb=2\n\n42\n3\n9\nAB\nYES\np\n6\n"
@@ -988,7 +995,8 @@ fn borrowed_locals() {
     assert_eq!(stdout(&output), "k\n['k']\n");
     let output =
         case.run("fn main():\n    let xs: [i64] = [1]\n    let n = &xs[0]\n    println(n)\n");
-    assert!(String::from_utf8_lossy(&output.stderr).contains("scalar references are not supported"));
+    // 数字没有借用，`&xs[0]` 就是读出那个数字。
+    assert_eq!(stdout(&output), "1\n");
 }
 
 #[test]
@@ -1062,7 +1070,7 @@ fn python_strings() {
         "9\n13\n你\nd\n你好\nworld\n4\n-1\n8\nworld\n5\né\ncdf\n1\n3\n中\n"
     );
     assert_eq!(
-        stdout(&case.run("fn first_vowel(s: &string) -> string:\n    for ch in s:\n        if ch in \"aeiou\": return copy(ch)\n    return \"-\"\n\nfn main():\n    let s = \"a中b\"\n    for ch in s:\n        print(ch)\n    for i, ch in s:\n        print(f\"{i}{ch}\")\n    let mut n = 0\n    for ch in \"hello world\":\n        if ch == \" \": break\n        if ch == \"l\": continue\n        n += 1\n    println(n)\n    println(first_vowel(\"xyz\"))\n    println(first_vowel(\"strong\"))\n    let words: [string] = [\"ab\", \"c\"]\n    for w in words:\n        for ch in w:\n            print(ch.upper())\n")),
+        stdout(&case.run("fn first_vowel(s: &string) -> string:\n    for ch in s:\n        if ch in \"aeiou\": return copy(ch)\n    return \"-\"\n\nfn main():\n    let s = \"a中b\"\n    for ch in s:\n        print(ch)\n    for i, ch in enumerate(s):\n        print(f\"{i}{ch}\")\n    let mut n = 0\n    for ch in \"hello world\":\n        if ch == \" \": break\n        if ch == \"l\": continue\n        n += 1\n    println(n)\n    println(first_vowel(\"xyz\"))\n    println(first_vowel(\"strong\"))\n    let words: [string] = [\"ab\", \"c\"]\n    for w in words:\n        for ch in w:\n            print(ch.upper())\n")),
         "a\n中\nb\n0a\n1中\n2b\n3\n-\no\nA\nB\nC\n"
     );
 }

@@ -162,7 +162,7 @@ naïve
 fn main():
     for ch in "héllo":
         print(ch)
-    for i, ch in "abc":
+    for i, ch in enumerate("abc"):
         println(f"{i}={ch}")
 ```
 

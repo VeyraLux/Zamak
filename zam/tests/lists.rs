@@ -417,7 +417,7 @@ fn indexed_pair_and_mutable_loops() {
         "0: zero\n1: one\n2: two\ntea costs 3.5\ncake costs 4.0\n{'tea': 7.0, 'cake': 8.0}\n[10, 20, 30]\n['0-amy', '1-bob']\n[Item(name='pen', qty=2), Item(name='cup', qty=6)]\n"
     );
     // 删除过的字典项被跳过；break/continue 与 &mut 一起用；整数键的字典。
-    let output = case.run("fn main():\n    let mut m = {1: 10, 2: 20, 3: 30}\n    m.remove(2)\n    for k, v in &mut m:\n        if k == 3: continue\n        v += 1\n    for k, v in &m: println(f\"{k}={v}\")\n    let mut xs: [i64] = [5, 6, 7]\n    for i, x in &mut xs:\n        if i == 2: break\n        x = -x\n    println(xs)\n");
+    let output = case.run("fn main():\n    let mut m = {1: 10, 2: 20, 3: 30}\n    m.remove(2)\n    for k, v in &mut m:\n        if k == 3: continue\n        v += 1\n    for k, v in &m: println(f\"{k}={v}\")\n    let mut xs: [i64] = [5, 6, 7]\n    for i, x in enumerate(&mut xs):\n        if i == 2: break\n        x = -x\n    println(xs)\n");
     assert_eq!(stdout(&output), "1=11\n3=30\n[-5, -6, 7]\n");
     for (body, message) in [
         (
@@ -426,7 +426,7 @@ fn indexed_pair_and_mutable_loops() {
         ),
         (
             "for i, x in 0..3: pass",
-            "two loop variables need a list or map",
+            "a range has one loop variable: for i in range(n)",
         ),
         (
             "let xs: [i64] = [1]\n    for x in &xs:\n        x = 2",
@@ -437,7 +437,7 @@ fn indexed_pair_and_mutable_loops() {
             "borrowed by an enclosing for loop",
         ),
         (
-            "let xs: [i64] = [1]\n    for x, x in &xs: pass",
+            "let m = {\"a\": 1}\n    for x, x in &m: pass",
             "duplicate binding x",
         ),
         (
@@ -445,7 +445,7 @@ fn indexed_pair_and_mutable_loops() {
             "cannot assign immutable value v",
         ),
         (
-            "let xs: [string] = [\"a\"]\n    for i, s in &xs:\n        i = 1",
+            "let xs: [string] = [\"a\"]\n    for i, s in enumerate(xs):\n        i = 1",
             "cannot assign immutable value i",
         ),
     ] {
@@ -540,6 +540,111 @@ fn struct_and_nested_lists_slice_with_deep_copies() {
     );
 }
 
+/// 推导式与 enumerate、zip、reversed、range 的步长：示例的输出和 CPython 跑同样的代码一致。
+#[test]
+fn comprehensions_and_loop_helpers_match_python() {
+    let case = Case::new("lists", "comprehensions");
+    assert_eq!(
+        stdout(&case.run(include_str!("../../examples/collections/comprehensions.zm"))),
+        concat!(
+            "['TEA', 'COFFEE', 'MILK', 'TEA']\n['coffee', 'milk']\n",
+            "{'tea': 3, 'coffee': 6, 'milk': 4}\n3\n[(1, 0), (2, 0), (2, 1)]\n",
+            "[[1, 4], [2, 5], [3, 6]]\n1 tea\n2 coffee\n3 milk\n4 tea\n",
+            "tea 1\ncoffee 2\nmilk 3\n0 tea 6\n1 coffee 5\n2 milk 4\n10\n6\n2\n",
+            "4.0\nTrue False\ntest\npen 1.5\ncup 4.0\n[1, 20]\n[]\n"
+        )
+    );
+    // 删过项的字典里 enumerate 的序号不跳号；走一个元素（`graph["a"]`）只在循环期间借用它；
+    // any 找到以后两层循环都停；结构体放进新列表的是副本。
+    let output = case.run(
+        r#"struct P:
+    name: string
+    n: i64
+
+fn seen(x: i64) -> bool:
+    print("look", x)
+    return x == 2
+
+fn main():
+    let mut d = {"a": 1, "b": 2, "c": 3}
+    d.remove("a")
+    for i, k in enumerate(d):
+        print(i, k)
+    for i, (k, v) in enumerate(d.items()):
+        print(i, k, v)
+    let mut graph = {"a": ["b", "c"]}
+    for node in graph["a"]:
+        print(node)
+    graph["a"].append("d")
+    print(graph)
+    print(any(seen(x) for row in [[1, 2], [3]] for x in row))
+    let ps = [P(name="x", n=1), P(name="y", n=2)]
+    let mut big = [p for p in ps if p.n > 1]
+    big[0].n = 9
+    print(ps, big)
+    for (a, b), c in zip([(1, "p"), (2, "q")], [True, False]):
+        print(a, b, c)
+    print(list(range(5, 0, -2)), list(reversed("ab".chars())), list("hé"), dict(a=1, b=2))
+    print(len(range(2, 9223372036854775807, 9223372036854775807)))
+"#,
+    );
+    assert_eq!(
+        stdout(&output),
+        concat!(
+            "0 b\n1 c\n0 b 2\n1 c 3\nb\nc\n{'a': ['b', 'c', 'd']}\nlook 1\nlook 2\nTrue\n",
+            "[P(name='x', n=1), P(name='y', n=2)] [P(name='y', n=9)]\n1 p True\n2 q False\n",
+            "[5, 3, 1] ['b', 'a'] ['h', 'é'] {'a': 1, 'b': 2}\n1\n"
+        )
+    );
+}
+
+/// 循环变量和推导式写错时的报错都说出改法；以前的 `for i, x in xs` 与 Python 意思不同，现在拒绝。
+#[test]
+fn loop_and_comprehension_mistakes_say_what_to_write() {
+    let case = Case::new("lists", "loop-mistakes");
+    for (body, message) in [
+        (
+            "for i, x in [1, 2]: pass",
+            "a list gives one value at a time, so it cannot fill two loop variables; for an index, write for i, x in enumerate(xs)",
+        ),
+        (
+            "for a, b in [(1, 2, 3)]: pass",
+            "each item is a tuple of 3 values, but the loop has 2 variables",
+        ),
+        (
+            "for a, b, c in zip([1], [2]): pass",
+            "zip gives 2 values at a time, but the loop has 3 variables",
+        ),
+        (
+            "for a, b, c in enumerate([1]): pass",
+            "enumerate gives an index and a value, but the loop has 3 variables",
+        ),
+        (
+            "for a, b in zip(\"ab\", [1]): pass",
+            "zip and reversed walk lists; for a string, a set or a dict write list(...) around it",
+        ),
+        (
+            "let z = zip([1], [2])",
+            "write list(zip(...)) to store them",
+        ),
+        (
+            "let mut xs = [1, 2]\n    for a, b in zip(xs, [3, 4]): xs.append(a)",
+            "borrow conflict: xs",
+        ),
+        (
+            "let mut xs = [1]\n    let ys = [xs.append(x) for x in [2]]",
+            "a comprehension keeps a value for each step, but this expression has none",
+        ),
+        ("print(dict([1, 2]))", "cannot fill two loop variables"),
+        ("print(dict(range(3)))", "dict takes pairs, such as dict(a=1, b=2)"),
+        ("print([x for x in range(3)], x)", "unknown variable x"),
+        ("for i in range(0, 3, 0): pass", "range() arg 3 must not be zero"),
+    ] {
+        let source = format!("fn main():\n    {body}\n");
+        rejected(&case.run(&source), message, &source);
+    }
+}
+
 #[test]
 fn list_literals_infer_their_element_type() {
     // 不写标注时按第一项推断：字符串、浮点数、结构体、布尔值、内层列表都得到可增长的列表。
@@ -550,7 +655,7 @@ fn list_literals_infer_their_element_type() {
 
 fn main():
     let names = ["a", "b"]
-    for i, n in &names:
+    for i, n in enumerate(names):
         println(f"{i} {n}")
     let mut fs = [1.5, 2.5]
     fs.push(3.0)

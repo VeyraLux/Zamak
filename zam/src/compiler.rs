@@ -754,6 +754,43 @@ pub fn copy_of(borrowed: Expr) -> Expr {
     Expr::Call(COPY.into(), vec![borrowed])
 }
 
+/// 字典的值类型；不是字典（集合也不算）时是 None。
+pub fn map_value(ty: Type) -> Option<Elem> {
+    match ty.container() {
+        Some(Type::Map(_, value)) if value != SET => Some(value),
+        _ => None,
+    }
+}
+
+/// `d.items()` 当值用（`sorted(d.items())`、`list(d.items())`）：改写成 `[(k, v) for k, v in d]`。
+/// `source` 是字典的路径，或者先存进隐藏变量的表达式。检查器与生成器的 string_call 共用。
+pub fn items_of(source: Result<String, Expr>, value: Elem, at: SourcePosition) -> Expr {
+    let mut body = Vec::new();
+    let path = source.unwrap_or_else(|dict| {
+        let hidden = "$for_items".to_owned();
+        body.push((Instruction::Let(hidden.clone(), false, None, dict), at));
+        hidden
+    });
+    let item = match copied(value.ty()) || value.ty() == Type::Owned {
+        true => Expr::Variable("$value".into()),
+        false => copy_of(Expr::Borrow("$value".into(), false)),
+    };
+    let pair = Expr::Tuple(vec![Expr::Variable("$key".into()), item]);
+    let emit = Instruction::Call(Expr::Call(EMIT.into(), vec![pair]));
+    body.push((
+        Instruction::Each(
+            "$key".into(),
+            Some("$value".into()),
+            path,
+            false,
+            Walk::Items,
+            vec![(emit, at)],
+        ),
+        at,
+    ));
+    Expr::Collect(Collect::List, "$out_items".into(), body)
+}
+
 /// 按值复制、不需要释放的值：数字、布尔、函数值，以及只由它们组成的结构体与枚举（见 `note_plain`）。
 pub fn copied(ty: Type) -> bool {
     match ty {
@@ -916,7 +953,7 @@ pub fn expr_roots(expr: &Expr, out: &mut BTreeSet<String>) {
             expr_roots(scrutinee, out);
             arms.iter().for_each(|(_, v)| expr_roots(v, out));
         }
-        Expr::Lambda(_, _, body) => block_roots(body, out),
+        Expr::Lambda(_, _, body) | Expr::Collect(_, _, body) => block_roots(body, out),
         Expr::Text(_) | Expr::Int(_) | Expr::Float(_) | Expr::Bool(_) | Expr::FnRef(_) => {}
     }
 }
@@ -1070,6 +1107,7 @@ pub fn produces_value(expr: &Expr) -> bool {
             | Expr::Tuple(..)
             | Expr::MapLit(..)
             | Expr::SetLit(..)
+            | Expr::Collect(..)
     )
 }
 
@@ -1118,7 +1156,7 @@ pub fn block_roots(block: &Block, out: &mut BTreeSet<String>) {
                 expr_roots(end, out);
                 block_roots(body, out);
             }
-            Instruction::Each(_, _, path, _, body) => {
+            Instruction::Each(_, _, path, _, _, body) => {
                 out.insert(root(path));
                 block_roots(body, out);
             }
@@ -1169,7 +1207,13 @@ pub fn each_bindings(
     container: Type,
     pair: bool,
     mutable: bool,
+    walk: Walk,
 ) -> Result<Vec<(Type, bool)>, String> {
+    if walk == Walk::Enumerate {
+        let mut item = each_bindings(container, false, mutable, Walk::Each)?;
+        item.insert(0, (Type::Int, false));
+        return Ok(item);
+    }
     let item = |elem: Elem| match (elem, mutable) {
         (Elem::Str, true) => (Type::Mutable, false),
         (Elem::Record(id), true) => (Type::RecordRef(id, true), false),
@@ -1188,7 +1232,26 @@ pub fn each_bindings(
     }
     Ok(match (container, pair) {
         (Type::List(elem), false) => vec![item(elem)],
-        (Type::List(elem), true) => vec![(Type::Int, false), item(elem)],
+        // 二元组的列表：每一项拆成两个名字，同 Python。
+        (Type::List(Elem::Record(id)), true) if tuple_fields(id).is_some() => {
+            let fields = tuple_fields(id).expect("guarded");
+            if fields.len() != 2 {
+                return Err(format!(
+                    "type mismatch: each item is a tuple of {} values, but the loop has 2 variables",
+                    fields.len()
+                ));
+            }
+            if mutable {
+                return Err("type mismatch: a loop over &mut cannot split tuples; write for p in &mut pairs and change p.0".into());
+            }
+            fields
+                .into_iter()
+                .map(|ty| (borrow_of(ty, false).unwrap_or(ty), false))
+                .collect()
+        }
+        (Type::List(_), true) => {
+            return Err("type mismatch: a list gives one value at a time, so it cannot fill two loop variables; for an index, write for i, x in enumerate(xs)".into())
+        }
         (Type::Map(..), false) if mutable => {
             return Err(
                 "for k in &mut m cannot change keys; write for k, v in &mut m to change the values"
@@ -1338,7 +1401,7 @@ fn supported_methods(container: Type, method: &str) -> &'static str {
         Type::Map(_, SET) => {
             "sets support len, add, remove, discard, contains, clear, union, intersection, difference, issubset and sorted"
         }
-        _ => "maps support len, contains, get, remove, keys, values and clear",
+        _ => "maps support len, contains, get, remove, keys, values, items and clear",
     }
 }
 
@@ -1576,6 +1639,273 @@ pub enum Expr {
     Variant(String, String, Vec<Expr>),
     // `match s { Circle(r) => ... }` 作为值：每个分支是单个表达式。
     Match(Box<Expr>, Vec<(Pattern, Expr)>),
+    // 推导式 `[f(x) for x in xs if x > 0]`：（攒成什么, 攒结果的隐藏变量, 循环）。循环是一条嵌套的
+    // for / if，最里层是 `$emit(值)`；`collected` 把它展开成普通的代码块。
+    Collect(Collect, String, Block),
+}
+
+/// 推导式攒成什么：列表、集合、字典，或 `any(...)`、`all(...)` 的真假。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Collect {
+    List,
+    Set,
+    Map,
+    Any,
+    All,
+}
+
+/// `for` 按什么方式走一个容器。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Walk {
+    /// `for x in xs`、`for k, v in m`，以及把二元组列表拆开的 `for a, b in pairs`。
+    Each,
+    /// `for i, x in enumerate(xs)`：第一个名字是从 0 数起的序号。
+    Enumerate,
+    /// `for k, v in m.items()`。
+    Items,
+}
+
+/// 元组这一项的类型：借来的字符串与纯数据自动复制一份，同放进列表时一样。
+pub fn tuple_item(ty: Type) -> Type {
+    match ty.borrowable() {
+        Some((owned, Some(_))) if owned == Type::Owned || copied(owned) => owned,
+        _ => ty,
+    }
+}
+
+/// 推导式里这个类型的值是不是借用来的、要复制一份再放进结果。字符串由放的地方自己复制。
+pub fn copied_item(ty: Type) -> bool {
+    ty.is_reference() && !is_text(ty) && !matches!(ty, Type::FuncRef(_))
+}
+
+/// `for k, v in x.items()`，x 不是字典：改写成先调用 `x.items()`，再走它返回的列表。
+pub fn items_call(first: &str, second: &Option<String>, path: &str, body: &Block) -> Block {
+    let hidden = format!("$for_{first}");
+    let at = body
+        .first()
+        .map_or(SourcePosition::default(), |(_, at)| *at);
+    let call = Expr::Method(path.into(), "items".into(), Vec::new());
+    vec![
+        (Instruction::Let(hidden.clone(), false, None, call), at),
+        (
+            Instruction::Each(
+                first.into(),
+                second.clone(),
+                hidden,
+                false,
+                Walk::Each,
+                body.clone(),
+            ),
+            at,
+        ),
+    ]
+}
+
+/// `a + b`；`a` 是 0 时就是 `b`。
+fn added(a: Expr, b: Expr) -> Expr {
+    match a {
+        Expr::Int(0) => b,
+        a => Expr::Binary("+".into(), Box::new(a), Box::new(b)),
+    }
+}
+
+/// 来源的第 `step` 个值（列表的元素复制一份；enumerate、zip 的是元组）。
+fn item_value(source: &Source, step: Expr) -> Expr {
+    match source {
+        Source::Path(path, _) => {
+            let item = Expr::BorrowIndex(path.clone(), Box::new(step), String::new(), false);
+            Expr::Call("$copy".into(), vec![item])
+        }
+        Source::Range(from, _, None) => added(from.clone(), step),
+        Source::Range(from, _, Some(by)) => added(
+            from.clone(),
+            Expr::Binary("*".into(), Box::new(step), Box::new(by.clone())),
+        ),
+        Source::Enumerate(inner, start) => Expr::Tuple(vec![
+            added(start.clone(), step.clone()),
+            item_value(inner, step),
+        ]),
+        Source::Zip(sources) => Expr::Tuple(
+            sources
+                .iter()
+                .map(|source| item_value(source, step.clone()))
+                .collect(),
+        ),
+        Source::Reversed(inner, length) => {
+            let length = length.clone().expect("counted");
+            let last = Expr::Binary("-".into(), Box::new(length), Box::new(Expr::Int(1)));
+            item_value(
+                inner,
+                Expr::Binary("-".into(), Box::new(last), Box::new(step)),
+            )
+        }
+        Source::Value(_) | Source::Items(_) => unreachable!("counted source"),
+    }
+}
+
+/// 推导式最里层交出一个值的地方：`$emit(值)`，字典是 `$emit(键, 值)`。
+pub const EMIT: &str = "$emit";
+
+/// 推导式结果的类型，由 `$emit` 的各个值的类型决定。
+pub fn collect_type(kind: Collect, types: &[Type]) -> Result<Type, String> {
+    let owned = |ty: Type| ty.borrowable().map_or(ty, |(owned, _)| owned);
+    let key = |ty: Type| match owned(ty) {
+        Type::Int => Some(Elem::Int),
+        Type::Owned => Some(Elem::Str),
+        _ => None,
+    };
+    if types.contains(&Type::Unit) {
+        return Err(
+            "a comprehension keeps a value for each step, but this expression has none; write a for loop instead"
+                .into(),
+        );
+    }
+    Ok(match (kind, types) {
+        (Collect::List, [value]) => Type::List(
+            elem_from(owned(*value)).ok_or("unsupported list element type in a comprehension")?,
+        ),
+        (Collect::Set, [value]) => Type::Map(
+            key(*value).ok_or("unsupported set literal; sets hold i64 or string values")?,
+            SET,
+        ),
+        (Collect::Map, [k, value]) => Type::Map(
+            key(*k).ok_or("unsupported map key type; expected i64 or string keys")?,
+            elem_from(owned(*value)).ok_or("unsupported map value type in a comprehension")?,
+        ),
+        _ => Type::Bool,
+    })
+}
+
+/// 期望的类型能不能直接当推导式结果的类型：`let xs: [f64] = [i for i in range(3)]`。
+pub fn collect_fits(kind: Collect, expected: Type) -> bool {
+    matches!(
+        (kind, expected),
+        (Collect::List, Type::List(_)) | (Collect::Set, Type::Map(_, SET))
+    ) || matches!((kind, expected), (Collect::Map, Type::Map(_, value)) if value != SET)
+}
+
+/// 推导式展开成的代码块：先声明攒结果的变量 `name`，再是循环，`$emit(...)` 换成放进结果。
+/// `copies` 说明 `$emit` 的各个值是不是借用来的（结构体、列表），是就复制一份再放。
+pub fn collected(kind: Collect, name: &str, ty: Type, copies: &[bool], body: &Block) -> Block {
+    fn store(kind: Collect, name: &str, copies: &[bool], values: &[Expr]) -> Instruction {
+        let mut values: Vec<Expr> = values
+            .iter()
+            .zip(copies)
+            .map(|(value, copy)| match copy {
+                true => Expr::Call(COPY.into(), vec![value.clone()]),
+                false => value.clone(),
+            })
+            .collect();
+        let found = |condition, value| {
+            let at = SourcePosition::default();
+            let stop = vec![
+                (Instruction::Assign(name.into(), Expr::Bool(value)), at),
+                (Instruction::Break, at),
+            ];
+            Instruction::If(condition, stop, Vec::new())
+        };
+        match kind {
+            Collect::List => Instruction::Call(Expr::Method(name.into(), "append".into(), values)),
+            Collect::Set => Instruction::Call(Expr::Method(name.into(), "add".into(), values)),
+            Collect::Map => {
+                let value = values.pop().expect("map value");
+                let key = values.pop().expect("map key");
+                Instruction::AssignIndex(name.into(), key, value)
+            }
+            Collect::Any => found(values.pop().expect("condition"), true),
+            Collect::All => {
+                let condition = values.pop().expect("condition");
+                found(Expr::Unary('!', Box::new(condition)), false)
+            }
+        }
+    }
+    fn fill(kind: Collect, name: &str, copies: &[bool], body: &Block, inner: bool) -> Block {
+        let mut out = Vec::new();
+        for (instruction, at) in body {
+            let looped = matches!(instruction, Instruction::For(..) | Instruction::Each(..));
+            let instruction = match instruction {
+                Instruction::Call(Expr::Call(call, values)) if call == EMIT => {
+                    store(kind, name, copies, values)
+                }
+                Instruction::For(local, from, to, nested) => Instruction::For(
+                    local.clone(),
+                    from.clone(),
+                    to.clone(),
+                    fill(kind, name, copies, nested, true),
+                ),
+                Instruction::Each(local, second, path, mutable, walk, nested) => Instruction::Each(
+                    local.clone(),
+                    second.clone(),
+                    path.clone(),
+                    *mutable,
+                    *walk,
+                    fill(kind, name, copies, nested, true),
+                ),
+                Instruction::If(condition, yes, no) => Instruction::If(
+                    condition.clone(),
+                    fill(kind, name, copies, yes, inner),
+                    no.clone(),
+                ),
+                other => other.clone(),
+            };
+            out.push((instruction, *at));
+            // `any(... for row in grid for x in row)`：找到以后外层循环也停。
+            let result = Expr::Variable(name.into());
+            let done = match kind {
+                Collect::Any => result,
+                Collect::All => Expr::Unary('!', Box::new(result)),
+                _ => continue,
+            };
+            if looped && inner {
+                let stop = vec![(Instruction::Break, *at)];
+                out.push((Instruction::If(done, stop, Vec::new()), *at));
+            }
+        }
+        out
+    }
+    let empty = match kind {
+        Collect::List => Expr::Array(Vec::new()),
+        Collect::Set | Collect::Map => Expr::MapLit(Vec::new()),
+        Collect::Any => Expr::Bool(false),
+        Collect::All => Expr::Bool(true),
+    };
+    let at = body
+        .first()
+        .map_or(SourcePosition::default(), |(_, at)| *at);
+    let mut block = vec![(Instruction::Let(name.into(), true, Some(ty), empty), at)];
+    block.extend(fill(kind, name, copies, body, false));
+    block
+}
+
+/// 下标是不是 zip、reversed 展开成的循环里的隐藏序号。
+pub fn hidden_step(index: &Expr) -> bool {
+    matches!(index, Expr::Variable(name) if name.starts_with("$k"))
+}
+
+/// 循环展开出来的 `copy` 的实参（`&xs[$k0]`、`$x1`）：元素可能是数字，也照样复制。
+fn hidden_item(arg: &Expr) -> bool {
+    match arg {
+        Expr::BorrowIndex(_, index, _, _) => hidden_step(index),
+        Expr::Borrow(name, _) | Expr::Variable(name) => name.starts_with('$'),
+        _ => false,
+    }
+}
+
+/// `&t.0`、`&xs[i]` 借用的是数字或布尔时，按值读：换成读那个位置。
+pub fn borrowed_value(expr: &Expr) -> Expr {
+    match expr {
+        Expr::Borrow(path, _) => match path.split_once('.') {
+            Some((root, field)) => Expr::Field(root.into(), field.into()),
+            None => Expr::Variable(path.clone()),
+        },
+        Expr::BorrowIndex(path, index, field, _) if field.is_empty() => {
+            Expr::Index(path.clone(), index.clone())
+        }
+        Expr::BorrowIndex(path, index, field, _) => {
+            Expr::IndexField(path.clone(), index.clone(), field.clone())
+        }
+        other => other.clone(),
+    }
 }
 
 /// match 分支的模式：变体名（`None` 是 `_`）和按位置绑定的载荷名（`_` 表示不绑定）。
@@ -1597,13 +1927,14 @@ pub enum Instruction {
     While(Expr, Block),
     // `for name in start..end`：区间左闭右开，起止只求值一次，循环变量是不可变的 i64。
     For(String, Expr, Expr, Block),
-    // `for x in &items` / `for i, x in &items` / `for k, v in &m`，`&mut` 时第二个（或唯一的）
-    // 名字可以改元素：（第一个名字, 第二个名字, 容器路径, 是否 &mut, 循环体）。
+    // `for x in items` / `for i, x in enumerate(items)` / `for k, v in m`，`&mut` 时第二个（或唯一的）
+    // 名字可以改元素：（第一个名字, 第二个名字, 容器路径, 是否 &mut, 走法, 循环体）。
     // 循环期间容器被冻结（不能增删或移走），字符串与结构体元素以借用绑定。
-    Each(String, Option<String>, String, bool, Block),
+    Each(String, Option<String>, String, bool, Walk, Block),
     // `match s { ... }` 语句：分支是代码块或单条语句；匹配期间被匹配的位置冻结。
     Match(Expr, Vec<(Pattern, Block)>),
     // `let (a, b) = expr` / `let mut (a, b) = expr`：把元组的各项移进新变量，`_` 丢弃该项。
+    // 右边是 `&t` 时各项是只读借用。
     Unpack(Vec<String>, bool, Expr),
     Break,
     Continue,
@@ -2342,7 +2673,7 @@ fn substitute_block(block: &mut Block, map: &BTreeMap<u64, Type>) -> Result<(), 
                 substitute_catch(end, map)?;
                 substitute_block(body, map)?;
             }
-            Instruction::Each(_, _, _, _, body) => substitute_block(body, map)?,
+            Instruction::Each(_, _, _, _, _, body) => substitute_block(body, map)?,
             Instruction::Match(scrutinee, arms) => {
                 substitute_catch(scrutinee, map)?;
                 for (_, body) in arms {
@@ -2379,6 +2710,7 @@ fn substitute_catch(expr: &mut Expr, map: &BTreeMap<u64, Type>) -> Result<(), St
             substitute_catch(inner, map)?;
             substitute_block(block, map)?;
         }
+        Expr::Collect(_, _, block) => substitute_block(block, map)?,
         Expr::Lambda(params, result, block) => {
             for (_, ty) in params.iter_mut() {
                 if let Some(ty) = ty {
@@ -2883,6 +3215,7 @@ fn derive_json(name: &str, ty: Type) -> Result<Option<Block>, String> {
                         None,
                         "value".into(),
                         false,
+                        Walk::Each,
                         vec![(
                             Instruction::Call(method("items", "push", vec![to(var("item"))])),
                             at,
@@ -2914,6 +3247,7 @@ fn derive_json(name: &str, ty: Type) -> Result<Option<Block>, String> {
                             Some("item".into()),
                             "value".into(),
                             false,
+                            Walk::Each,
                             vec![(
                                 Instruction::AssignIndex("fields".into(), name, to(var("item"))),
                                 at,
@@ -3055,6 +3389,7 @@ fn derive_json(name: &str, ty: Type) -> Result<Option<Block>, String> {
                         Some("item".into()),
                         "items".into(),
                         false,
+                        Walk::Enumerate,
                         vec![
                             read(
                                 "one",
@@ -3098,6 +3433,7 @@ fn derive_json(name: &str, ty: Type) -> Result<Option<Block>, String> {
                             None,
                             "names".into(),
                             false,
+                            Walk::Each,
                             vec![
                                 (
                                     Instruction::Let(
@@ -3345,7 +3681,7 @@ fn visit_instruction_mut(
             visit_expr_mut(end, visit)?;
             visit_exprs_mut(body, visit)
         }
-        Instruction::Each(_, _, _, _, body) => visit_exprs_mut(body, visit),
+        Instruction::Each(_, _, _, _, _, body) => visit_exprs_mut(body, visit),
         Instruction::Match(value, arms) => {
             visit_expr_mut(value, visit)?;
             for (_, body) in arms {
@@ -3414,7 +3750,7 @@ fn visit_expr_mut(
                 visit_expr_mut(value, visit)?;
             }
         }
-        Expr::Lambda(_, _, body) => visit_exprs_mut(body, visit)?,
+        Expr::Lambda(_, _, body) | Expr::Collect(_, _, body) => visit_exprs_mut(body, visit)?,
         Expr::If(condition, yes, no) => {
             visit_expr_mut(condition, visit)?;
             visit_expr_mut(yes, visit)?;
@@ -3600,7 +3936,7 @@ fn rewrite_let(
         }
         Instruction::While(_, body)
         | Instruction::For(_, _, _, body)
-        | Instruction::Each(_, _, _, _, body) => {
+        | Instruction::Each(_, _, _, _, _, body) => {
             for (instruction, position) in body.iter_mut() {
                 site_at(*position);
                 rewrite_let(functions, instruction)
@@ -5208,7 +5544,36 @@ struct Parser {
     unprefixed: Vec<String>,
     /// 见 `Module::mentions`。
     mentions: BTreeSet<(usize, String)>,
+    /// 这个文件自己定义的顶层函数：`zip`、`any` 之类重名时用自己的。
+    own: BTreeSet<String>,
 }
+
+/// `for` 后面的循环变量：一个名字，或要拆开的 `a, b`、`i, (a, b)`。
+#[derive(Clone)]
+enum Target {
+    Name(String),
+    Tuple(Vec<Target>),
+}
+
+/// `in` 后面的东西。`enumerate`、`zip`、`reversed`、`range` 只在这里认，展开成普通循环。
+enum Source {
+    /// `xs`、`&xs`、`&mut xs`。
+    Path(String, bool),
+    /// 其他表达式：先算出来放进隐藏变量，再走它。
+    Value(Expr),
+    /// `range(a, b, step)`、`a..b`。
+    Range(Expr, Expr, Option<Expr>),
+    /// `enumerate(xs, start)`。
+    Enumerate(Box<Source>, Expr),
+    Zip(Vec<Source>),
+    /// `reversed(xs)`；第二项是长度，`count` 算好后填上。
+    Reversed(Box<Source>, Option<Expr>),
+    /// `m.items()`：只在有两个循环变量时用；里面是字典的路径，或算出字典的表达式。
+    Items(Box<Source>),
+}
+
+const RANGE_USAGE: &str =
+    "range takes one to three arguments, such as range(n), range(a, b) or range(a, b, step)";
 
 /// match 的一个分支：枚举变体、字面量（`1 | 2`、`"a"`、`true`）或 `_`。
 enum Arm {
@@ -5374,7 +5739,7 @@ fn untail(body: &mut Block, tail: bool, implicit: &BTreeSet<SourcePosition>) {
             }
             Instruction::While(_, nested)
             | Instruction::For(_, _, _, nested)
-            | Instruction::Each(_, _, _, _, nested) => untail(nested, false, implicit),
+            | Instruction::Each(_, _, _, _, _, nested) => untail(nested, false, implicit),
             _ => {}
         }
     }
@@ -6196,11 +6561,18 @@ impl Parser {
             let mut entries = Vec::new();
             self.newlines();
             while !self.symbol('}') {
+                let at = self.at();
                 let key = self.expr()?;
                 // 第一项后面不是冒号：集合字面量 `{1, 2, 3}`。
                 if entries.is_empty() && self.peek() != Some(&Token::Symbol(':')) {
-                    let mut items = vec![key];
                     self.newlines();
+                    if self.for_follows() {
+                        let set = self.comprehension(Collect::Set, vec![key], at)?;
+                        self.newlines();
+                        self.expect('}')?;
+                        return self.after_call(set);
+                    }
+                    let mut items = vec![key];
                     while !self.symbol('}') {
                         self.expect(',')?;
                         self.newlines();
@@ -6214,8 +6586,14 @@ impl Parser {
                 }
                 self.expect(':')?;
                 let value = self.expr()?;
-                entries.push((key, value));
                 self.newlines();
+                if entries.is_empty() && self.for_follows() {
+                    let map = self.comprehension(Collect::Map, vec![key, value], at)?;
+                    self.newlines();
+                    self.expect('}')?;
+                    return self.after_call(map);
+                }
+                entries.push((key, value));
                 if self.symbol('}') {
                     break;
                 }
@@ -6228,7 +6606,13 @@ impl Parser {
             let mut values = Vec::new();
             // 与 Python 相同，最后一项后面可以多写一个逗号：`[a, b,]`。
             while !self.symbol(']') {
+                let at = self.at();
                 values.push(self.expr()?);
+                if values.len() == 1 && self.for_follows() {
+                    let list = self.comprehension(Collect::List, values, at)?;
+                    self.expect(']')?;
+                    return self.after_call(list);
+                }
                 if self.symbol(']') {
                     break;
                 }
@@ -6413,8 +6797,631 @@ impl Parser {
                 )),
             };
         }
+        if matches!(name.as_str(), "list" | "set" | "dict" | "any" | "all")
+            && !self.own.contains(&name)
+        {
+            let value = self.gathered(&name)?;
+            return self.after_call(value);
+        }
+        if self.lazy_name(&name) {
+            return Err(format!(
+                "{name}(...) gives its values one at a time; loop over it with for, or write list({name}(...)) to store them"
+            ));
+        }
         let args = self.arguments()?;
         self.after_call(Expr::Call(name, args))
+    }
+    fn hidden(&mut self, kind: &str) -> String {
+        let name = format!("${kind}{}", self.temps);
+        self.temps += 1;
+        name
+    }
+    fn for_follows(&self) -> bool {
+        self.peek() == Some(&Token::Word("for".into()))
+    }
+    /// 一个值，或逗号隔开的几个值 `a, b`（同 Python，等于元组 `(a, b)`）。
+    fn values(&mut self) -> Result<Expr, String> {
+        let first = self.expr()?;
+        if self.peek() != Some(&Token::Symbol(',')) {
+            return Ok(first);
+        }
+        let mut items = vec![first];
+        while self.symbol(',') {
+            items.push(self.expr()?);
+        }
+        Ok(Expr::Tuple(items))
+    }
+    /// 一次给一个值的内置函数，只能放在 `for` 后面或当实参。
+    fn lazy_name(&self, name: &str) -> bool {
+        matches!(name, "enumerate" | "zip" | "reversed" | "range") && !self.own.contains(name)
+    }
+    fn lazy_follows(&self) -> bool {
+        self.tokens.get(self.position + 1) == Some(&Token::Symbol('('))
+            && matches!(self.peek(), Some(Token::Word(name)) if self.lazy_name(name))
+    }
+    /// `for` 与 `:`（推导式里是下一个子句）之间的部分：`x in xs`、`i, x in enumerate(xs)`。
+    fn loop_head(&mut self, inline: bool) -> Result<(Target, Source), String> {
+        let mut items = vec![self.target()?];
+        while self.symbol(',') {
+            if self.peek() == Some(&Token::Word("in".into())) {
+                break;
+            }
+            items.push(self.target()?);
+        }
+        let target = match items.len() {
+            1 => items.remove(0),
+            _ => Target::Tuple(items),
+        };
+        if !self.keyword("in") {
+            return Err("expected `in` after the for loop variable".into());
+        }
+        let pair = matches!(&target, Target::Tuple(items) if items.len() == 2);
+        let source = self.source(pair, inline)?;
+        Self::loop_fits(&target, &source)?;
+        Ok((target, source))
+    }
+    /// 循环变量的个数对不对：能在解析时看出来的在这里报，位置正好是 for 这一行。
+    fn loop_fits(target: &Target, source: &Source) -> Result<(), String> {
+        match (target, source) {
+            (Target::Tuple(_), Source::Range(..)) => {
+                Err("a range has one loop variable: for i in range(n)".into())
+            }
+            (Target::Tuple(items), Source::Zip(sources)) => {
+                if items.len() != sources.len() {
+                    return Err(format!(
+                        "zip gives {} values at a time, but the loop has {} variables",
+                        sources.len(),
+                        items.len()
+                    ));
+                }
+                items
+                    .iter()
+                    .zip(sources)
+                    .try_for_each(|(item, source)| Self::loop_fits(item, source))
+            }
+            (Target::Tuple(items), Source::Enumerate(inner, _)) => match items.as_slice() {
+                [_, item] => Self::loop_fits(item, inner),
+                _ => Err(format!(
+                    "enumerate gives an index and a value, but the loop has {} variables; write for i, x in enumerate(xs)",
+                    items.len()
+                )),
+            },
+            (target, Source::Reversed(inner, _)) => Self::loop_fits(target, inner),
+            _ => Ok(()),
+        }
+    }
+    fn target(&mut self) -> Result<Target, String> {
+        if self.symbol('(') {
+            let mut items = vec![self.target()?];
+            while !self.symbol(')') {
+                self.expect(',')?;
+                if self.symbol(')') {
+                    break;
+                }
+                items.push(self.target()?);
+            }
+            return Ok(match items.len() {
+                1 => items.remove(0),
+                _ => Target::Tuple(items),
+            });
+        }
+        let name = self.word()?;
+        // `_` 是不用的值，可以出现好几次：各给一个隐藏的名字。
+        Ok(Target::Name(match name.as_str() {
+            "_" => self.hidden("_"),
+            _ => name,
+        }))
+    }
+    /// 路径 `xs`、`self.items` 后面就是来源的结尾：返回路径和它占的记号数。
+    fn plain_path(&self, inline: bool) -> Option<(String, usize)> {
+        let mut at = self.position;
+        let Some(Token::Word(first)) = self.tokens.get(at) else {
+            return None;
+        };
+        let mut path = first.clone();
+        at += 1;
+        while self.tokens.get(at) == Some(&Token::Symbol('.')) {
+            let (Some(Token::Word(field)) | Some(Token::Number(field))) = self.tokens.get(at + 1)
+            else {
+                return None;
+            };
+            path.push('.');
+            path.push_str(field);
+            at += 2;
+        }
+        let ends = match self.tokens.get(at) {
+            None | Some(Token::Newline | Token::Symbol(':' | ',' | ')' | ']' | '}')) => true,
+            Some(Token::Word(word)) => inline && (word == "for" || word == "if"),
+            _ => false,
+        };
+        ends.then_some((path, at - self.position))
+    }
+    /// `in` 后面的来源。`pair` 是有两个循环变量，`inline` 是在推导式里（后面的 `if` 是筛选条件）。
+    fn source(&mut self, pair: bool, inline: bool) -> Result<Source, String> {
+        if self.lazy_follows() {
+            let name = self.word()?;
+            self.take();
+            if name == "range" {
+                let mut args = self.arguments()?;
+                if args.is_empty()
+                    || args.len() > 3
+                    || args.iter().any(|a| keyword_arg(a).is_some())
+                {
+                    return Err(RANGE_USAGE.into());
+                }
+                let step = (args.len() == 3).then(|| args.remove(2));
+                let to = args.pop().expect("checked count");
+                let from = args.pop().unwrap_or(Expr::Int(0));
+                return Ok(Source::Range(from, to, step));
+            }
+            if name == "zip" {
+                let mut sources = Vec::new();
+                while !self.symbol(')') {
+                    sources.push(self.source(false, false)?);
+                    if self.symbol(')') {
+                        break;
+                    }
+                    self.expect(',')?;
+                }
+                if sources.len() < 2 {
+                    return Err("zip takes two or more lists, such as zip(names, ages)".into());
+                }
+                return Ok(Source::Zip(sources));
+            }
+            let inner = self.source(false, false)?;
+            if name == "reversed" {
+                self.expect(')')?;
+                return Ok(Source::Reversed(Box::new(inner), None));
+            }
+            let mut start = Expr::Int(0);
+            if self.symbol(',') {
+                if self.peek() == Some(&Token::Word("start".into()))
+                    && self.tokens.get(self.position + 1) == Some(&Token::Symbol('='))
+                {
+                    self.position += 2;
+                }
+                start = self.expr()?;
+            }
+            self.expect(')')?;
+            return Ok(Source::Enumerate(Box::new(inner), start));
+        }
+        let borrowed = self.symbol('&');
+        let mutable = borrowed && self.keyword("mut");
+        if let Some((path, width)) = self.plain_path(inline) {
+            self.position += width;
+            return Ok(Source::Path(path, mutable));
+        }
+        if mutable {
+            return Err("for x in &mut ... needs a list or map variable".into());
+        }
+        let start = if inline {
+            self.binary(0)?
+        } else {
+            self.expr()?
+        };
+        if self.symbol('.') {
+            self.expect('.')?;
+            return Ok(Source::Range(start, self.binary(0)?, None));
+        }
+        let start = match start {
+            Expr::Call(call, args) if pair && args.is_empty() && call.ends_with(".items") => {
+                let path = call.trim_end_matches(".items").to_owned();
+                return Ok(Source::Items(Box::new(Source::Path(path, false))));
+            }
+            Expr::ElementMethod(path, index, field, method, args)
+                if pair && args.is_empty() && method == "items" =>
+            {
+                let dict = Expr::BorrowIndex(path, index, field, false);
+                return Ok(Source::Items(Box::new(Source::Value(dict))));
+            }
+            Expr::Chain(dict, method, args) if pair && args.is_empty() && method == "items" => {
+                return Ok(Source::Items(Box::new(Source::Value(*dict))));
+            }
+            other => other,
+        };
+        Ok(Source::Value(match start {
+            // `for x in graph[node]:`：借用那个元素，不复制。
+            Expr::Index(path, index) => Expr::BorrowIndex(path, index, String::new(), false),
+            Expr::IndexField(path, index, field) => Expr::BorrowIndex(path, index, field, false),
+            value => value,
+        }))
+    }
+    /// 拼出循环。循环前要先算好的隐藏变量放进 `before`。
+    fn walk(
+        &mut self,
+        target: Target,
+        source: Source,
+        mut body: Block,
+        at: SourcePosition,
+        before: &mut Vec<Instruction>,
+    ) -> Result<Instruction, String> {
+        // 循环体开头要先声明的变量。
+        let mut first = Vec::new();
+        let head = |first: Vec<Instruction>, body: &mut Block| -> Block {
+            first
+                .into_iter()
+                .map(|instruction| (instruction, at))
+                .chain(std::mem::take(body))
+                .collect()
+        };
+        Ok(match (target, source) {
+            (target, Source::Value(value)) => {
+                let hidden = self.hidden("for");
+                before.push(Instruction::Let(hidden.clone(), false, None, value));
+                return self.walk(target, Source::Path(hidden, false), body, at, before);
+            }
+            (Target::Name(name), Source::Path(path, mutable)) => {
+                Instruction::Each(name, None, path, mutable, Walk::Each, body)
+            }
+            (Target::Name(name), Source::Range(from, to, None)) => {
+                Instruction::For(name, from, to, body)
+            }
+            (Target::Tuple(mut items), Source::Path(path, mutable)) if items.len() == 2 => {
+                let second = items.pop().expect("two names");
+                let name = items.pop().expect("two names");
+                if let (Target::Name(name), Target::Name(second)) = (&name, &second) {
+                    return Ok(Instruction::Each(
+                        name.clone(),
+                        Some(second.clone()),
+                        path,
+                        mutable,
+                        Walk::Each,
+                        body,
+                    ));
+                }
+                let name = self.named(name, &mut first);
+                let second = self.named(second, &mut first);
+                let body = head(first, &mut body);
+                Instruction::Each(name, Some(second), path, mutable, Walk::Each, body)
+            }
+            (target @ Target::Tuple(_), Source::Path(path, false)) => {
+                let item = self.named(target, &mut first);
+                let body = head(first, &mut body);
+                Instruction::Each(item, None, path, false, Walk::Each, body)
+            }
+            (Target::Tuple(mut items), Source::Items(dict)) => {
+                let path = match *dict {
+                    Source::Path(path, _) => path,
+                    Source::Value(value) => {
+                        let hidden = self.hidden("for");
+                        before.push(Instruction::Let(hidden.clone(), false, None, value));
+                        hidden
+                    }
+                    _ => unreachable!("a path or a value"),
+                };
+                let value = items.pop().expect("two names");
+                let key = items.pop().expect("two names");
+                let key = self.named(key, &mut first);
+                let value = self.named(value, &mut first);
+                let body = head(first, &mut body);
+                Instruction::Each(key, Some(value), path, false, Walk::Items, body)
+            }
+            (Target::Tuple(mut items), Source::Enumerate(inner, start))
+                if items.len() == 2 && matches!(*inner, Source::Path(..) | Source::Value(_)) =>
+            {
+                let item = items.pop().expect("two names");
+                let index = self.named(items.pop().expect("two names"), &mut first);
+                let item = self.named(item, &mut first);
+                let (path, mutable) = match *inner {
+                    Source::Path(path, mutable) => (path, mutable),
+                    Source::Value(value) => {
+                        let hidden = self.hidden("for");
+                        before.push(Instruction::Let(hidden.clone(), false, None, value));
+                        (hidden, false)
+                    }
+                    _ => unreachable!("guarded"),
+                };
+                let start = self.fixed(start, before);
+                let mut counted = index.clone();
+                if !matches!(start, Expr::Int(0)) {
+                    counted = self.hidden("i");
+                    let from = Expr::Variable(counted.clone());
+                    let sum = Expr::Binary("+".into(), Box::new(from), Box::new(start));
+                    first.insert(0, Instruction::Let(index, false, None, sum));
+                }
+                let body = head(first, &mut body);
+                Instruction::Each(counted, Some(item), path, mutable, Walk::Enumerate, body)
+            }
+            // `for p in enumerate(xs)`、`list(enumerate(s))`：每一步拼出 (序号, 值)。
+            (Target::Name(name), Source::Enumerate(inner, start))
+                if matches!(*inner, Source::Path(..) | Source::Value(_)) =>
+            {
+                let (index, item) = (self.hidden("i"), self.hidden("x"));
+                let copied = Expr::Call("$copy".into(), vec![Expr::Variable(item.clone())]);
+                let pair = Expr::Tuple(vec![Expr::Variable(index.clone()), copied]);
+                body.insert(0, (Instruction::Let(name, false, None, pair), at));
+                let target = Target::Tuple(vec![Target::Name(index), Target::Name(item)]);
+                return self.walk(target, Source::Enumerate(inner, start), body, at, before);
+            }
+            // 其余的按下标走：先算出一共几个，再在循环体开头取出各项。
+            (target, mut source) => {
+                let count = self.count(&mut source, before)?;
+                let step = self.hidden("k");
+                self.bind(target, &source, Expr::Variable(step.clone()), &mut first)?;
+                let body = head(first, &mut body);
+                Instruction::For(step, Expr::Int(0), count, body)
+            }
+        })
+    }
+    /// 循环变量的名字；要拆开的 `(a, b)` 先用一个隐藏变量接住，再在循环体开头拆。
+    fn named(&mut self, target: Target, first: &mut Vec<Instruction>) -> String {
+        match target {
+            Target::Name(name) => name,
+            Target::Tuple(items) => {
+                let hidden = self.hidden("item");
+                self.unpack(items, &hidden, first);
+                hidden
+            }
+        }
+    }
+    fn unpack(&mut self, items: Vec<Target>, path: &str, first: &mut Vec<Instruction>) {
+        let mut inner = Vec::new();
+        let names = items
+            .into_iter()
+            .map(|item| self.named(item, &mut inner))
+            .collect();
+        first.push(Instruction::Unpack(
+            names,
+            false,
+            Expr::Borrow(path.into(), false),
+        ));
+        first.extend(inner);
+    }
+    /// 只在循环前求一次的值：字面量照用，其他的先存进隐藏变量。
+    fn fixed(&mut self, value: Expr, before: &mut Vec<Instruction>) -> Expr {
+        if matches!(value, Expr::Int(_)) {
+            return value;
+        }
+        let hidden = self.hidden("from");
+        before.push(Instruction::Let(hidden.clone(), false, None, value));
+        Expr::Variable(hidden)
+    }
+    /// 来源一共有几个值；要先算好的东西放进 `before`，`source` 换成引用它们的样子。
+    fn count(
+        &mut self,
+        source: &mut Source,
+        before: &mut Vec<Instruction>,
+    ) -> Result<Expr, String> {
+        // 列表常量没有地址可借：同别的值一样先存进隐藏变量。
+        if let Source::Path(path, _) = source {
+            if self.constants.contains_key(path.as_str()) {
+                *source = Source::Value(Expr::Variable(path.clone()));
+            }
+        }
+        Ok(match source {
+            Source::Value(value) => {
+                let hidden = self.hidden("for");
+                let value = std::mem::replace(value, Expr::Bool(false));
+                before.push(Instruction::Let(hidden.clone(), false, None, value));
+                *source = Source::Path(hidden.clone(), false);
+                Expr::Method(hidden, "len".into(), Vec::new())
+            }
+            Source::Path(path, _) => Expr::Method(path.clone(), "len".into(), Vec::new()),
+            Source::Range(from, to, step) => {
+                let mut fix = |value: &mut Expr| {
+                    let taken = std::mem::replace(value, Expr::Bool(false));
+                    *value = self.fixed(taken, before);
+                    value.clone()
+                };
+                let args = vec![
+                    fix(from),
+                    fix(to),
+                    step.as_mut().map_or(Expr::Int(1), &mut fix),
+                ];
+                Expr::Call("$range_count".into(), args)
+            }
+            Source::Enumerate(inner, start) => {
+                let taken = std::mem::replace(start, Expr::Bool(false));
+                *start = self.fixed(taken, before);
+                self.count(inner, before)?
+            }
+            Source::Zip(sources) => {
+                let mut counts = Vec::new();
+                for source in sources {
+                    counts.push(self.count(source, before)?);
+                }
+                counts
+                    .into_iter()
+                    .reduce(|a, b| Expr::Call("$min".into(), vec![a, b]))
+                    .expect("two or more")
+            }
+            Source::Reversed(inner, length) => {
+                let count = self.count(inner, before)?;
+                let count = self.fixed(count, before);
+                *length = Some(count.clone());
+                count
+            }
+            Source::Items(_) => unreachable!("only a whole loop walks items() directly"),
+        })
+    }
+    /// 循环体开头：把来源的第 `step` 个值绑定到循环变量上。
+    fn bind(
+        &mut self,
+        target: Target,
+        source: &Source,
+        step: Expr,
+        first: &mut Vec<Instruction>,
+    ) -> Result<(), String> {
+        match (target, source) {
+            (Target::Name(name), Source::Path(path, _)) => {
+                let item = Expr::BorrowIndex(path.clone(), Box::new(step), String::new(), false);
+                first.push(Instruction::Let(name, false, None, item));
+            }
+            (Target::Tuple(items), Source::Path(..)) => {
+                let hidden = self.hidden("item");
+                self.bind(Target::Name(hidden.clone()), source, step, first)?;
+                self.unpack(items, &hidden, first);
+            }
+            (Target::Tuple(items), Source::Enumerate(inner, start)) if items.len() == 2 => {
+                let mut items = items.into_iter();
+                let index = self.named(items.next().expect("two names"), first);
+                let sum = added(start.clone(), step.clone());
+                first.push(Instruction::Let(index, false, None, sum));
+                self.bind(items.next().expect("two names"), inner, step, first)?;
+            }
+            (Target::Tuple(items), Source::Zip(sources)) => {
+                for (item, source) in items.into_iter().zip(sources) {
+                    self.bind(item, source, step.clone(), first)?;
+                }
+            }
+            (target, Source::Reversed(inner, length)) => {
+                let last = Expr::Binary(
+                    "-".into(),
+                    Box::new(length.clone().expect("counted")),
+                    Box::new(Expr::Int(1)),
+                );
+                let hidden = self.hidden("k");
+                let at = Expr::Binary("-".into(), Box::new(last), Box::new(step));
+                first.push(Instruction::Let(hidden.clone(), false, None, at));
+                self.bind(target, inner, Expr::Variable(hidden), first)?;
+            }
+            (Target::Name(name), source) => {
+                let value = item_value(source, step);
+                first.push(Instruction::Let(name, false, None, value));
+            }
+            (Target::Tuple(_), _) => unreachable!("checked by loop_fits"),
+        }
+        Ok(())
+    }
+    /// 推导式从 `for` 开始的部分；`values` 是前面的值（字典是键和值）。
+    fn comprehension(
+        &mut self,
+        kind: Collect,
+        values: Vec<Expr>,
+        at: SourcePosition,
+    ) -> Result<Expr, String> {
+        enum Clause {
+            For(Target, Box<Source>),
+            If(Expr),
+        }
+        let mut clauses = Vec::new();
+        loop {
+            self.newlines();
+            if self.keyword("for") {
+                let (target, source) = self.loop_head(true)?;
+                clauses.push(Clause::For(target, Box::new(source)));
+            } else if self.keyword("if") {
+                clauses.push(Clause::If(self.binary(0)?));
+            } else {
+                break;
+            }
+        }
+        let mut body = vec![(Instruction::Call(Expr::Call(EMIT.into(), values)), at)];
+        for clause in clauses.into_iter().rev() {
+            body = match clause {
+                Clause::If(condition) => vec![(Instruction::If(condition, body, Vec::new()), at)],
+                Clause::For(target, source) => {
+                    let mut before = Vec::new();
+                    let looped = self.walk(target, *source, body, at, &mut before)?;
+                    before.push(looped);
+                    before.into_iter().map(|i| (i, at)).collect()
+                }
+            };
+        }
+        let name = self.hidden("out");
+        Ok(Expr::Collect(kind, name, body))
+    }
+    /// 把一个来源的值全部收进列表：`list(zip(a, b))`、当实参的 `reversed(xs)`。
+    fn stored(
+        &mut self,
+        kind: Collect,
+        source: Source,
+        at: SourcePosition,
+    ) -> Result<Expr, String> {
+        let (target, values) = if kind == Collect::Map {
+            let (key, value) = (self.hidden("key"), self.hidden("value"));
+            (
+                Target::Tuple(vec![Target::Name(key.clone()), Target::Name(value.clone())]),
+                vec![Expr::Variable(key), Expr::Variable(value)],
+            )
+        } else {
+            let item = self.hidden("x");
+            (Target::Name(item.clone()), vec![Expr::Variable(item)])
+        };
+        Self::loop_fits(&target, &source).map_err(|_| {
+            "dict takes pairs, such as dict(a=1, b=2) or dict(zip(keys, values))".to_owned()
+        })?;
+        let body = vec![(Instruction::Call(Expr::Call(EMIT.into(), values)), at)];
+        let mut before = Vec::new();
+        let looped = self.walk(target, source, body, at, &mut before)?;
+        before.push(looped);
+        let body = before.into_iter().map(|i| (i, at)).collect();
+        let name = self.hidden("out");
+        Ok(Expr::Collect(kind, name, body))
+    }
+    /// `list(...)`、`set(...)`、`dict(...)`、`any(...)`、`all(...)`，左括号已经读掉。
+    fn gathered(&mut self, name: &str) -> Result<Expr, String> {
+        let at = self.at();
+        let kind = match name {
+            "list" => Collect::List,
+            "set" => Collect::Set,
+            "dict" => Collect::Map,
+            "any" => Collect::Any,
+            _ => Collect::All,
+        };
+        if self.symbol(')') {
+            return match kind {
+                Collect::List => Ok(Expr::Array(Vec::new())),
+                Collect::Set | Collect::Map => Ok(Expr::MapLit(Vec::new())),
+                _ => Err(format!(
+                    "{name} takes a list, such as {name}(x > 0 for x in xs)"
+                )),
+            };
+        }
+        // `dict(a=1, b=2)`。
+        if kind == Collect::Map
+            && matches!(self.peek(), Some(Token::Word(_)))
+            && self.tokens.get(self.position + 1) == Some(&Token::Symbol('='))
+        {
+            let entries = self
+                .arguments()?
+                .iter()
+                .map(|arg| {
+                    keyword_arg(arg)
+                        .map(|(key, value)| (Expr::Text(key.into()), value.clone()))
+                        .ok_or(
+                            "dict takes pairs, such as dict(a=1, b=2) or dict(zip(keys, values))",
+                        )
+                })
+                .collect::<Result<_, _>>()?;
+            return Ok(Expr::MapLit(entries));
+        }
+        let value = if self.generator_ahead() {
+            let value = self.expr()?;
+            let values = match (kind, value) {
+                (Collect::Map, Expr::Tuple(pair)) if pair.len() == 2 => pair,
+                (Collect::Map, _) => {
+                    return Err(
+                        "dict takes pairs, such as dict((x, f(x)) for x in xs) or {x: f(x) for x in xs}"
+                            .into(),
+                    )
+                }
+                (_, value) => vec![value],
+            };
+            self.comprehension(kind, values, at)?
+        } else {
+            let source = self.source(false, false)?;
+            self.stored(kind, source, at)?
+        };
+        if self.symbol(',') && self.peek() != Some(&Token::Symbol(')')) {
+            return Err(format!("{name} takes one argument"));
+        }
+        self.expect(')')?;
+        Ok(value)
+    }
+    /// 到这一层的右括号之前有没有 `for`：实参是 `f(x) for x in xs`。
+    fn generator_ahead(&self) -> bool {
+        let mut depth = 0;
+        for token in &self.tokens[self.position..] {
+            match token {
+                Token::Symbol('(' | '[' | '{') => depth += 1,
+                Token::Symbol(')' | ']' | '}') if depth == 0 => return false,
+                Token::Symbol(')' | ']' | '}') => depth -= 1,
+                Token::Word(word) if depth == 0 && word == "for" => return true,
+                _ => {}
+            }
+        }
+        false
     }
     /// 调用点处的显式类型实参 `[T, U]`（后面必须紧跟 `(` 才是 `f[T](...)`，否则回退成下标/切片）。
     fn try_call_type_args(&mut self) -> Option<Vec<Type>> {
@@ -6865,7 +7872,19 @@ impl Parser {
                     continue;
                 }
             }
-            args.push(self.expr()?);
+            let at = self.at();
+            // `sorted(zip(a, b))`、`sum(range(n))`：一次给一个值的内置函数当实参时先收成列表。
+            if self.lazy_follows() {
+                let source = self.source(false, false)?;
+                args.push(self.stored(Collect::List, source, at)?);
+            } else {
+                let value = self.expr()?;
+                // `sum(x * x for x in xs)`：同样先收成列表。
+                args.push(match self.for_follows() {
+                    true => self.comprehension(Collect::List, vec![value], at)?,
+                    false => value,
+                });
+            }
             if self.symbol(')') {
                 break;
             }
@@ -6964,7 +7983,7 @@ impl Parser {
                         explicit: BTreeSet::new(),
                         flat: false,
                         pending: Vec::new(),
-                        temps: 0,
+                        temps: self.temps,
                         type_params: self.type_params.clone(),
                         owner_generics: Vec::new(),
                         text: Vec::new(),
@@ -6974,6 +7993,7 @@ impl Parser {
                         suspects: Vec::new(),
                         unprefixed: Vec::new(),
                         mentions: BTreeSet::new(),
+                        own: self.own.clone(),
                     };
                     let expr = inner
                         .expr()
@@ -6983,6 +8003,7 @@ impl Parser {
                             "unsupported interpolation {{{source}}}: expected one expression"
                         ));
                     }
+                    self.temps = inner.temps;
                     self.type_names.extend(inner.type_names);
                     self.mentions
                         .extend(inner.mentions.into_iter().map(|(_, name)| (line, name)));
@@ -7068,83 +8089,13 @@ impl Parser {
             let nested = self.suite(imports, result, "while")?;
             Instruction::While(condition, nested)
         } else if self.keyword("for") {
-            let local = self.word()?;
-            let second = if self.symbol(',') {
-                Some(self.word()?)
-            } else {
-                None
-            };
-            if !self.keyword("in") {
-                return Err("expected `in` after the for loop variable".into());
-            }
-            // `for x in xs:` 与 `for x in &xs:` 相同：只借用，不移走（Python 的写法）。
-            let bare = {
-                let mut at = self.position;
-                let mut path = matches!(self.tokens.get(at), Some(Token::Word(_)));
-                at += 1;
-                while path && self.tokens.get(at) == Some(&Token::Symbol('.')) {
-                    path = matches!(self.tokens.get(at + 1), Some(Token::Word(_)));
-                    at += 2;
-                }
-                path && self.tokens.get(at) == Some(&Token::Symbol(':'))
-            };
-            if bare || self.symbol('&') {
-                let mutable = !bare && self.keyword("mut");
-                let mut path = self.word()?;
-                while self.symbol('.') {
-                    path.push('.');
-                    path.push_str(&self.word()?);
-                }
-                let nested = self.suite(imports, result, "for")?;
-                Instruction::Each(local, second, path, mutable, nested)
-            } else {
-                let start = self.expr()?;
-                // Python 的 `for i in range(n)`、`range(a, b)`：就是区间循环。
-                if let Expr::Call(name, args) = &start {
-                    if name == "range" && self.peek() == Some(&Token::Symbol(':')) {
-                        let (from, to) = match args.as_slice() {
-                            [to] => (Expr::Int(0), to.clone()),
-                            [from, to] => (from.clone(), to.clone()),
-                            _ => {
-                                return Err(
-                                    "range takes one or two arguments, such as range(n) or range(a, b); for a step, use while"
-                                        .into(),
-                                )
-                            }
-                        };
-                        if second.is_some() {
-                            return Err("a range has one loop variable: for i in range(n)".into());
-                        }
-                        let nested = self.suite(imports, result, "for")?;
-                        return Ok(Some(Instruction::For(local, from, to, nested)));
-                    }
-                }
-                // `for name in fs.list(dir)?:`：遍历一个值（调用结果、字面量）。先把它存进隐藏变量，
-                // 循环借用那个变量；值在循环前求一次。
-                if self.peek() == Some(&Token::Symbol(':')) {
-                    let hidden = format!("$for{}", self.temps);
-                    self.temps += 1;
-                    let nested = self.suite(imports, result, "for")?;
-                    // 循环体先解析完再登记，免得被循环体里的第一条语句拿走。
-                    self.pending
-                        .push(Instruction::Let(hidden.clone(), false, None, start));
-                    return Ok(Some(Instruction::Each(
-                        local, second, hidden, false, nested,
-                    )));
-                }
-                if second.is_some() {
-                    return Err(
-                        "two loop variables need a list or map: for i, x in items or for k, v in m"
-                            .into(),
-                    );
-                }
-                if !(self.symbol('.') && self.symbol('.')) {
-                    return Err("expected `..` in for range: for name in start..end, or iterate a list with for x in items".into());
-                }
-                let end = self.expr()?;
-                let nested = self.suite(imports, result, "for")?;
-                Instruction::For(local, start, end, nested)
-            }
+            let (target, source) = self.loop_head(false)?;
+            let nested = self.suite(imports, result, "for")?;
+            // 循环体先解析完再登记隐藏变量，免得被循环体里的第一条语句拿走。
+            let mut before = Vec::new();
+            let looped = self.walk(target, source, nested, position, &mut before)?;
+            self.pending.extend(before);
+            looped
         } else if self.peek() == Some(&Token::Word("fn".into()))
             && matches!(self.tokens.get(self.position + 1), Some(Token::Word(_)))
         {
@@ -7197,6 +8148,16 @@ impl Parser {
                 return Ok(Some(Instruction::Unpack(names, mutable, self.expr()?)));
             }
             let local = self.word()?;
+            // `let a, b = f()`、`let a, b = 1, 2`：同 `let (a, b) = ...`。
+            if self.symbol(',') {
+                let mut names = vec![local, self.word()?];
+                while self.symbol(',') {
+                    names.push(self.word()?);
+                }
+                self.expect('=')?;
+                let value = self.values()?;
+                return Ok(Some(Instruction::Unpack(names, mutable, value)));
+            }
             let annotation = if self.symbol(':') {
                 Some(self.ty()?)
             } else {
@@ -7216,7 +8177,7 @@ impl Parser {
             ) {
                 None
             } else {
-                Some(self.expr()?)
+                Some(self.values()?)
             };
             self.explicit.insert(position);
             Instruction::Return(expr)
@@ -7777,11 +8738,29 @@ fn literal(text: &str) -> Result<Expr, String> {
     Ok(Expr::Format(segments))
 }
 
+/// 顶层 `fn 名字` 的名字。
+fn own_functions(tokens: &[Token]) -> BTreeSet<String> {
+    let mut depth = 0;
+    let mut names = BTreeSet::new();
+    for pair in tokens.windows(2) {
+        match pair {
+            [Token::Indent, _] => depth += 1,
+            [Token::Dedent, _] => depth -= 1,
+            [Token::Word(word), Token::Word(name)] if depth == 0 && word == "fn" => {
+                names.insert(name.clone());
+            }
+            _ => {}
+        }
+    }
+    names
+}
+
 pub fn parse(source: &str) -> Result<Module, String> {
     let (tokens, lines, flat) = lex(source)?;
     let mentions = mentions(&tokens)
         .map(|(at, name)| (lines[at].0, name.clone()))
         .collect();
+    let own = own_functions(&tokens);
     let mut p = Parser {
         tokens,
         lines,
@@ -7803,6 +8782,7 @@ pub fn parse(source: &str) -> Result<Module, String> {
         suspects: Vec::new(),
         unprefixed: Vec::new(),
         mentions,
+        own,
     };
     let result = (|| {
         let mut module = Module {
@@ -8330,7 +9310,7 @@ pub fn encode(module: &Module) -> Vec<u8> {
         .map(|(name, constant)| (name, constant.public, &constant.value))
         .collect();
     format!(
-        "ZAM-IR-39\n{declarations:?}\n{constants:?}\n{:?}\n{:?}\n{:?}\n",
+        "ZAM-IR-41\n{declarations:?}\n{constants:?}\n{:?}\n{:?}\n{:?}\n",
         module.type_names, module.imports, module.functions
     )
     .into_bytes()
@@ -9505,6 +10485,27 @@ impl<'a> Checker<'a> {
                 let element = Expr::BorrowIndex(path.clone(), index.clone(), field.clone(), false);
                 return Ok(Some(copy_of(element)));
             }
+            Expr::Method(path, method, args) if method == "items" && args.is_empty() => {
+                if let Ok((_, ty)) = self.place(path) {
+                    if let Some(value) = map_value(ty) {
+                        return Ok(Some(items_of(Ok(path.clone()), value, self.position)));
+                    }
+                }
+            }
+            Expr::ElementMethod(path, index, field, method, args)
+                if method == "items" && args.is_empty() =>
+            {
+                if let Some(value) = self.element(path, field).ok().and_then(|e| map_value(e.1)) {
+                    let element =
+                        Expr::BorrowIndex(path.clone(), index.clone(), field.clone(), false);
+                    return Ok(Some(items_of(Err(element), value, self.position)));
+                }
+            }
+            Expr::Chain(dict, method, args) if method == "items" && args.is_empty() => {
+                if let Some(value) = self.ty(dict).ok().and_then(map_value) {
+                    return Ok(Some(items_of(Err((**dict).clone()), value, self.position)));
+                }
+            }
             _ => {}
         }
         if let Some(call) = self.bytes_call(expr) {
@@ -9651,6 +10652,10 @@ impl<'a> Checker<'a> {
                 ),
                 _ => Err("index requires an array, list or map".into()),
             },
+            Expr::Collect(kind, _, body) => {
+                let types = self.fork().emitted(body)?;
+                collect_type(*kind, &types)
+            }
             Expr::SetLit(items) => match self.ty(&items[0])? {
                 Type::Int => Ok(Type::Map(Elem::Int, SET)),
                 Type::Owned | Type::Shared | Type::Mutable => Ok(Type::Map(Elem::Str, SET)),
@@ -9683,9 +10688,9 @@ impl<'a> Checker<'a> {
             Expr::Tuple(items) => {
                 let mut fields = Vec::new();
                 for item in items {
-                    let ty = self.ty(item)?;
+                    let ty = tuple_item(self.ty(item)?);
                     if ty.is_reference() || matches!(ty, Type::Unit | Type::ArrayInt(_)) {
-                        return Err("tuples hold owned values; copy borrowed values first, such as string.copy(name)".into());
+                        return Err("tuples hold owned values; copy borrowed values first, such as copy(p)".into());
                     }
                     fields.push(ty);
                 }
@@ -10601,6 +11606,7 @@ impl<'a> Checker<'a> {
                 if !expected.is_reference() {
                     return Err("borrow escape: references only belong in call arguments".into());
                 }
+                self.stepped(path, index)?;
                 let (key, target) = self.element(path, field)?;
                 let Some(borrowed) = borrow_of(target, *mutable) else {
                     return Err("scalar references are not supported".into());
@@ -10757,7 +11763,10 @@ impl<'a> Checker<'a> {
                 }
                 match ty {
                     Type::Owned | Type::Record(_) | Type::List(_) | Type::Map(_, _) => {}
-                    Type::Int | Type::Float | Type::Bool if self.generic => {
+                    Type::Int | Type::Float | Type::Bool
+                        if self.generic
+                            || hidden_item(arg) =>
+                    {
                         if expected != ty {
                             return Err("type mismatch: copy returns a value of the borrowed type".into());
                         }
@@ -10980,6 +11989,7 @@ impl<'a> Checker<'a> {
                 }
                 Ok(())
             }
+            Expr::Collect(..) => self.collect(expr, expected, loans),
             Expr::Borrow(_, _) => {
                 Err("borrow escape: references only belong in call arguments".into())
             }
@@ -11196,18 +12206,180 @@ impl<'a> Checker<'a> {
         }
         Ok(())
     }
-    /// `let x = &place` 的类型：被借用的值的只读借用（数字与布尔不能借用）。
+    /// `let x = &place` 的类型：被借用的值的只读借用；数字与布尔按值读，类型就是它自己。
     fn local_borrow(&self, expr: &Expr) -> Result<Type, String> {
         let owned = match expr {
             Expr::Borrow(path, _) => self.place(path)?.1,
-            Expr::BorrowIndex(path, _, field, _) => self.element(path, field)?.1,
+            Expr::BorrowIndex(path, index, field, _) => {
+                self.stepped(path, index)?;
+                self.element(path, field)?.1
+            }
             _ => unreachable!("borrow expression"),
         };
         let owned = owned.borrowable().map_or(owned, |(owned, _)| owned);
-        borrow_of(owned, false).ok_or_else(|| {
-            "scalar references are not supported; copy the number instead, such as let n = xs[i]"
-                .to_owned()
+        Ok(borrow_of(owned, false).unwrap_or(owned))
+    }
+    /// `zip(a, b)`、`reversed(xs)` 按下标取元素（下标是隐藏变量 `$kN`），所以只收列表：
+    /// 字典的 `m[0]` 是按键取，字符串没有下标。
+    fn stepped(&self, path: &str, index: &Expr) -> Result<(), String> {
+        if hidden_step(index) && !matches!(self.place(path)?.1.container(), Some(Type::List(_))) {
+            return Err("type mismatch: zip and reversed walk lists; for a string, a set or a dict write list(...) around it, such as zip(list(s), xs)".into());
+        }
+        Ok(())
+    }
+    /// `let local = expr` 里值的类型。`for n in [3, 1, 2]:` 的隐藏变量是列表，元素类型看第一项。
+    fn let_type(&self, local: &str, expr: &Expr) -> Result<Type, String> {
+        if matches!(
+            expr,
+            Expr::Borrow(_, false) | Expr::BorrowIndex(_, _, _, false)
+        ) {
+            return self.local_borrow(expr);
+        }
+        match loop_list(local, expr) {
+            Some(first) => Ok(Type::List(
+                elem_from(literal_list(self.ty(first)?, first))
+                    .ok_or("unsupported list element type in for loop")?,
+            )),
+            None => self.ty(expr),
+        }
+    }
+    /// `for` 走的容器：列表、字典、集合；字符串当成字符的列表。`m.items()` 里的 m 是用户自己的
+    /// 结构体时返回 None，这时调用它的 items 方法。
+    fn walked(&self, path: &str, walk: Walk) -> Result<Option<Type>, String> {
+        let (_, ty) = self.place(path)?;
+        if walk == Walk::Items {
+            return Ok(map_value(ty).and(ty.container()));
+        }
+        if is_string(ty) {
+            return Ok(Some(Type::List(Elem::Str)));
+        }
+        ty.container().map(Some).ok_or_else(|| {
+            if path.starts_with("$for") {
+                "type mismatch: for x in VALUE needs a list or map; to count, write a range such as for i in range(n)".to_owned()
+            } else if ty == Type::Int {
+                format!("type mismatch: {path} is not a list or map; to count, write for i in range({path})")
+            } else {
+                format!("type mismatch: {path} is not a list or map")
+            }
         })
+    }
+    /// 循环结束：循环前的隐藏变量不再借用这些变量。
+    fn thaw(&mut self, roots: &mut Vec<String>) {
+        for root in roots.drain(..) {
+            if let Some(at) = self.frozen.iter().rposition(|name| *name == root) {
+                self.frozen.remove(at);
+            }
+        }
+    }
+    /// 推导式里 `$emit` 的各个值的类型：沿着循环往里走，边走边登记循环变量。
+    fn emitted(&mut self, body: &Block) -> Result<Vec<Type>, String> {
+        let bind = |checker: &mut Self, name: &str, ty: Type| {
+            checker.locals.insert(
+                name.to_owned(),
+                Binding {
+                    ty,
+                    mutable: false,
+                    live: true,
+                },
+            );
+        };
+        for (instruction, _) in body {
+            match instruction {
+                Instruction::Call(Expr::Call(name, values)) if name == EMIT => {
+                    return values.iter().map(|value| self.ty(value)).collect();
+                }
+                Instruction::Let(name, _, _, value) => {
+                    let ty = self.let_type(name, value)?;
+                    bind(self, name, ty);
+                }
+                Instruction::Unpack(names, _, value) => {
+                    for (name, ty) in names.iter().zip(self.unpacked(value)?) {
+                        bind(self, name, ty);
+                    }
+                }
+                Instruction::If(_, yes, _) => return self.emitted(yes),
+                Instruction::For(name, _, _, nested) => {
+                    bind(self, name, Type::Int);
+                    return self.emitted(nested);
+                }
+                Instruction::Each(first, second, path, mutable, walk, nested) => {
+                    let Some(container) = self.walked(path, *walk)? else {
+                        return self.emitted(&items_call(first, second, path, nested));
+                    };
+                    let names = std::iter::once(first).chain(second);
+                    let types = each_bindings(container, second.is_some(), *mutable, *walk)?;
+                    for (name, (ty, _)) in names.zip(types) {
+                        bind(self, name, ty);
+                    }
+                    return self.emitted(nested);
+                }
+                _ => {}
+            }
+        }
+        Err("a comprehension needs a value".into())
+    }
+    /// `let (a, b) = 值` 里各项的类型；`&t` 的各项是只读借用（数字与布尔按值）。
+    fn unpacked(&self, value: &Expr) -> Result<Vec<Type>, String> {
+        let borrowed = matches!(value, Expr::Borrow(_, false));
+        let ty = if borrowed {
+            self.value_type(value)?
+        } else {
+            self.ty(value)?
+        };
+        let fields = match ty {
+            Type::Record(id) => tuple_fields(id),
+            _ => None,
+        }
+        .ok_or("type mismatch: let (a, b) = ... needs a tuple value")?;
+        Ok(fields
+            .into_iter()
+            .map(|ty| match borrowed {
+                true => borrow_of(ty, false).unwrap_or(ty),
+                false => ty,
+            })
+            .collect())
+    }
+    /// 推导式：展开成代码块检查（它读写的外层变量不能正被同一条语句可变借用）。
+    fn collect(
+        &mut self,
+        expr: &Expr,
+        expected: Type,
+        loans: &BTreeMap<String, Type>,
+    ) -> Result<(), String> {
+        let Expr::Collect(kind, name, body) = expr else {
+            unreachable!("comprehension")
+        };
+        let types = self.fork().emitted(body)?;
+        let found = collect_type(*kind, &types)?;
+        let ty = match collect_fits(*kind, expected) {
+            true => expected,
+            false if found == expected => found,
+            false => return Err(self.mismatch(found, expected)),
+        };
+        let copies: Vec<bool> = types.iter().map(|ty| copied_item(*ty)).collect();
+        let block = collected(*kind, name, ty, &copies, body);
+        let mut roots = BTreeSet::new();
+        block_roots(body, &mut roots);
+        let written = self.written.take();
+        let tail = Expr::Variable(name.clone());
+        let position = self.position;
+        let checked = self.block_tail(&block, self.result, Some((&tail, ty, position)));
+        let wrote = self.written.replace(written);
+        self.written.borrow_mut().extend(wrote.iter().cloned());
+        checked?;
+        self.position = position;
+        site_at(position);
+        for name in roots {
+            let conflict = match loans.get(&name) {
+                Some(Type::Mutable) => true,
+                Some(_) => wrote.contains(&name),
+                None => false,
+            };
+            if conflict {
+                return Err(format!("borrow conflict: {name}"));
+            }
+        }
+        Ok(())
     }
     fn block(&mut self, body: &Block, result: Type) -> Result<bool, String> {
         self.block_tail(body, result, None)
@@ -11224,6 +12396,8 @@ impl<'a> Checker<'a> {
         let outer_frozen = self.frozen.len();
         let mut returned = false;
         let mut terminated = false;
+        // 循环前的隐藏变量（`for x in grid[0]:` 的 `$for0`）借用着的根：循环一结束就解冻。
+        let mut hidden: Vec<String> = Vec::new();
         for (instruction, position) in body {
             self.position = *position;
             site_at(*position);
@@ -11270,8 +12444,13 @@ impl<'a> Checker<'a> {
                     self.expr(condition, Type::Bool, &mut BTreeMap::new())?;
                     returned = false;
                 }
-                Instruction::Each(local, second, path, mutable, nested) => {
-                    // 列表遍历元素（两个名字时先是下标），字典遍历键（两个名字时还有值），都按插入顺序。
+                Instruction::Each(local, second, path, _, Walk::Items, nested)
+                    if self.walked(path, Walk::Items)?.is_none() =>
+                {
+                    returned = self.block(&items_call(local, second, path, nested), result)?;
+                }
+                Instruction::Each(local, second, path, mutable, walk, nested) => {
+                    // 列表遍历元素，字典遍历键（两个名字时还有值），都按插入顺序。
                     // `for ch in s:`：逐个字符（与 Python 相同），按字符串列表的规则绑定；字符串被冻结。
                     let string = self.place(path).is_ok_and(|(_, ty)| is_string(ty));
                     if string && *mutable {
@@ -11287,21 +12466,11 @@ impl<'a> Checker<'a> {
                             &mut loans.clone(),
                         )?;
                     }
-                    let container = if string {
-                        Ok(Type::List(Elem::Str))
-                    } else {
-                        self.container(path, *mutable, &loans)
+                    let container = self.walked(path, *walk)?.expect("guarded");
+                    if !string {
+                        self.container(path, *mutable, &loans)?;
                     }
-                    .map_err(|error| {
-                        if path.starts_with("$for") {
-                            "type mismatch: for x in VALUE needs a list or map; to count, write a range such as for i in 0..n".to_owned()
-                        } else if error.ends_with("is not a list or map") {
-                            format!("{error}; to count, write for i in 0..{path}")
-                        } else {
-                            error
-                        }
-                    })?;
-                    let names = each_bindings(container, second.is_some(), *mutable)?;
+                    let names = each_bindings(container, second.is_some(), *mutable, *walk)?;
                     let bound: Vec<&String> = std::iter::once(local).chain(second).collect();
                     for (name, (ty, assignable)) in bound.iter().zip(names) {
                         if self.locals.contains_key(*name) {
@@ -11336,6 +12505,7 @@ impl<'a> Checker<'a> {
                     for name in bound {
                         self.locals.remove(name);
                     }
+                    self.thaw(&mut hidden);
                     returned = false;
                 }
                 Instruction::Match(scrutinee, arms) => {
@@ -11408,6 +12578,7 @@ impl<'a> Checker<'a> {
                     }
                     self.locals = before;
                     self.locals.remove(local);
+                    self.thaw(&mut hidden);
                     returned = false;
                 }
                 Instruction::Break | Instruction::Continue => {
@@ -11447,8 +12618,28 @@ impl<'a> Checker<'a> {
                             ));
                         }
                         let ty = self.local_borrow(expr)?;
-                        self.expr(expr, ty, &mut loans)?;
                         let root = path.split('.').next().unwrap_or(path).to_owned();
+                        if !ty.is_reference() {
+                            self.expr(&borrowed_value(expr), ty, &mut loans)?;
+                            // `for a, b in zip(xs, ys):`：循环体里不能增删 xs，同 `for a in xs:`。
+                            if matches!(expr, Expr::BorrowIndex(_, index, _, _) if hidden_step(index))
+                            {
+                                self.frozen.push(root);
+                            }
+                            self.locals.insert(
+                                local.clone(),
+                                Binding {
+                                    ty,
+                                    mutable: false,
+                                    live: true,
+                                },
+                            );
+                            continue;
+                        }
+                        self.expr(expr, ty, &mut loans)?;
+                        if local.starts_with("$for") {
+                            hidden.push(root.clone());
+                        }
                         self.frozen.push(root);
                         self.locals.insert(
                             local.clone(),
@@ -11511,14 +12702,9 @@ impl<'a> Checker<'a> {
                         );
                         continue;
                     }
-                    let ty = match (annotation, loop_list(local, expr)) {
-                        (Some(ty), _) => *ty,
-                        // `for n in [3, 1, 2]:` 的隐藏变量是列表，元素类型看第一项。
-                        (None, Some(first)) => Type::List(
-                            elem_from(literal_list(self.ty(first)?, first))
-                                .ok_or("unsupported list element type in for loop")?,
-                        ),
-                        (None, None) => self.ty(expr)?,
+                    let ty = match annotation {
+                        Some(ty) => *ty,
+                        None => self.let_type(local, expr)?,
                     };
                     if ty == Type::Unit {
                         return Err(format!(
@@ -11702,12 +12888,7 @@ impl<'a> Checker<'a> {
                     }
                 }
                 Instruction::Unpack(names, mutable, expr) => {
-                    let ty = self.ty(expr)?;
-                    let fields = match ty {
-                        Type::Record(id) => tuple_fields(id),
-                        _ => None,
-                    }
-                    .ok_or("type mismatch: let (a, b) = ... needs a tuple value")?;
+                    let fields = self.unpacked(expr)?;
                     if fields.len() != names.len() {
                         return Err(format!(
                             "type mismatch: the tuple has {} items, but the pattern names {}",
@@ -11715,7 +12896,14 @@ impl<'a> Checker<'a> {
                             names.len()
                         ));
                     }
-                    self.expr(expr, ty, &mut loans)?;
+                    if let Expr::Borrow(path, false) = expr {
+                        self.binding(path.split('.').next().unwrap_or(path))?;
+                        self.frozen
+                            .push(path.split('.').next().unwrap_or(path).to_owned());
+                    } else {
+                        let ty = self.ty(expr)?;
+                        self.expr(expr, ty, &mut loans)?;
+                    }
                     for (name, field) in names.iter().zip(fields) {
                         if name == "_" {
                             continue;

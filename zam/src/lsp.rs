@@ -463,7 +463,7 @@ const LIST_METHODS: &[&str] = &[
     "min", "max",
 ];
 const MAP_METHODS: &[&str] = &[
-    "len", "contains", "get", "remove", "keys", "values", "clear",
+    "len", "contains", "get", "remove", "keys", "values", "items", "clear",
 ];
 
 #[derive(Clone)]

@@ -11,7 +11,7 @@ fn contact(name: string, email: Option[string] = Option.None, age: Option[i64] =
 
 # 找到时返回下标（自动包成 Some），找不到时返回 None。
 fn find(contacts: &[Contact], name: &string) -> Option[i64]:
-    for i, c in contacts:
+    for i, c in enumerate(contacts):
         if c.name == name:
             return i
 

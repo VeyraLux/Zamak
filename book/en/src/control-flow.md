@@ -117,22 +117,39 @@ fn main():
 55
 ```
 
-A range has no step. To count by twos or count down, use `while`.
-
-## for loops over collections
-
-`for` also walks through lists, maps, and strings. Add a second name to get the position, or the value of a map entry:
+A third number is the step, and a negative step counts down:
 
 ```zamak
 fn main():
-    let fruits: [string] = ["apple", "banana", "cherry"]
+    for i in range(0, 10, 4):
+        print(i)
+    for i in range(3, 0, -1):
+        print(i)
+```
+
+```text
+0
+4
+8
+3
+2
+1
+```
+
+## for loops over collections
+
+`for` also walks through lists, maps, sets, and strings. `enumerate` adds the position, and `items()` gives the keys and values of a map:
+
+```zamak
+fn main():
+    let fruits = ["apple", "banana", "cherry"]
     for fruit in fruits:
-        println(fruit)
-    for i, fruit in fruits:
-        println(f"{i}: {fruit}")
+        print(fruit)
+    for i, fruit in enumerate(fruits):
+        print(f"{i}: {fruit}")
     let stock = {"apple": 5, "banana": 0}
-    for name, count in stock:
-        println(f"{name} -> {count}")
+    for name, count in stock.items():
+        print(f"{name} -> {count}")
 ```
 
 ```text
@@ -144,6 +161,34 @@ cherry
 2: cherry
 apple -> 5
 banana -> 0
+```
+
+`zip` walks two or more lists together and stops at the end of the shortest one. `reversed` goes backwards. When the items are tuples, name their parts in the loop:
+
+```zamak
+fn main():
+    let names = ["Ada", "Linus", "Grace"]
+    let ages = [36, 54]
+    for name, age in zip(names, ages):
+        print(name, age)
+    for i, (name, age) in enumerate(zip(names, ages), start=1):
+        print(i, name, age)
+    for name in reversed(names):
+        print(name)
+    for x, y in [(1, 2), (3, 4)]:
+        print(x + y)
+```
+
+```text
+Ada 36
+Linus 54
+1 Ada 36
+2 Linus 54
+Grace
+Linus
+Ada
+3
+7
 ```
 
 A `for` loop borrows the collection, so you can still use it after the loop. While the loop runs, you can't add or remove elements. [Lists, maps, sets, and tuples](collections.md) shows how to change elements in place with `for x in &mut list`.

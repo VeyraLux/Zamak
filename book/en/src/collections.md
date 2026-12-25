@@ -169,6 +169,51 @@ Nice
 
 When no key fits, give `sort_by` a function that returns `True` when `a` goes first: `towns.sort_by(fn(a, b): a.name.lower() < b.name.lower())`.
 
+### Build a list from another one
+
+A comprehension builds a list, map, or set in one line. It reads as in Python: the value first, then `for`, then an optional `if`. It can have several `for` and `if` parts:
+
+```zamak
+fn main():
+    let words = ["tea", "coffee", "milk"]
+    print([len(word) for word in words])
+    print([word.upper() for word in words if len(word) > 3])
+    print({word: len(word) for word in words})
+    print({len(word) % 2 for word in words})
+    print([(x, y) for x in range(3) for y in range(x)])
+```
+
+```text
+[3, 6, 4]
+['COFFEE', 'MILK']
+{'tea': 3, 'coffee': 6, 'milk': 4}
+{1, 0}
+[(1, 0), (2, 0), (2, 1)]
+```
+
+The new list holds copies, so changing it doesn't change the old one. A `?` in a comprehension leaves the function at the first error.
+
+A comprehension can also be the only argument of a call, without the brackets. `any` and `all` stop as soon as the answer is known. `list`, `set`, and `dict` store what a loop would give:
+
+```zamak
+fn main():
+    let prices = [2.5, 4.0]
+    let counts = [2, 1]
+    print(sum(price * count for price, count in zip(prices, counts)))
+    print(any(price > 3 for price in prices))
+    print(all(count > 1 for count in counts))
+    print(list(enumerate("ab")))
+    print(dict(zip(["pen", "cup"], prices)))
+```
+
+```text
+9.0
+True
+False
+[(0, 'a'), (1, 'b')]
+{'pen': 2.5, 'cup': 4.0}
+```
+
 ### Change elements in a loop
 
 `for x in &mut xs` lets the loop change each element. Assigning to `x` writes the element:
@@ -242,7 +287,7 @@ True
 - `k in m` and `m.contains(k)` test for a key, and `m.remove(k)` returns whether it removed one.
 - `m.keys()` and `m.values()` return lists in insertion order.
 
-Loop over keys with `for k in m`, or over keys and values with `for k, v in m`.
+Loop over keys with `for k in m`, or over keys and values with `for k, v in m.items()`. `for k, v in m` does the same.
 
 ### Count things
 

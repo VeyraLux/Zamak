@@ -81,7 +81,7 @@ fn word_lengths(text: &string) -> {string: i64}:
     lengths
 
 fn main():
-    for word, n in word_lengths("zamak reads like python"):
+    for word, n in word_lengths("zamak reads like python").items():
         println(f"{word}: {n}")
 ```
 

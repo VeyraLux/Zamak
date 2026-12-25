@@ -21,7 +21,7 @@ fn search(o: &Options, pattern: &string, prefix: &string, text: &string) -> i64:
 
     let mut count = 0
 
-    for i, line in lines:
+    for i, line in enumerate(lines):
         let hay = if o.ignore_case: line.lower() else: line
         let hit = pattern in hay
 

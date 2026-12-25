@@ -87,7 +87,7 @@ else:
 Loops
 =====
 
-for i, x in &xs:
+for i, x in enumerate(xs):
     if x > 1: continue
     break
 for i in 0..n:

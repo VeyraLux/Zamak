@@ -117,22 +117,39 @@ fn main():
 55
 ```
 
-区间没有步长。要隔一个数一数，或者倒着数，用 `while`。
-
-## 遍历集合的 for 循环
-
-`for` 也能遍历列表、字典和字符串。多写一个名字，就能同时拿到位置，或者字典条目的值：
+第三个数是步长，负数就是倒着数：
 
 ```zamak
 fn main():
-    let fruits: [string] = ["apple", "banana", "cherry"]
+    for i in range(0, 10, 4):
+        print(i)
+    for i in range(3, 0, -1):
+        print(i)
+```
+
+```text
+0
+4
+8
+3
+2
+1
+```
+
+## 遍历集合的 for 循环
+
+`for` 也能遍历列表、字典、集合和字符串。`enumerate` 同时给出位置，`items()` 同时给出字典的键和值：
+
+```zamak
+fn main():
+    let fruits = ["apple", "banana", "cherry"]
     for fruit in fruits:
-        println(fruit)
-    for i, fruit in fruits:
-        println(f"{i}: {fruit}")
+        print(fruit)
+    for i, fruit in enumerate(fruits):
+        print(f"{i}: {fruit}")
     let stock = {"apple": 5, "banana": 0}
-    for name, count in stock:
-        println(f"{name} -> {count}")
+    for name, count in stock.items():
+        print(f"{name} -> {count}")
 ```
 
 ```text
@@ -144,6 +161,34 @@ cherry
 2: cherry
 apple -> 5
 banana -> 0
+```
+
+`zip` 同时走两个或更多列表，走到最短的那个结束。`reversed` 倒着走。每一项是元组时，可以直接给各部分起名字：
+
+```zamak
+fn main():
+    let names = ["Ada", "Linus", "Grace"]
+    let ages = [36, 54]
+    for name, age in zip(names, ages):
+        print(name, age)
+    for i, (name, age) in enumerate(zip(names, ages), start=1):
+        print(i, name, age)
+    for name in reversed(names):
+        print(name)
+    for x, y in [(1, 2), (3, 4)]:
+        print(x + y)
+```
+
+```text
+Ada 36
+Linus 54
+1 Ada 36
+2 Linus 54
+Grace
+Linus
+Ada
+3
+7
 ```
 
 `for` 循环借用集合，所以循环结束后还能继续用它。循环进行期间不能增删元素。[列表、字典、集合与元组](collections.md)一章会讲怎样用 `for x in &mut list` 就地修改元素。

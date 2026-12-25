@@ -177,7 +177,7 @@ pub fn draw_line_chart(p: &ui.Painter, r: &ui.Rect, values: &[f64], t: &Theme):
     let mut xs: [f64] = []
     let mut ys: [f64] = []
 
-    for i, v in values:
+    for i, v in enumerate(values):
         xs.append(plot.x + step * float(i))
         ys.append(plot.bottom() - (v - low) / (high - low) * plot.h)
 
@@ -218,7 +218,7 @@ pub fn draw_bar_chart(p: &ui.Painter, r: &ui.Rect, values: &[f64], labels: &[str
     let slot = plot.w / float(len(values))
     let bar = min(36.0, slot * 0.6)
 
-    for i, v in values:
+    for i, v in enumerate(values):
         let h = max(2.0, v / high * plot.h)
         let x = plot.x + slot * float(i) + (slot - bar) / 2.0
         let top = plot.bottom() - h
@@ -331,7 +331,7 @@ pub fn draw_tabs(p: &ui.Painter, r: &ui.Rect, items: &[string], active: i64, t: 
     p.fill_round_rect(r, t.radius * 0.8, t.border.alpha(0.45))
     let tab_w = (r.w - 6.0) / float(n)
 
-    for i, label in items:
+    for i, label in enumerate(items):
         let tab = ui.rect(r.x + 3.0 + float(i) * tab_w, r.y + 3.0, tab_w, max(0.0, r.h - 6.0))
 
         if i == active:
@@ -393,7 +393,7 @@ pub fn draw_dropdown(p: &ui.Painter, r: &ui.Rect, items: &[string], selected: i6
     p.fill_round_rect(menu, t.radius * 0.8, t.surface)
     p.stroke_round_rect(menu.inset(0.5), t.radius * 0.8, t.border)
 
-    for i, item in items:
+    for i, item in enumerate(items):
         let row = ui.rect(menu.x + 4.0, menu.y + 4.0 + float(i) * item_h, max(0.0, menu.w - 8.0), item_h)
 
         if i == selected:
@@ -446,7 +446,7 @@ pub fn draw_table(p: &ui.Painter, r: &ui.Rect, headers: &[string], rows: &[[stri
     p.fill_round_rect(ui.rect(r.x + 1.0, r.y + 1.0, max(0.0, r.w - 2.0), head_h), t.radius * 0.7, t.background)
     p.line(r.x, r.y + head_h, r.right(), r.y + head_h, t.border, 1.0)
 
-    for c, h in headers:
+    for c, h in enumerate(headers):
         let cell = ui.rect(r.x + float(c) * col_w + 10.0, r.y, max(0.0, col_w - 20.0), head_h)
         p.text_in(cell, h, t.muted, size=12.0, bold=true, align=ui.LEFT)
 

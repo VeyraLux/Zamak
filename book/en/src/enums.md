@@ -154,7 +154,7 @@ Zamak has no `null`. A value that might be absent has the type `Option[T]`, with
 
 ```zamak
 fn find(names: &[string], wanted: &string) -> Option[i64]:
-    for i, name in names:
+    for i, name in enumerate(names):
         if name == wanted: return Option.Some(i)
     Option.None
 
@@ -203,7 +203,7 @@ fn contact(name: string, email: Option[string] = Option.None) -> Contact:
     Contact(name=name, email=email)
 
 fn first_long(names: &[string]) -> Option[i64]:
-    for i, name in names:
+    for i, name in enumerate(names):
         if len(name) > 4: return i
     Option.None
 

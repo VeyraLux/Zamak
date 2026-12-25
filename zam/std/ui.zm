@@ -784,14 +784,14 @@ pub struct Table:
 
     # 换成 rows 里的数据。某一行的格数不等于列数时返回错误，表格不变。
     pub fn set_rows(&self, rows: &[[string]]) -> !string:
-        for i, row in rows:
+        for i, row in enumerate(rows):
             if len(row) != self._columns:
                 fail f"row {i} has {len(row)} cells, but the table has {self._columns} columns"
 
         zam_ui_table_set_count(self._data, len(rows))
 
-        for i, row in rows:
-            for j, cell in row:
+        for i, row in enumerate(rows):
+            for j, cell in enumerate(row):
                 zam_ui_table_set_cell(self._data, i, j, cell)
 
             zam_ui_table_changed(self._data, i)
@@ -806,7 +806,7 @@ pub struct Table:
 pub fn table(columns: &[string]) -> Table:
     let data = zam_ui_table(len(columns))
 
-    for i, name in columns:
+    for i, name in enumerate(columns):
         zam_ui_table_add_column(data, name, i)
 
     Table(_id: zam_ui_table_control(data), _data: data, _columns: len(columns))

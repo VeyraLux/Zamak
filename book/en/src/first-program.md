@@ -76,7 +76,7 @@ fn count_words(text: &string) -> {string: i64}:
 
 fn top(counts: &{string: i64}, n: i64) -> [WordCount]:
     let mut all: [WordCount] = []
-    for word, count in counts:
+    for word, count in counts.items():
         all.push(WordCount(word: word, count: count))
     all.sort_by(fn(a, b): a.count > b.count)
     all[:n]
@@ -99,7 +99,7 @@ The new pieces:
 
 - `const TEXT = ...` declares a constant. Constant names are uppercase.
 - `struct WordCount:` declares a type with two fields, and `WordCount(word: word, count: count)` creates a value of that type.
-- `for word, count in counts:` loops over the map's keys and values together.
+- `for word, count in counts.items():` loops over the map's keys and values together.
 - `all.sort_by(fn(a, b): a.count > b.count)` sorts the list. The anonymous function returns `True` when `a` goes before `b`, so larger counts come first. The sort is stable: words with the same count keep their original order.
 - `all[:n]` copies the first `n` entries, as a slice does in Python.
 

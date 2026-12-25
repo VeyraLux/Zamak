@@ -76,7 +76,7 @@ fn count_words(text: &string) -> {string: i64}:
 
 fn top(counts: &{string: i64}, n: i64) -> [WordCount]:
     let mut all: [WordCount] = []
-    for word, count in counts:
+    for word, count in counts.items():
         all.push(WordCount(word: word, count: count))
     all.sort_by(fn(a, b): a.count > b.count)
     all[:n]
@@ -99,7 +99,7 @@ quick: 1
 
 - `const TEXT = ...` 声明一个常量。常量名全部大写。
 - `struct WordCount:` 声明一个有两个字段的类型，`WordCount(word: word, count: count)` 创建这个类型的值。
-- `for word, count in counts:` 同时遍历字典的键和值。
+- `for word, count in counts.items():` 同时遍历字典的键和值。
 - `all.sort_by(fn(a, b): a.count > b.count)` 给列表排序。这个匿名函数在 `a` 应该排在 `b` 前面时返回 `True`，所以次数大的排在前面。排序是稳定的：次数相同的单词保持原来的顺序。
 - `all[:n]` 复制前 `n` 项，与 Python 的切片相同。
 

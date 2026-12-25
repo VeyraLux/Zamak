@@ -49,7 +49,7 @@ fn main() -> !string:
 - Indexes and slices count characters, as in Python: `s[0]` is the first character (a string), `s[-1]` the last, and `s[a:b]`, `s[:b]`, `s[a:]` copy a part (negative counts from the end; out-of-range bounds are clamped).
 - Methods also work on literals and Python names work: `"a,b".split(",")`, `line.split()` (no separator: splits on runs of whitespace, as in Python), `", ".join(words)`, `s.strip()`, `s.lstrip()`, `s.rstrip()`, `s.startswith(p)`, `s.endswith(p)`, `s.isdigit()`, `s.isalpha()`, `s.isalnum()`, `s.isspace()`, `s.ljust(n)`, `s.rjust(n)`. Whitespace is Python's: space, tabs, newlines, `\x0b`, `\x0c`, `\x1c` to `\x1f`, `\x85`, `\xa0`, the full-width space `\u3000` and the other Unicode spaces (not the zero-width `\u200b`).
 - A borrowed string is copied automatically where an owned string is needed: `return ch`, `out.push(w)` inside `for w in words`. Reading a string element or field also gives a copy: `let arg = args[i]`, `let name = p.name` (the list or struct is unchanged).
-- `for ch in s:` loops over the characters (each `ch` is a one-character string); `for i, ch in s:` also gives the position.
+- `for ch in s:` loops over the characters (each `ch` is a one-character string); `for i, ch in enumerate(s):` also gives the position.
 
 ## String literals
 
@@ -135,7 +135,7 @@ struct Stack[T]:
         self.items.push(item)
 
 fn find(names: &[string], wanted: &string) -> Option[i64]:
-    for i, name in names:
+    for i, name in enumerate(names):
         if name == wanted: return i          # same as return Option.Some(i)
     Option.None
 
@@ -188,8 +188,9 @@ else:
 - Conditions must be `bool`; compare with `==` (a single `=` in a condition is an error). There is no `else if`; write `elif`.
 - To choose a value, write `let v = a if c else b` (as in Python) or `let v = if c: a elif d: b else: e`; it needs `else`, and each branch is a single expression.
 - `while cond:`, `break`, `continue`.
-- `for i in range(n):`, `for i in range(a, b):` and `for i in a..b:` iterate integers up to but not including the end (no step; use `while` for one). `for x in xs:` is the same as `for x in &xs:` (it borrows, it does not move).
-- `for x in &list:` iterates list elements and `for i, x in &list:` also gives the index; `for k in &map:` iterates map keys in insertion order and `for k, v in &map:` gives keys and values. String elements/keys are read-only borrows.
+- `for i in range(n):`, `range(a, b)`, `range(a, b, step)` and `a..b` iterate integers up to but not including the end. `for x in xs:` is the same as `for x in &xs:` (it borrows, it does not move).
+- Python's loop helpers work: `enumerate(xs)`, `enumerate(xs, 1)`, `zip(xs, ys)`, `reversed(xs)`, `d.items()`, `for a, b in pairs:` and `for i, (a, b) in enumerate(pairs):`. `zip` and `reversed` take lists; for a string write `list(s)`. `for i, x in xs:` over a list is an error: write `enumerate(xs)`. `for k in map:` iterates keys in insertion order.
+- Comprehensions: `[f(x) for x in xs if x > 0]`, `{k: v for ...}`, `{x for ...}`, several `for`/`if`, and generator arguments: `sum(x * x for x in xs)`, `any(...)`, `all(...)`, `", ".join(...)`. `list(...)`, `set(...)`, `dict(zip(ks, vs))` store what a loop would give. `?` inside one leaves the function. String elements/keys are read-only borrows.
 - `for x in &mut list:` and `for k, v in &mut map:` change elements in place: assigning `x = x * 2` writes the element, struct elements allow `x.field += 1`. Elements cannot be added or removed inside these loops.
 
 ## Errors
@@ -300,7 +301,7 @@ let area = match s:
 - `let mut m: {string: i64} = {}` (an empty map needs a type annotation), `let m = {"a": 1, "b": 2}`.
 - `m[k]` reads (stops the program if the key is missing); `m[k] = v` inserts or replaces.
 - String keys are passed as borrows: `m[&name]`, `m["literal"]`, or a borrowed loop variable directly `m[word]`.
-- `m.len()`, `m.contains(k)`, `m.get(k, default)` (value or `default`), `m.remove(k)` (returns `bool`), `m.keys()` and `m.values()` (lists in insertion order; `values` is not available for struct values), `m.clear()`.
+- `m.len()`, `m.contains(k)`, `m.get(k, default)` (value or `default`), `m.remove(k)` (returns `bool`), `m.keys()`, `m.values()` and `m.items()` (lists in insertion order; `values` is not available for struct values), `m.clear()`.
 - Counting idiom: `counts[word] = counts.get(word, 0) + 1`.
 
 ## Standard library
@@ -336,6 +337,6 @@ fn main() -> !string:
     for word in text.split():
         counts[word] = counts.get(word, 0) + 1
 
-    for word, n in counts:
+    for word, n in counts.items():
         print(f"{word}: {n}")
 ```

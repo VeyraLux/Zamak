@@ -179,7 +179,7 @@ fn checker_rejects_map_misuse() {
         ("let m: {string: i64} = {}\n    println(m[1])", "mismatch"),
         (
             "let mut m: {string: i64} = {}\n    m.push(1)",
-            "maps support len, contains, get, remove, keys, values and clear",
+            "maps support len, contains, get, remove, keys, values, items and clear",
         ),
         (
             "let m: {string: i64} = {}\n    println(m < m)",
