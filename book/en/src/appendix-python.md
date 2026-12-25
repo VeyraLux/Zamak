@@ -33,8 +33,8 @@ Zamak keeps Python's names and rules wherever it can. This appendix lists what s
 | `class Point:` with `__init__`, `@dataclass` | `struct Point:` with fields, then `Point(1, 2)` or `Point(x=1, y=2)` | Fields are declared once; no constructor to write. |
 | `self._cents`, private by convention | `_cents: i64`, private to the module | Other modules can't touch it or build the struct, so its methods keep it valid. |
 | `def norm(self):` | `fn norm(&self) -> f64:` | `&self`, `&mut self`, or `self` says how the method uses the value. |
-| `None`, `x is None` | The same; the type is `Option[T]` | After `if x is not None:`, use `x` as the value. Using it without a test is an error. |
-| `def f(x: Optional[int] = None)`, then `f(x=5)` | `fn f(x: Option[i64] = None)`, then `f(x=5)` | Same: a plain value becomes `Option.Some(5)`. |
+| `None`, `x is None`, `int \| None` | The same: `i64 \| None`, or `Option[i64]` | After `if x is not None:`, use `x` as the value. Using it without a test is an error. |
+| `def f(x: Optional[int] = None)`, then `f(x=5)` | `fn f(x: i64 \| None = None)`, then `f(x=5)` | Same: a plain value becomes `Option.Some(5)`. |
 | `raise ValueError("bad")` | `fail "bad"`, in a function declared `-> T!string` | Failures are part of the type. |
 | `try: ... except ValueError as e:` | `call() catch e:` | Handle the error right where it happens. |
 | `int(s) if s.isdigit() else 0` | `int(s) catch e: 0` | Use a default value when a call fails. |

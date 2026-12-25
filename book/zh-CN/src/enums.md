@@ -150,10 +150,10 @@ Light.Red for 30s
 
 ## Option：可能不存在的值
 
-Zamak 没有 `null`。可能不存在的值，类型是 `Option[T]`，它有两个变体：`Some(value)` 和 `None`：
+Zamak 没有 `null`。可能不存在的值，类型是 `Option[T]`，它有两个变体：`Some(value)` 和 `None`。这个类型也可以写成 `T | None`，同 Python：
 
 ```zamak
-fn find(names: &[string], wanted: &string) -> Option[i64]:
+fn find(names: &[string], wanted: &string) -> i64 | None:
     for i, name in enumerate(names):
         if name == wanted: return i
     return None
@@ -171,7 +171,7 @@ Grace is at 1
 Guido is missing
 ```
 
-因为结果是 `Option[i64]` 而不是 `i64`，你不会不小心把它当数字用。`match` 迫使你决定值不存在时该怎么办。
+因为结果是 `i64 | None` 而不是 `i64`，你不会不小心把它当数字用。`match` 迫使你决定值不存在时该怎么办。
 
 ### 判断 None
 
@@ -180,7 +180,7 @@ Guido is missing
 ```zamak
 struct User:
     name: string
-    email: Option[string]
+    email: string | None
 
 fn describe(user: &User) -> string:
     if user.email is None:
@@ -331,5 +331,5 @@ unknown command
 
 - `enum Name:` 列出变体，变体可以带数据。用 `Name.Variant(...)` 创建值。
 - `match` 绑定变体的数据，必须覆盖每个变体，或者以 `_` 结尾。
-- `Option[T]` 取代 null：值要么是 `Some(value)`，要么是 `None`。要 `Option[T]` 的地方直接给 `T` 的值，就是 `Some(值)`。
+- `Option[T]`（也写成 `T | None`）取代 null：值要么是 `Some(value)`，要么是 `None`。要 `Option[T]` 的地方直接给 `T` 的值，就是 `Some(值)`。
 - 枚举可以有方法和类型参数。

@@ -1,8 +1,8 @@
-# 判断过不是 None 之后，变量和字段就能直接当里面的值用，同 Python。
+# `string | None` 是可能没有值的字符串。判断过不是 None 之后，变量和字段就能直接当里面的值用，同 Python。
 struct User:
     name: string
-    email: Option[string]
-    age: Option[i64]
+    email: string | None
+    age: i64 | None
 
 fn describe(user: &User) -> string:
     if user.email is None:
@@ -10,8 +10,8 @@ fn describe(user: &User) -> string:
 
     return user.name + " <" + user.email.lower() + ">"
 
-fn oldest(users: &[User]) -> Option[i64]:
-    let mut best: Option[i64] = None
+fn oldest(users: &[User]) -> i64 | None:
+    let mut best: i64 | None = None
 
     for user in users:
         if user.age is not None and (best is None or user.age > best):

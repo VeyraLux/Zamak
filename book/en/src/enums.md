@@ -150,10 +150,10 @@ Two enum values compare with `==` when they're the same variant with equal data.
 
 ## Option: a value that might be missing
 
-Zamak has no `null`. A value that might be absent has the type `Option[T]`, with the variants `Some(value)` and `None`:
+Zamak has no `null`. A value that might be absent has the type `Option[T]`, with the variants `Some(value)` and `None`. You can also write the type as `T | None`, as in Python:
 
 ```zamak
-fn find(names: &[string], wanted: &string) -> Option[i64]:
+fn find(names: &[string], wanted: &string) -> i64 | None:
     for i, name in enumerate(names):
         if name == wanted: return i
     return None
@@ -171,7 +171,7 @@ Grace is at 1
 Guido is missing
 ```
 
-Because the result is an `Option[i64]`, not an `i64`, you can't use it as a number by accident. `match` makes you decide what happens when it's missing.
+Because the result is an `i64 | None`, not an `i64`, you can't use it as a number by accident. `match` makes you decide what happens when it's missing.
 
 ### Check for None
 
@@ -180,7 +180,7 @@ Because the result is an `Option[i64]`, not an `i64`, you can't use it as a numb
 ```zamak
 struct User:
     name: string
-    email: Option[string]
+    email: string | None
 
 fn describe(user: &User) -> string:
     if user.email is None:
@@ -331,5 +331,5 @@ unknown command
 
 - `enum Name:` lists variants, which can carry data. Create values with `Name.Variant(...)`.
 - `match` binds a variant's data, and it must cover every variant or end with `_`.
-- `Option[T]` replaces null: a value is either `Some(value)` or `None`. Where `Option[T]` is expected, a `T` value becomes `Some(value)`.
+- `Option[T]`, also written `T | None`, replaces null: a value is either `Some(value)` or `None`. Where `Option[T]` is expected, a `T` value becomes `Some(value)`.
 - Enums can have methods and type parameters.

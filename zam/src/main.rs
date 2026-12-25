@@ -730,6 +730,10 @@ fn classify(message: &str) -> (&'static str, &'static str, Option<&'static str>)
         "a string or a tuple of strings",
         "strings are UTF-8, so encode",
         "std/string has the constants",
+        "a type can only be joined with None",
+        "a type that can be None is written",
+        "a borrow can't be None",
+        "write None last",
     ]
     .iter()
     .any(|text| message.contains(text))

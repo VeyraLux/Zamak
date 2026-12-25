@@ -329,6 +329,7 @@ pub fn auto_some(expr: &Expr, found: impl Fn() -> Option<Type>, expected: Type) 
         Expr::MapLit(_) => matches!(inner, Type::Map(_, value) if value != SET),
         Expr::SetLit(_) => matches!(inner, Type::Map(_, SET)),
         Expr::Tuple(_) => tuple_id(inner).is_some(),
+        Expr::Lambda(..) => matches!(inner, Type::Func(_)),
         _ => false,
     };
     let fits = literal || {
@@ -3207,6 +3208,15 @@ fn unify(pattern: Type, actual: Type, params: &BTreeSet<u64>, map: &mut BTreeMap
     match (pattern, actual) {
         (Type::Record(id), _) if params.contains(&id) => {
             map.entry(id).or_insert(actual);
+        }
+        // `Option[T]` 收到 `5`：值会包成 Some，所以 T 是 i64。
+        (Type::Record(_), _)
+            if option_inner(pattern).is_some() && option_inner(actual).is_none() =>
+        {
+            if let Some(inner) = option_inner(pattern) {
+                let actual = actual.borrowable().map_or(actual, |(owned, _)| owned);
+                unify(inner, actual, params, map);
+            }
         }
         (Type::List(p), Type::List(a)) => unify_elem(p, a, params, map),
         (Type::Func(p) | Type::FuncRef(p), Type::Func(a) | Type::FuncRef(a)) => {
@@ -6908,25 +6918,14 @@ impl Parser {
     /// 元素类型本身是列表或字典：`[[i64]]` 里的 `[i64]`、`{string: [string]}` 里的 `[string]`。
     fn inner_container(&mut self) -> Result<Option<Elem>, String> {
         // 函数类型的元素：`[fn(i64) -> i64]`、`{string: fn()}`。
-        if self.peek() == Some(&Token::Word("fn".into())) {
-            let Type::Func(id) = self.ty()? else {
-                unreachable!("fn starts a function type")
-            };
-            return Ok(Some(Elem::Func(id)));
-        }
-        if !matches!(self.peek(), Some(Token::Symbol('[' | '{' | '('))) {
+        if self.peek() != Some(&Token::Word("fn".into()))
+            && !matches!(self.peek(), Some(Token::Symbol('[' | '{' | '(')))
+        {
             return Ok(None);
         }
-        let inner = self.ty()?;
-        if let Type::Record(id) = inner {
-            return Ok(Some(Elem::Record(id)));
-        }
-        if !matches!(inner, Type::List(_) | Type::Map(_, _)) {
-            return Err(
-                "unsupported element type: fixed arrays cannot be stored in lists or maps".into(),
-            );
-        }
-        Ok(Some(nest(inner)))
+        elem_from(self.ty()?).map(Some).ok_or_else(|| {
+            "unsupported element type: fixed arrays cannot be stored in lists or maps".into()
+        })
     }
     /// 类型名后面的 `[T, U]`：泛型结构体或枚举的类型实参，如 `Option[i64]`、`Pair[string, i64]`。
     fn applied(&mut self, name: &str) -> Result<Option<u64>, String> {
@@ -6965,6 +6964,40 @@ impl Parser {
             .insert(id, (name.to_owned(), args));
         id
     }
+    /// 列表元素、字典值后面的 `| None`。
+    fn optional_elem(&mut self, elem: Elem) -> Result<Elem, String> {
+        Ok(match self.optional(elem.ty())? {
+            Type::Record(id) => Elem::Record(id),
+            _ => elem,
+        })
+    }
+    /// `T | None` 就是 `Option[T]`，同 Python。
+    fn optional(&mut self, ty: Type) -> Result<Type, String> {
+        if self.symbol('?') {
+            return Err("a type that can be None is written i64 | None, not i64?".into());
+        }
+        if !self.symbol('|') {
+            return Ok(ty);
+        }
+        if !self.keyword("None") {
+            return Err("a type can only be joined with None, as in i64 | None; for a value of several types, declare an enum".into());
+        }
+        if ty.is_reference() {
+            return Err(
+                "a borrow can't be None; write string | None instead of &string | None".into(),
+            );
+        }
+        if matches!(ty, Type::Unit | Type::ArrayInt(_)) {
+            return Err("type arguments are owned types, such as Option[string]".into());
+        }
+        // `Option[i64] | None` 还是 `Option[i64]`。
+        if let Type::Record(id) = ty {
+            if application(id).is_some_and(|(name, _)| name == "Option") {
+                return Ok(ty);
+            }
+        }
+        Ok(Type::Record(self.apply("Option", vec![ty])))
+    }
     fn elem(&mut self, name: &str) -> Option<Elem> {
         Some(match name {
             "i64" => Elem::Int,
@@ -6976,6 +7009,17 @@ impl Parser {
         })
     }
     fn ty(&mut self) -> Result<Type, String> {
+        if self.keyword("None") {
+            return Err(
+                "write None last, as in i64 | None; a function that returns nothing has no ->"
+                    .into(),
+            );
+        }
+        let ty = self.one_type()?;
+        self.optional(ty)
+    }
+    /// 不带 `| None` 的类型。
+    fn one_type(&mut self) -> Result<Type, String> {
         // 函数类型 `fn(i64, &string) -> bool`；没有 `->` 时没有返回值。
         if self.keyword("fn") {
             self.expect('(')?;
@@ -7036,8 +7080,16 @@ impl Parser {
                 }
                 self.expect(',')?;
             }
-            if fields.len() < 2 {
-                return Err("a tuple type lists at least two types, such as (i64, string)".into());
+            // `(fn(i64) -> i64) | None`、`&(string | None)`：括号只是分组。
+            match (fields.as_slice(), ty) {
+                ([one], Type::Owned) => return Ok(*one),
+                ([Type::Record(id)], _) => return Ok(Type::RecordRef(*id, ty == Type::Mutable)),
+                ([_], _) => {
+                    return Err(
+                        "a tuple type lists at least two types, such as (i64, string)".into(),
+                    )
+                }
+                _ => {}
             }
             let (id, name) = tuple(fields);
             self.type_names.insert(id, name);
@@ -7061,6 +7113,9 @@ impl Parser {
                 },
             }
             .ok_or(BAD_KEY)?;
+            if self.peek() == Some(&Token::Symbol('|')) {
+                return Err(BAD_KEY.into());
+            }
             // `{i64}`、`{string}`：集合。
             if self.symbol('}') {
                 return Ok(match ty {
@@ -7074,10 +7129,11 @@ impl Parser {
                 Some(value) => value,
                 None => {
                     let name = self.type_name()?;
-                    match self.applied(&name)? {
+                    let value = match self.applied(&name)? {
                         Some(id) => Elem::Record(id),
                         None => self.elem(&name).ok_or(BAD_MAP_VALUE)?,
-                    }
+                    };
+                    self.optional_elem(value)?
                 }
             };
             self.expect('}')?;
@@ -7105,6 +7161,7 @@ impl Parser {
                         "unsupported list element type; expected [i64], [f64], [bool], [string] or a struct such as [Point]",
                     )?,
                 };
+                let elem = self.optional_elem(elem)?;
                 self.expect(']')?;
                 return Ok(match ty {
                     Type::Owned => Type::List(elem),

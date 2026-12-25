@@ -7852,6 +7852,8 @@ impl<'a> Generator<'a> {
     fn constructed(&self, expr: &Expr) -> Option<u64> {
         constructed(&self.module.structs, expr, None, |value| match value {
             Expr::Record(..) | Expr::Variant(..) => self.constructed(value).map(Type::Record),
+            // 没写参数类型的匿名函数，类型由要它的位置决定。
+            Expr::Lambda(params, _, _) if params.iter().any(|(_, ty)| ty.is_none()) => None,
             _ => Some(self.ty(value)),
         })
         .ok()

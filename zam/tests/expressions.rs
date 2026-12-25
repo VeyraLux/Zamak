@@ -417,7 +417,7 @@ fn tuples_and_multiple_returns() {
         ),
         ("let (a, b) = 5", "needs a tuple value"),
         ("let t: (i64, string) = (1, 2)", "mismatch"),
-        ("let t: (i64) = 1", "at least two types"),
+        ("let t: &(i64) = 1", "at least two types"),
         ("let t = (1, 2)\n    println(t.2)", "unknown field"),
         (
             "let s = [1]\n    let t = (s, 1)\n    println(s)",
@@ -979,6 +979,75 @@ fn main():
         assert!(!output.status.success(), "accepted {source}");
         let stderr = String::from_utf8_lossy(&output.stderr);
         assert!(stderr.contains(message), "{source}: {stderr}");
+    }
+}
+
+/// `T | None` 就是 `Option[T]`：能写在所有写类型的地方，两种写法是同一个类型。
+#[test]
+fn a_type_joined_with_none_is_an_option() {
+    let case = Case::new("expressions", "or-none");
+    let output = case.run(
+        r#"struct Box[T]:
+    value: T | None
+
+enum Shape:
+    Dot
+    Named(name: string | None)
+
+fn first[T](xs: &[T]) -> T | None:
+    for x in xs:
+        return copy(x)
+    return None
+
+fn area(width: i64, height: i64 | None = None) -> i64:
+    if height is None:
+        return width * width
+    return width * height
+
+fn size(text: &(string | None)) -> i64:
+    return 0 if text is None else len(text)
+
+fn parse(text: string) -> i64 | None!string:
+    if text == "":
+        return None
+    return int(text)?
+
+fn twice(f: (fn(i64) -> i64) | None, x: i64) -> i64:
+    return 1 if f is None else 2
+
+fn or_else[T](value: T | None, other: T) -> T:
+    return other if value is None else value
+
+fn main() -> !string:
+    print(area(3), area(3, 4), first([1]), first(["a"]))
+    print(or_else(5, 1), or_else(None, 2), Box("text"), end="; ")
+    let scores: {string: i64 | None} = {"Ada": 90, "Lin": None}
+    let seen: [i64 | None] = [1, None, 3]
+    let rows: [[string] | None] = [["a"], None]
+    let pair: (string, f64 | None) = ("x", None)
+    print(scores, seen, rows, pair)
+    let same: Option[i64] = first([7])
+    let nested: Option[i64] | None = same
+    print(nested, Shape.Named("dot"), Shape.Named(None), Box(1))
+    let name: string | None = "abc"
+    print(size(&name), parse("")?, parse("12")?, twice(None, 1), twice(fn(x): x, 1))
+"#,
+    );
+    assert_eq!(
+        stdout(&output),
+        "9 12 1 a\n5 2 Box(value='text'); {'Ada': 90, 'Lin': None} [1, None, 3] [['a'], None] ('x', None)\n7 Shape.Named('dot') Shape.Named(None) Box(value=1)\n3 None 12 1 2\n"
+    );
+    for (ty, message) in [
+        ("i64 | string", "a type can only be joined with None, as in i64 | None; for a value of several types, declare an enum"),
+        ("None | i64", "write None last, as in i64 | None"),
+        ("i64?", "a type that can be None is written i64 | None, not i64?"),
+        ("&string | None", "a borrow can't be None; write string | None instead of &string | None"),
+        ("{string | None: i64}", "a key is a number, a boolean, a string, or a tuple of them"),
+        ("(i64, &string)", "tuples hold owned values"),
+    ] {
+        let output = case.run(&format!("fn f(x: {ty}) -> i64: 1\nfn main(): print(1)\n"));
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(stderr.contains(message), "{ty}: {stderr}");
     }
 }
 

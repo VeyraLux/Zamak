@@ -31,6 +31,7 @@ and this file is the source for the text of each GitHub release.
 
 ### New
 
+- **A type can be written `i64 | None`**, as in Python: `email: string | None`, `fn find(...) -> User | None`, `[i64 | None]`. It's the same type as `Option[i64]`. Parentheses group a type, as in `(fn(i64) -> i64) | None`.
 - **After `if x is not None:`, `x` is the value inside**, as in Python, and so is a field such as `user.email`. The compiler follows `if`, `elif`, `while`, `and`, `or`, `not`, `a if c else b`, `assert`, and an early `return`, `break`, or `continue`, and asks for a new test once the variable may have changed. `if x:`, `d.get(k) or "none"`, and `d.get(k) == 5` work on an `Option` too. Using one without a test says `x may be None here` and shows both ways to fix it. See `examples/values/narrowing.zm`.
 - **Strings and tuples stay usable after you store or pass them**, as in Python: `names.append(name)`, `User(name)`, `let other = name`, and a call that takes a `string` all leave `name` alone, inside a loop too. This includes enums and `Option` values made of strings and numbers. The value moves at its last use and is copied only where you use it again. Lists, dicts, and structs still move, because Python would share them. A `&string` parameter or a loop variable can also fill an `Option[string]`. See `examples/values/reuse.zm`.
 - **`std/math` has the functions of Python's `math`:** `gcd`, `lcm`, `factorial`, `comb`, `perm`, `isqrt`, `prod`, `fsum`, `hypot`, `dist`, `isclose`, `log(x, base)`, `log2`, `log1p`, `exp2`, `expm1`, `cbrt`, the inverse and hyperbolic functions, `degrees`, `radians`, `fabs`, `fmod`, `remainder`, `copysign`, `ldexp`, `nextafter`, `ulp`, `erf`, and `erfc`. See `examples/values/math_functions.zm`.
@@ -524,6 +525,7 @@ this preview.
 
 ### 新增
 
+- **类型可以写 `i64 | None`**，同 Python：`email: string | None`、`fn find(...) -> User | None`、`[i64 | None]`。它和 `Option[i64]` 是同一个类型。类型可以加括号分组，例如 `(fn(i64) -> i64) | None`。
 - **`if x is not None:` 之后，`x` 就是里面的值**，同 Python；`user.email` 这样的字段也一样。`if`、`elif`、`while`、`and`、`or`、`not`、`a if c else b`、`assert` 和提前的 `return`、`break`、`continue` 编译器都看得懂；变量可能又变了之后，会要求重新判断。`if x:`、`d.get(k) or "none"`、`d.get(k) == 5` 也能用在 `Option` 上。没判断就用时，报错会说 `x 在这里可能是 None`，并给出两种改法。见 `examples/values/narrowing.zm`。
 - **字符串和元组存起来或传走之后还能接着用**，同 Python：`names.append(name)`、`User(name)`、`let other = name`、调用收 `string` 的函数，之后 `name` 都能用，在循环里也一样。由字符串和数字组成的枚举、`Option` 也包括在内。最后一次使用时才移走，只有后面还要用的地方复制一份。列表、字典和结构体仍然是移动，因为 Python 里它们是共用的。`&string` 参数和循环变量也能放进 `Option[string]`。见 `examples/values/reuse.zm`。
 - **`std/math` 有了 Python `math` 模块的函数：** `gcd`、`lcm`、`factorial`、`comb`、`perm`、`isqrt`、`prod`、`fsum`、`hypot`、`dist`、`isclose`、`log(x, base)`、`log2`、`log1p`、`exp2`、`expm1`、`cbrt`、反三角函数与双曲函数、`degrees`、`radians`、`fabs`、`fmod`、`remainder`、`copysign`、`ldexp`、`nextafter`、`ulp`、`erf`、`erfc`。见 `examples/values/math_functions.zm`。
