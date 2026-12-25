@@ -252,6 +252,34 @@ fn lent(place: Expr, mutable: bool) -> Expr {
     }
 }
 
+/// 推导式每一轮放进结果的值里，循环外面的字符串（和由它们组成的元组、枚举）：各复制一份，不移走。
+/// 能改的容器不复制：Python 里各项是同一个对象，复制了就不一样，留给所有权检查报错。
+pub fn kept(scope: &dyn Scope, value: &Expr) -> Expr {
+    let all = |items: &[Expr]| items.iter().map(|item| kept(scope, item)).collect();
+    match value {
+        Expr::Variable(name) if scope.bound(name) => match scope.place_type(name) {
+            Some(ty @ (Type::Owned | Type::Record(_))) if !copied(ty) && scope.immutable(ty) => {
+                copy_of(Expr::Borrow(name.clone(), false))
+            }
+            _ => value.clone(),
+        },
+        Expr::Chain(value, method, args) => {
+            Expr::Chain(Box::new(kept(scope, value)), method.clone(), args.clone())
+        }
+        Expr::Tuple(items) => Expr::Tuple(all(items)),
+        Expr::Array(items) => Expr::Array(all(items)),
+        Expr::SetLit(items) => Expr::SetLit(all(items)),
+        Expr::Record(name, fields) => Expr::Record(
+            name.clone(),
+            fields
+                .iter()
+                .map(|(field, value)| (field.clone(), kept(scope, value)))
+                .collect(),
+        ),
+        _ => value.clone(),
+    }
+}
+
 /// 检查器与生成器在看一个表达式之前先问这里：要改写时返回新的写法，不用改时是 None。
 pub fn rewrite(scope: &dyn Scope, expr: &Expr) -> Rewritten {
     if let Some(call) = gathered(scope, expr) {

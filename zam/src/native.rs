@@ -7469,7 +7469,7 @@ impl<'a> Generator<'a> {
                     false => collect_type(*kind, &types).expect("checked comprehension"),
                 };
                 let copies: Vec<bool> = types.iter().map(|ty| copied_item(*ty)).collect();
-                let block = collected(*kind, name, ty, &copies, body);
+                let block = collected(self, *kind, name, ty, &copies, body);
                 let local = self.scalar("{0}", ty);
                 if owned(ty) {
                     self.owners.push((local.clone(), ty));

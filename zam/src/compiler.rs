@@ -2009,8 +2009,37 @@ pub fn collect_fits(kind: Collect, expected: Type) -> bool {
 }
 
 /// 推导式展开成的代码块：先声明攒结果的变量 `name`，再是循环，`$emit(...)` 换成放进结果。
-/// `copies` 说明 `$emit` 的各个值是不是借用来的（结构体、列表），是就复制一份再放。
-pub fn collected(kind: Collect, name: &str, ty: Type, copies: &[bool], body: &Block) -> Block {
+/// `copies` 说明 `$emit` 的各个值是不是借用来的（结构体、列表），是就复制一份再放；循环外面的
+/// 字符串每一轮都要放一次，也复制（`desugar::kept`）。
+pub fn collected(
+    scope: &dyn crate::desugar::Scope,
+    kind: Collect,
+    name: &str,
+    ty: Type,
+    copies: &[bool],
+    body: &Block,
+) -> Block {
+    let body = &match kind {
+        Collect::Value => body.clone(),
+        _ => kept(scope, body),
+    };
+    fn kept(scope: &dyn crate::desugar::Scope, body: &Block) -> Block {
+        let mut body = body.clone();
+        for (instruction, _) in &mut body {
+            match instruction {
+                Instruction::Call(Expr::Call(call, values)) if call == EMIT => {
+                    for value in values {
+                        *value = crate::desugar::kept(scope, value);
+                    }
+                }
+                Instruction::For(.., nested)
+                | Instruction::Each(.., nested)
+                | Instruction::If(_, nested, _) => *nested = kept(scope, nested),
+                _ => {}
+            }
+        }
+        body
+    }
     fn store(kind: Collect, name: &str, copies: &[bool], values: &[Expr]) -> Instruction {
         let mut values: Vec<Expr> = values
             .iter()
@@ -14016,7 +14045,7 @@ impl<'a> Checker<'a> {
             false => return Err(self.mismatch(found, expected)),
         };
         let copies: Vec<bool> = types.iter().map(|ty| copied_item(*ty)).collect();
-        let block = collected(*kind, name, ty, &copies, body);
+        let block = collected(self, *kind, name, ty, &copies, body);
         let mut roots = BTreeSet::new();
         block_roots(body, &mut roots);
         let written = self.written.take();

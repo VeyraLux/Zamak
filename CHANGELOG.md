@@ -67,6 +67,7 @@ and this file is the source for the text of each GitHub release.
 
 ### Fixes
 
+- A comprehension can use a string from outside it in every round: `[name for _ in range(3)]`, `{k: name for k in keys}`. It used to fail with "loop moves value".
 - After `xs.pop(i)` inside `for i in range(n)`, where `n = len(xs)`, reading `xs[i]` past the new end returned an old value instead of stopping. It now stops with `list index out of bounds`.
 - **`let m = &n` of a number, a boolean, or another value that's read by copy compiles.** The generated C didn't.
 - `==` on lists, tuples, and maps now uses the `__eq__` that a struct inside them defines. It used to compare the fields and ignore the method (#67).
@@ -542,6 +543,7 @@ this preview.
 
 ### 修复
 
+- 推导式的每一轮都能用外面的字符串：`[name for _ in range(3)]`、`{k: name for k in keys}`。以前会报“循环移走了 name”。
 - 先写 `n = len(xs)`，再在 `for i in range(n)` 里用 `xs.pop(i)` 取走元素后，读 `xs[i]` 越过新的末尾时会得到旧值，没有停下。现在会停下并报 `list index out of bounds`。
 - **`let m = &n` 里的 n 是数字、布尔这类按值读的值时能编译了。** 以前生成的 C 编译不过。
 - 列表、元组、字典的 `==` 会用里面的结构体自己定义的 `__eq__`。以前一律逐个字段比较，不理会这个方法（#67）。

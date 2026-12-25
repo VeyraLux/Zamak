@@ -891,6 +891,30 @@ fn removing_items_keeps_bounds_checks() {
     }
 }
 
+/// 推导式每一轮都能用循环外面的字符串，用完它还在，同 Python（结果用 CPython 核对过）。列表这类
+/// 能改的值在 Python 里会是同一个对象，复制了就不一样，所以仍然报错。
+#[test]
+fn comprehensions_reuse_outer_strings() {
+    let case = Case::new("lists", "outer-string");
+    let source = r#"fn tag(s: string, n: i64) -> [string]:
+    return [s for _ in range(n)]
+
+fn main():
+    let s = "x"
+    let t = (1, "y")
+    print([s for _ in range(2)], {k: s for k in ["a", "b"]}, {s for _ in range(2)})
+    print([(s, i) for i in range(2)], [[s, "b"] for _ in range(2)], {i: (s, t) for i in range(2)})
+    print([t for _ in range(2)], [s + str(i) for i in range(2)], tag("q", 3), tag("q", 0))
+    print(s, t)
+"#;
+    assert_eq!(
+        stdout(&case.run(source)),
+        "['x', 'x'] {'a': 'x', 'b': 'x'} {'x'}\n[('x', 0), ('x', 1)] [['x', 'b'], ['x', 'b']] {0: ('x', (1, 'y')), 1: ('x', (1, 'y'))}\n[(1, 'y'), (1, 'y')] ['x0', 'x1'] ['q', 'q', 'q'] []\nx (1, 'y')\n"
+    );
+    let source = "fn main():\n    let row = [1]\n    print([row for _ in range(2)])\n";
+    rejected(&case.run(source), "loop moves value", source);
+}
+
 #[test]
 fn list_literals_infer_their_element_type() {
     // 不写标注时按第一项推断：字符串、浮点数、结构体、布尔值、内层列表都得到可增长的列表。
