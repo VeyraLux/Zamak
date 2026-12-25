@@ -150,7 +150,7 @@ fn input_reads_a_line_like_python() {
 #[test]
 fn arguments_survive_quoting_and_unicode() {
     let sandbox = Sandbox::new("args");
-    let echo = "use std/env\nfn main() -> !string:\n    println(env.arg_count())\n    for i in 0..env.arg_count():\n        let value = env.arg(i)?\n        println(\"[{value}]\")\n";
+    let echo = "use std/env\nfn main() -> !string:\n    println(env.arg_count())\n    for i in 0..env.arg_count():\n        let value = env.arg(i)?\n        println(f\"[{value}]\")\n";
     let args = [
         "a b",
         "中文",
@@ -178,7 +178,7 @@ fn arguments_survive_quoting_and_unicode() {
 #[test]
 fn string_helpers_parse_slice_and_search() {
     let sandbox = Sandbox::new("strings");
-    let program = "use std/string\nfn show(text: &string) -> !string:\n    let value = string.parse_i64(text)?\n    println(value)\nfn try(text: string):\n    show(&text) catch e:\n        println(e)\n        return\nfn main():\n    try(\"9223372036854775807\")\n    try(\"-9223372036854775808\")\n    try(\"+42\")\n    try(\"9223372036854775808\")\n    try(\"-\")\n    try(\"\")\n    try(\"1 x\")\n    let padded = \" \\t 中 文 \\r\\n\"\n    let trimmed = string.trim(&padded)\n    println(\"[{trimmed}]\")\n    let text = \"a中b\"\n    println(string.byte_at(&text, 1))\n    println(string.slice(&text, 1, 4))\n    let needle = \"b\"\n    let missing = \"z\"\n    let empty = \"\"\n    println(string.find(&text, &needle))\n    println(string.find(&text, &missing))\n    println(string.find(&text, &empty))\n";
+    let program = "use std/string\nfn show(text: &string) -> !string:\n    let value = string.parse_i64(text)?\n    println(value)\nfn try(text: string):\n    show(&text) catch e:\n        println(e)\n        return\nfn main():\n    try(\"9223372036854775807\")\n    try(\"-9223372036854775808\")\n    try(\"+42\")\n    try(\"9223372036854775808\")\n    try(\"-\")\n    try(\"\")\n    try(\"1 x\")\n    let padded = \" \\t 中 文 \\r\\n\"\n    let trimmed = string.trim(&padded)\n    println(f\"[{trimmed}]\")\n    let text = \"a中b\"\n    println(string.byte_at(&text, 1))\n    println(string.slice(&text, 1, 4))\n    let needle = \"b\"\n    let missing = \"z\"\n    let empty = \"\"\n    println(string.find(&text, &needle))\n    println(string.find(&text, &missing))\n    println(string.find(&text, &empty))\n";
     assert_eq!(
         stdout(&sandbox.run(program, NONE, None)),
         "9223372036854775807\n-9223372036854775808\n42\ninteger out of range: 9223372036854775808\ninvalid integer: -\ninvalid integer: \ninvalid integer: 1 x\n[中 文]\n228\n中b\n2\n-1\n0\n"
@@ -359,9 +359,9 @@ fn main() -> !string:
     fs.remove(&deep)?
     println(fs.list(&dir)?)
     fs.size(&dir) catch e:
-        println("size: {e}")
+        println(f"size: {e}")
     fs.list(&missing) catch e:
-        println("list: {e}")
+        println(f"list: {e}")
 "#;
     let output = sandbox.run(program, &[&base], None);
     assert_eq!(
@@ -472,18 +472,18 @@ fn main() -> !string:
     fs.mkdir(&base)?
     let missing = base + "/missing"
     fs.open_folder(&missing) catch e:
-        println("missing: {e}")
+        println(f"missing: {e}")
     println(fs.exists(&missing))
     let garbled = base + "/\uFFFD\uFFFD\uFFFD\u013F\uFFFD/output"
     fs.open_folder(&garbled) catch e:
-        println("garbled: {e}")
+        println(f"garbled: {e}")
     println(fs.exists(&garbled))
     let file = base + "/note.txt"
     fs.write(&file, "hi")?
     fs.open_folder(&file) catch e:
-        println("file: {e}")
+        println(f"file: {e}")
     fs.open_folder("") catch e:
-        println("empty: {e}")
+        println(f"empty: {e}")
 "#;
     let output = sandbox.run(program, &[&base], None);
     assert_eq!(

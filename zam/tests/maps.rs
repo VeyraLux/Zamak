@@ -58,7 +58,7 @@ fn bump(m: &mut {string: i64}, word: &string):
 fn build() -> {i64: string}:
     let mut out: {i64: string} = {}
     for i in 0..5:
-        out[i] = "n{i}"
+        out[i] = f"n{i}"
     out
 fn main():
     let text = "the cat and the dog and the bird"
@@ -68,7 +68,7 @@ fn main():
         bump(&mut counts, w)
     for k in &counts:
         let n = counts[k]
-        println("{k}={n}")
+        println(f"{k}={n}")
     println(total(&counts))
     println(counts.contains("cat"))
     println(counts.get("cow", -1))
@@ -83,7 +83,7 @@ fn main():
     println(string.byte_len(&names[3]))
     let found = names.get(4, "none")
     let missing = names.get(9, "none")
-    println("{found} {missing}")
+    println(f"{found} {missing}")
     let keys = names.keys()
     println(keys.len())
     let flags: {i64: bool} = {
@@ -110,7 +110,7 @@ fn main():
 fn maps_survive_growth_and_tombstones() {
     let case = Case::new("maps", "growth");
     let output = case.run(
-        "fn main():\n    let mut big: {i64: i64} = {}\n    for i in 0..5000:\n        big[i] = i * 2\n    for i in 0..5000:\n        if i % 3 == 0:\n            big.remove(i)\n    let mut check = 0\n    for k in &big:\n        check = check + big[k]\n    println(big.len())\n    println(check)\n    for i in 0..10:\n        big[i] = 7\n    println(big.len())\n    println(big[3])\n    let mut words: {string: i64} = {}\n    for round in 0..50:\n        for i in 0..20:\n            words[\"w{i}\"] = round\n        for i in 0..20:\n            words.remove(\"w{i}\")\n    println(words.len())\n    words[\"w7\"] = 1\n    println(words[\"w7\"])\n",
+        "fn main():\n    let mut big: {i64: i64} = {}\n    for i in 0..5000:\n        big[i] = i * 2\n    for i in 0..5000:\n        if i % 3 == 0:\n            big.remove(i)\n    let mut check = 0\n    for k in &big:\n        check = check + big[k]\n    println(big.len())\n    println(check)\n    for i in 0..10:\n        big[i] = 7\n    println(big.len())\n    println(big[3])\n    let mut words: {string: i64} = {}\n    for round in 0..50:\n        for i in 0..20:\n            words[f\"w{i}\"] = round\n        for i in 0..20:\n            words.remove(f\"w{i}\")\n    println(words.len())\n    words[\"w7\"] = 1\n    println(words[\"w7\"])\n",
     );
     assert_eq!(stdout(&output), "3333\n16663334\n3337\n7\n0\n1\n");
 }
@@ -141,7 +141,7 @@ fn wordfreq_example_sorts_by_count() {
 #[test]
 fn literals_lend_to_shared_string_parameters() {
     let case = Case::new("maps", "literals");
-    let output = case.run("use std/string\nfn shout(s: &string):\n    println(\"<{s}>\")\nfn main():\n    println(string.byte_len(\"中文\"))\n    let csv = \"a,b\"\n    let parts = string.split(&csv, \",\")\n    println(parts.len())\n    println(string.equal(&csv, \"a,b\"))\n    let n = 3\n    shout(\"n={n}\")\n    for i in 0..2:\n        shout(\"loop\")\n");
+    let output = case.run("use std/string\nfn shout(s: &string):\n    println(f\"<{s}>\")\nfn main():\n    println(string.byte_len(\"中文\"))\n    let csv = \"a,b\"\n    let parts = string.split(&csv, \",\")\n    println(parts.len())\n    println(string.equal(&csv, \"a,b\"))\n    let n = 3\n    shout(f\"n={n}\")\n    for i in 0..2:\n        shout(\"loop\")\n");
     assert_eq!(stdout(&output), "6\n2\ntrue\n<n=3>\n<loop>\n<loop>\n");
 }
 
@@ -250,7 +250,7 @@ fn nested_containers() {
         "[[11, 2, 3], [4, 5, 60], [7, 8]]\n60\n2\n100\na: apple,avocado\nb: banana,blueberry\nc: cherry\n[{\"a\": 1}, {\"b\": 2, \"c\": 3}]\n3\n[[\"amy\", \"bob\"], [\"solo\"]]\ntrue\n"
     );
     // 三层嵌套、&mut 遍历内层、字符串元素读出副本、弹出整行、结构体字段里的嵌套字典。
-    let output = case.run("struct Index:\n    words: {string: [i64]}\nfn main():\n    let mut cube: [[[i64]]] = [[[1, 2], [3]], [[4]]]\n    for plane in &mut cube:\n        for row in &mut plane:\n            row.push(0)\n    println(cube)\n    let mut names: [[string]] = [[\"a\", \"b\"]]\n    let first = names[0][1]\n    names[0][1] = \"z\"\n    println(\"{first} {names}\")\n    let row = names.pop()\n    println(row.len())\n    let mut ix = Index(words: {})\n    ix.words[\"x\"] = [1]\n    ix.words[\"x\"].push(2)\n    println(ix)\n");
+    let output = case.run("struct Index:\n    words: {string: [i64]}\nfn main():\n    let mut cube: [[[i64]]] = [[[1, 2], [3]], [[4]]]\n    for plane in &mut cube:\n        for row in &mut plane:\n            row.push(0)\n    println(cube)\n    let mut names: [[string]] = [[\"a\", \"b\"]]\n    let first = names[0][1]\n    names[0][1] = \"z\"\n    println(f\"{first} {names}\")\n    let row = names.pop()\n    println(row.len())\n    let mut ix = Index(words: {})\n    ix.words[\"x\"] = [1]\n    ix.words[\"x\"].push(2)\n    println(ix)\n");
     assert!(
         output.status.success(),
         "{}",

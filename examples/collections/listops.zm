@@ -4,9 +4,9 @@ fn show(label: &string, xs: &[i64]):
     let mut text = ""
 
     for x in &xs:
-        text = text + " {x}"
+        text = text + f" {x}"
 
-    println("{label}:{text}")
+    println(f"{label}:{text}")
 
 fn main():
     let mut xs: [i64] = [5, 3, 8, 1, 9, 2]
@@ -21,7 +21,7 @@ fn main():
     xs.insert(0, 0)
     xs.insert(xs.len(), 10)
     let removed = xs.pop(2)
-    println("removed {removed}")
+    println(f"removed {removed}")
     show("edited", &xs)
 
     xs.reverse()
@@ -42,11 +42,11 @@ fn main():
     println(names.contains("amy"))
     println(names.count("bob"))
     let first = names.pop(0)
-    println("first {first}")
+    println(f"first {first}")
 
     let mut scores: [f64] = [2.5, -1.0, 0.5]
     scores.sort()
-    println("{scores[0]} {scores[1]} {scores[2]}")
+    println(f"{scores[0]} {scores[1]} {scores[2]}")
 
     let mut ages = {"amy": 30, "bob": 25}
     let values = ages.values()

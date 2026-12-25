@@ -21,7 +21,7 @@ fn main() -> !string:
         let line = lines.pop()
         let words = string.words(&line)
         let count = words.len()
-        println("{count}: {line}")
+        println(f"{count}: {line}")
 
         for word in &words:
             if string.byte_len(word) > string.byte_len(&longest):
@@ -31,4 +31,4 @@ fn main() -> !string:
     let space = " "
     let names: [string] = ["longest", "word:"]
     let label = string.join(&names, &space)
-    println("{label} {longest}")
+    println(f"{label} {longest}")

@@ -4,12 +4,13 @@ A `string` holds UTF-8 text. As in Python, lengths, indexes, and slices count ch
 
 ## Write strings
 
-String literals use double quotes. Escape sequences start with a backslash:
+String literals use double or single quotes, as in Python; the two mean the same. Escape sequences start with a backslash:
 
 ```zamak
 fn main():
     println("Tab:\tafter tab")
     println("Quote: \"hi\"")
+    println('Quote: "hi"')
     println("Backslash: \\")
     println("Two\nlines")
 ```
@@ -17,19 +18,20 @@ fn main():
 ```text
 Tab:	after tab
 Quote: "hi"
+Quote: "hi"
 Backslash: \
 Two
 lines
 ```
 
-The escapes are `\n` (newline), `\r` (carriage return), `\t` (tab), `\0`, `\"`, and `\\`, plus `\xNN`, `\uXXXX`, and `\UXXXXXXXX` for a character by its code point, as in Python.
+The escapes are `\n` (newline), `\r` (carriage return), `\t` (tab), `\0`, `\"`, `\'`, `\\`, `\a`, `\b`, `\f`, and `\v`, plus `\xNN`, `\uXXXX`, and `\UXXXXXXXX` for a character by its code point, as in Python. An unknown escape such as `\d` is an error; write `\\d` or a raw string.
 
 Regular expressions, Windows paths, and JSON have many backslashes and quotes. Use raw and triple-quoted strings for them:
 
 ```zamak
 fn main():
     println(r"C:\new\{folder}")
-    println("""say "hi" to {1 + 1} people""")
+    println(f"""say "hi" to {1 + 1} people""")
     println(r"""{"name": "Ada"}""")
 ```
 
@@ -39,8 +41,8 @@ say "hi" to 2 people
 {"name": "Ada"}
 ```
 
-- `r"..."` is a raw string: backslashes stay as written, and there is no interpolation.
-- `"""..."""` can contain double quotes and span multiple lines, preserving newlines directly. `r"""..."""` combines raw text with multi-line triple quotes, and `b"""..."""` creates multi-line raw byte buffers.
+- `r"..."` is a raw string: backslashes stay as written. `rf"..."` also interpolates.
+- `"""..."""` or `'''...'''` can contain quotes and span multiple lines, and keeps the newlines. A backslash at the end of a line joins it to the next one. `r"""..."""` combines raw text with multi-line triple quotes, and `b"""..."""` creates multi-line raw byte buffers.
 
 ```zamak
 fn main():
@@ -61,22 +63,26 @@ line 3
 
 ## Interpolation
 
-Braces inside a string insert the value of an expression. The `f` prefix is optional; Zamak accepts it so that Python code reads naturally:
+In a string with an `f` before the quote, braces insert the value of an expression. Without the `f`, braces are plain text:
 
 ```zamak
 fn main():
     let name = "Ada"
     let items: [i64] = [3, 4]
-    println("Hello, {name}!")
+    println(f"Hello, {name}!")
     println(f"{name} has {len(items)} items, total {items[0] + items[1]}")
-    println("Use {{ and }} for literal braces")
+    println("{} is an empty dictionary")
+    println(f"{{literal braces}} and {name}")
 ```
 
 ```text
 Hello, Ada!
 Ada has 2 items, total 7
-Use { and } for literal braces
+{} is an empty dictionary
+{literal braces} and Ada
 ```
+
+In an f-string, write `{{` and `}}` for literal braces. If you forget the `f` and the braces hold a name you've declared, as in `"Hello, {name}!"`, the compiler reports it. When you do want that text, write `r"Hello, {name}!"`.
 
 An interpolated expression can be any expression, including string literals, slices, and calls, as in Python 3.12: `f"{d["key"]} {s[:5]} {s.replace(",", " ")}"`. A colon inside brackets belongs to the expression; only a colon outside them starts a format specifier.
 
@@ -190,7 +196,7 @@ bcd
 ```
 
 - `ord(ch)` needs a string of exactly one character. `chr(n)` needs a code point from 0 to 0x10FFFF, outside the surrogates 0xD800 to 0xDFFF. Anything else stops the program with a message.
-- A character in single quotes is already a code point, so `ord('a')` is `97`, the same as in Python.
+- `ord("a")` with a literal is computed when the program compiles, so it costs nothing in a loop, and it works as a `match` pattern: `ord("a") | ord("e"): "vowel"`.
 
 ## Build and compare strings
 

@@ -7,15 +7,15 @@ fn balanced(line: &string) -> bool:
     for i in 0..string.byte_len(line):
         let c = string.byte_at(line, i)
 
-        if c == '(' or c == '[' or c == '{':
+        if c == ord('(') or c == ord('[') or c == ord('{'):
             stack.push(c)
-        elif c == ')' or c == ']' or c == '}':
+        elif c == ord(')') or c == ord(']') or c == ord('}'):
             if stack.len() == 0:
                 return false
 
             let open = stack.pop()
 
-            if (c == ')' and open != '(') or (c == ']' and open != '[') or (c == '}' and open != '{'):
+            if (c == ord(')') and open != ord('(')) or (c == ord(']') and open != ord('[')) or (c == ord('}') and open != ord('{')):
                 return false
 
     stack.len() == 0

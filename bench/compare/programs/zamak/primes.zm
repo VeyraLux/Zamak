@@ -14,5 +14,5 @@ fn main():
                 break
             d += 1
         if prime: count += 1
-    io.eprintln("TIME {fmt.fixed((time.monotonic() - t0) * 1000.0, 3)}")
+    io.eprintln(f"TIME {fmt.fixed((time.monotonic() - t0) * 1000.0, 3)}")
     print(count)

@@ -2,15 +2,31 @@
   "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
   "name": "Zamak",
   "scopeName": "source.zamak",
-  "fileTypes": ["zm"],
+  "fileTypes": [
+    "zm"
+  ],
   "patterns": [
-    { "include": "#comments" },
-    { "include": "#strings" },
-    { "include": "#keywords" },
-    { "include": "#declarations" },
-    { "include": "#numbers" },
-    { "include": "#operators" },
-    { "include": "#punctuation" }
+    {
+      "include": "#comments"
+    },
+    {
+      "include": "#strings"
+    },
+    {
+      "include": "#keywords"
+    },
+    {
+      "include": "#declarations"
+    },
+    {
+      "include": "#numbers"
+    },
+    {
+      "include": "#operators"
+    },
+    {
+      "include": "#punctuation"
+    }
   ],
   "repository": {
     "comments": {
@@ -24,14 +40,158 @@
     "strings": {
       "patterns": [
         {
+          "name": "string.quoted.triple.raw.format.zamak",
+          "begin": "\\b(?:[rR][fF]|[fF][rR])\"\"\"",
+          "end": "\"\"\"",
+          "patterns": [
+            {
+              "name": "constant.character.escape.brace.zamak",
+              "match": "\\{\\{|\\}\\}"
+            },
+            {
+              "name": "meta.interpolation.zamak",
+              "begin": "\\{",
+              "end": "\\}",
+              "patterns": [
+                {
+                  "name": "variable.other.zamak",
+                  "match": "[A-Za-z_][A-Za-z0-9_]*(?:\\.[A-Za-z_][A-Za-z0-9_]*)*"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "string.quoted.triple.raw.format.zamak",
+          "begin": "\\b(?:[rR][fF]|[fF][rR])'''",
+          "end": "'''",
+          "patterns": [
+            {
+              "name": "constant.character.escape.brace.zamak",
+              "match": "\\{\\{|\\}\\}"
+            },
+            {
+              "name": "meta.interpolation.zamak",
+              "begin": "\\{",
+              "end": "\\}",
+              "patterns": [
+                {
+                  "name": "variable.other.zamak",
+                  "match": "[A-Za-z_][A-Za-z0-9_]*(?:\\.[A-Za-z_][A-Za-z0-9_]*)*"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "string.quoted.double.raw.format.zamak",
+          "begin": "\\b(?:[rR][fF]|[fF][rR])\"",
+          "end": "\"|$",
+          "patterns": [
+            {
+              "name": "constant.character.escape.raw.zamak",
+              "match": "\\\\."
+            },
+            {
+              "name": "constant.character.escape.brace.zamak",
+              "match": "\\{\\{|\\}\\}"
+            },
+            {
+              "name": "meta.interpolation.zamak",
+              "begin": "\\{",
+              "end": "\\}",
+              "patterns": [
+                {
+                  "name": "variable.other.zamak",
+                  "match": "[A-Za-z_][A-Za-z0-9_]*(?:\\.[A-Za-z_][A-Za-z0-9_]*)*"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "string.quoted.single.raw.format.zamak",
+          "begin": "\\b(?:[rR][fF]|[fF][rR])'",
+          "end": "'|$",
+          "patterns": [
+            {
+              "name": "constant.character.escape.raw.zamak",
+              "match": "\\\\."
+            },
+            {
+              "name": "constant.character.escape.brace.zamak",
+              "match": "\\{\\{|\\}\\}"
+            },
+            {
+              "name": "meta.interpolation.zamak",
+              "begin": "\\{",
+              "end": "\\}",
+              "patterns": [
+                {
+                  "name": "variable.other.zamak",
+                  "match": "[A-Za-z_][A-Za-z0-9_]*(?:\\.[A-Za-z_][A-Za-z0-9_]*)*"
+                }
+              ]
+            }
+          ]
+        },
+        {
           "name": "string.quoted.triple.raw.zamak",
-          "begin": "\\br\"\"\"",
+          "begin": "\\b[rR]\"\"\"",
           "end": "\"\"\""
         },
         {
+          "name": "string.quoted.triple.raw.zamak",
+          "begin": "\\b[rR]'''",
+          "end": "'''"
+        },
+        {
           "name": "string.quoted.double.raw.zamak",
-          "begin": "\\br\"",
-          "end": "\"",
+          "begin": "\\b[rR]\"",
+          "end": "\"|$",
+          "patterns": [
+            {
+              "name": "constant.character.escape.raw.zamak",
+              "match": "\\\\."
+            }
+          ]
+        },
+        {
+          "name": "string.quoted.single.raw.zamak",
+          "begin": "\\b[rR]'",
+          "end": "'|$",
+          "patterns": [
+            {
+              "name": "constant.character.escape.raw.zamak",
+              "match": "\\\\."
+            }
+          ]
+        },
+        {
+          "name": "string.quoted.triple.raw.bytes.zamak",
+          "begin": "\\b(?:[bB][rR]|[rR][bB])\"\"\"",
+          "end": "\"\"\""
+        },
+        {
+          "name": "string.quoted.triple.raw.bytes.zamak",
+          "begin": "\\b(?:[bB][rR]|[rR][bB])'''",
+          "end": "'''"
+        },
+        {
+          "name": "string.quoted.double.raw.bytes.zamak",
+          "begin": "\\b(?:[bB][rR]|[rR][bB])\"",
+          "end": "\"|$",
+          "patterns": [
+            {
+              "name": "constant.character.escape.raw.zamak",
+              "match": "\\\\."
+            }
+          ]
+        },
+        {
+          "name": "string.quoted.single.raw.bytes.zamak",
+          "begin": "\\b(?:[bB][rR]|[rR][bB])'",
+          "end": "'|$",
           "patterns": [
             {
               "name": "constant.character.escape.raw.zamak",
@@ -41,75 +201,193 @@
         },
         {
           "name": "string.quoted.triple.bytes.zamak",
-          "begin": "\\bb\"\"\"",
+          "begin": "\\b[bB]\"\"\"",
           "end": "\"\"\"",
           "patterns": [
             {
               "name": "constant.character.escape.zamak",
-              "match": "\\\\(?:[nrt0\"\\\\]|x[0-9A-Fa-f]{2})"
+              "match": "\\\\(?:[nrt0abfv\"'\\\\]|x[0-9A-Fa-f]{2}|u[0-9A-Fa-f]{4}|U[0-9A-Fa-f]{8})"
+            }
+          ]
+        },
+        {
+          "name": "string.quoted.triple.bytes.zamak",
+          "begin": "\\b[bB]'''",
+          "end": "'''",
+          "patterns": [
+            {
+              "name": "constant.character.escape.zamak",
+              "match": "\\\\(?:[nrt0abfv\"'\\\\]|x[0-9A-Fa-f]{2}|u[0-9A-Fa-f]{4}|U[0-9A-Fa-f]{8})"
             }
           ]
         },
         {
           "name": "string.quoted.double.bytes.zamak",
-          "begin": "\\bb\"",
-          "end": "\"",
+          "begin": "\\b[bB]\"",
+          "end": "\"|$",
           "patterns": [
             {
               "name": "constant.character.escape.zamak",
-              "match": "\\\\(?:[nrt0\"\\\\]|x[0-9A-Fa-f]{2})"
+              "match": "\\\\(?:[nrt0abfv\"'\\\\]|x[0-9A-Fa-f]{2}|u[0-9A-Fa-f]{4}|U[0-9A-Fa-f]{8})"
+            }
+          ]
+        },
+        {
+          "name": "string.quoted.single.bytes.zamak",
+          "begin": "\\b[bB]'",
+          "end": "'|$",
+          "patterns": [
+            {
+              "name": "constant.character.escape.zamak",
+              "match": "\\\\(?:[nrt0abfv\"'\\\\]|x[0-9A-Fa-f]{2}|u[0-9A-Fa-f]{4}|U[0-9A-Fa-f]{8})"
+            }
+          ]
+        },
+        {
+          "name": "string.quoted.triple.format.zamak",
+          "begin": "\\b[fF]\"\"\"",
+          "end": "\"\"\"",
+          "patterns": [
+            {
+              "name": "constant.character.escape.zamak",
+              "match": "\\\\(?:[nrt0abfv\"'\\\\]|x[0-9A-Fa-f]{2}|u[0-9A-Fa-f]{4}|U[0-9A-Fa-f]{8})"
+            },
+            {
+              "name": "constant.character.escape.brace.zamak",
+              "match": "\\{\\{|\\}\\}"
+            },
+            {
+              "name": "meta.interpolation.zamak",
+              "begin": "\\{",
+              "end": "\\}",
+              "patterns": [
+                {
+                  "name": "variable.other.zamak",
+                  "match": "[A-Za-z_][A-Za-z0-9_]*(?:\\.[A-Za-z_][A-Za-z0-9_]*)*"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "string.quoted.triple.format.zamak",
+          "begin": "\\b[fF]'''",
+          "end": "'''",
+          "patterns": [
+            {
+              "name": "constant.character.escape.zamak",
+              "match": "\\\\(?:[nrt0abfv\"'\\\\]|x[0-9A-Fa-f]{2}|u[0-9A-Fa-f]{4}|U[0-9A-Fa-f]{8})"
+            },
+            {
+              "name": "constant.character.escape.brace.zamak",
+              "match": "\\{\\{|\\}\\}"
+            },
+            {
+              "name": "meta.interpolation.zamak",
+              "begin": "\\{",
+              "end": "\\}",
+              "patterns": [
+                {
+                  "name": "variable.other.zamak",
+                  "match": "[A-Za-z_][A-Za-z0-9_]*(?:\\.[A-Za-z_][A-Za-z0-9_]*)*"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "string.quoted.double.format.zamak",
+          "begin": "\\b[fF]\"",
+          "end": "\"|$",
+          "patterns": [
+            {
+              "name": "constant.character.escape.zamak",
+              "match": "\\\\(?:[nrt0abfv\"'\\\\]|x[0-9A-Fa-f]{2}|u[0-9A-Fa-f]{4}|U[0-9A-Fa-f]{8})"
+            },
+            {
+              "name": "constant.character.escape.brace.zamak",
+              "match": "\\{\\{|\\}\\}"
+            },
+            {
+              "name": "meta.interpolation.zamak",
+              "begin": "\\{",
+              "end": "\\}",
+              "patterns": [
+                {
+                  "name": "variable.other.zamak",
+                  "match": "[A-Za-z_][A-Za-z0-9_]*(?:\\.[A-Za-z_][A-Za-z0-9_]*)*"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "string.quoted.single.format.zamak",
+          "begin": "\\b[fF]'",
+          "end": "'|$",
+          "patterns": [
+            {
+              "name": "constant.character.escape.zamak",
+              "match": "\\\\(?:[nrt0abfv\"'\\\\]|x[0-9A-Fa-f]{2}|u[0-9A-Fa-f]{4}|U[0-9A-Fa-f]{8})"
+            },
+            {
+              "name": "constant.character.escape.brace.zamak",
+              "match": "\\{\\{|\\}\\}"
+            },
+            {
+              "name": "meta.interpolation.zamak",
+              "begin": "\\{",
+              "end": "\\}",
+              "patterns": [
+                {
+                  "name": "variable.other.zamak",
+                  "match": "[A-Za-z_][A-Za-z0-9_]*(?:\\.[A-Za-z_][A-Za-z0-9_]*)*"
+                }
+              ]
             }
           ]
         },
         {
           "name": "string.quoted.triple.zamak",
-          "begin": "(?:\\bf)?\"\"\"",
+          "begin": "\"\"\"",
           "end": "\"\"\"",
           "patterns": [
             {
               "name": "constant.character.escape.zamak",
-              "match": "\\\\(?:[nrt0\"\\\\]|x[0-9A-Fa-f]{2})"
-            },
+              "match": "\\\\(?:[nrt0abfv\"'\\\\]|x[0-9A-Fa-f]{2}|u[0-9A-Fa-f]{4}|U[0-9A-Fa-f]{8})"
+            }
+          ]
+        },
+        {
+          "name": "string.quoted.triple.zamak",
+          "begin": "'''",
+          "end": "'''",
+          "patterns": [
             {
-              "name": "constant.character.escape.brace.zamak",
-              "match": "\\{\\{|\\}\\}"
-            },
-            {
-              "name": "meta.interpolation.zamak",
-              "begin": "\\{",
-              "end": "\\}",
-              "patterns": [
-                {
-                  "name": "variable.other.zamak",
-                  "match": "[A-Za-z_][A-Za-z0-9_]*(?:\\.[A-Za-z_][A-Za-z0-9_]*)*"
-                }
-              ]
+              "name": "constant.character.escape.zamak",
+              "match": "\\\\(?:[nrt0abfv\"'\\\\]|x[0-9A-Fa-f]{2}|u[0-9A-Fa-f]{4}|U[0-9A-Fa-f]{8})"
             }
           ]
         },
         {
           "name": "string.quoted.double.zamak",
-          "begin": "(?:\\bf)?\"",
-          "end": "\"",
+          "begin": "\"",
+          "end": "\"|$",
           "patterns": [
             {
               "name": "constant.character.escape.zamak",
-              "match": "\\\\(?:[nrt0\"\\\\]|x[0-9A-Fa-f]{2})"
-            },
+              "match": "\\\\(?:[nrt0abfv\"'\\\\]|x[0-9A-Fa-f]{2}|u[0-9A-Fa-f]{4}|U[0-9A-Fa-f]{8})"
+            }
+          ]
+        },
+        {
+          "name": "string.quoted.single.zamak",
+          "begin": "'",
+          "end": "'|$",
+          "patterns": [
             {
-              "name": "constant.character.escape.brace.zamak",
-              "match": "\\{\\{|\\}\\}"
-            },
-            {
-              "name": "meta.interpolation.zamak",
-              "begin": "\\{",
-              "end": "\\}",
-              "patterns": [
-                {
-                  "name": "variable.other.zamak",
-                  "match": "[A-Za-z_][A-Za-z0-9_]*(?:\\.[A-Za-z_][A-Za-z0-9_]*)*"
-                }
-              ]
+              "name": "constant.character.escape.zamak",
+              "match": "\\\\(?:[nrt0abfv\"'\\\\]|x[0-9A-Fa-f]{2}|u[0-9A-Fa-f]{4}|U[0-9A-Fa-f]{8})"
             }
           ]
         }
@@ -177,10 +455,6 @@
     },
     "numbers": {
       "patterns": [
-        {
-          "name": "constant.character.zamak",
-          "match": "'(?:\\\\[nrt0\\\\'\"]|[^'\\\\\\n])'"
-        },
         {
           "name": "constant.numeric.zamak",
           "match": "\\b(?:0[xX][0-9a-fA-F_]+|0[bB][01_]+|0[oO][0-7_]+|[0-9][0-9_]*(?:\\.[0-9][0-9_]*)?(?:[eE][+-]?[0-9]+)?)\\b"

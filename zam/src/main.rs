@@ -680,8 +680,19 @@ fn classify(message: &str) -> (&'static str, &'static str, Option<&'static str>)
             Some("get C handles from an extern fn and share them as &value"),
         );
     }
+    if message.contains("no closing quote on its line") {
+        return ("ZM110", "syntax", None);
+    }
+    if message.contains("this string has no f prefix") {
+        return (
+            "ZM110",
+            "syntax",
+            Some("put f right before the opening quote"),
+        );
+    }
     // 字符串字面量里的插值与格式说明：都是字面量写法的问题，按语法错误给位置与改法。
     if message.contains("in string literal")
+        || message.contains("f\"...\" string has a")
         || message.contains("in string interpolation")
         || message.contains("in interpolation")
         || message.contains("unsupported interpolation")
@@ -700,7 +711,7 @@ fn classify(message: &str) -> (&'static str, &'static str, Option<&'static str>)
             "ZM110",
             "syntax",
             Some(
-                "write {value} to insert a value, {{}} for literal braces, and a format such as {x:.2f} or {x:>5} after a colon",
+                "in an f-string, {value} inserts a value, {{ and }} are literal braces, and a format goes after a colon, such as {x:.2f} or {x:>5}",
             ),
         );
     }
@@ -717,9 +728,11 @@ fn classify(message: &str) -> (&'static str, &'static str, Option<&'static str>)
             "syntax",
             Some("remove or replace the unsupported character"),
         )
-    } else if message.contains("unsupported string escape")
-        || message.contains("unsupported character escape")
-        || message.contains("takes two hex digits")
+    } else if message.contains("unknown escape \\")
+        || message.contains("octal escapes such as")
+        || message.contains("hex digits")
+        || message.contains("escape is not a valid Unicode character")
+        || message.contains("bytes literals take")
         || message.contains("bytes literals hold ASCII")
     {
         (

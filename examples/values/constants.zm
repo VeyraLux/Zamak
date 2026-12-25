@@ -14,7 +14,7 @@ fn area(scale: i64) -> i64:
 
 fn main():
     println(BANNER)
-    println("{WIDTH}x{HEIGHT} = {CELLS}")
+    println(f"{WIDTH}x{HEIGHT} = {CELLS}")
     println(area(2))
     println(255 & MASK)
     println(RATE * 4.0)
@@ -22,4 +22,4 @@ fn main():
 
     for i in 0..HEIGHT:
         if i == HEIGHT - 1:
-            println("last row {i}")
+            println(f"last row {i}")

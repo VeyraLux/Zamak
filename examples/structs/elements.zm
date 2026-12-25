@@ -11,7 +11,7 @@ struct Shelf:
     items: [Item]
 
 fn show(item: &Item) -> string:
-    "{item.name}={item.qty}"
+    f"{item.name}={item.qty}"
 
 fn bump(item: &mut Item):
     item.qty *= 2
@@ -50,7 +50,7 @@ fn main():
     let last = items.pop()
     println(show(&last))
     items[0] = Item(name: "z", qty: 0, tags: [])
-    println("{items[0].name} {items[1].name} {items.len()}")
+    println(f"{items[0].name} {items[1].name} {items.len()}")
     items.swap(0, 1)
     println(items[0].name)
     let mut shelf = Shelf(label: "top", items: [])

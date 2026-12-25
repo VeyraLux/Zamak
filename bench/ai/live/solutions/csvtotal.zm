@@ -22,6 +22,6 @@ fn main() -> !string:
 
     for name in &totals:
         let total = totals[name]
-        println("{name} {total}")
+        println(f"{name} {total}")
 
-    println("TOTAL {grand}")
+    println(f"TOTAL {grand}")

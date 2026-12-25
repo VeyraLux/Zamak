@@ -10,10 +10,10 @@
 fn greet(name: string) -> string:
     if name == "":
         return "hello"
-    return "hello, {name}"
+    return f"hello, {name}"
 ```
 
-块头后可以跟一条同行语句（`if n < 1: return n`）。缩进里有 Tab 会报错，`zam fmt` 能修。花括号只用于字典和插值。
+块头后可以跟一条同行语句（`if n < 1: return n`）。缩进里有 Tab 会报错，`zam fmt` 能修。花括号只用于字典、集合和 f 字符串。
 
 详见[变量与类型](variables.md)、[控制流](control-flow.md)。
 
@@ -150,8 +150,8 @@ fn main():
 
 ```zamak,ignore
 let name = "world"
-println("hello, {name}")          # 插值
-println("x = {count + 1}")        # 花括号里可写表达式
+println(f"hello, {name}")          # 插值
+println(f"x = {count + 1}")        # 花括号里可写表达式
 
 let parts = "a,b,c".split(",")
 println(parts.len())               # 3

@@ -279,7 +279,7 @@ fn private_fields_belong_to_their_module() {
         // 编译期派生（json、cli）同字面量：不能替别的库构造或读出有私有字段的结构体，
         // 同 Python 的 json.dumps(date) 报 TypeError。
         (
-            "use std/json\nuse std/ui\nfn main() -> !string:\n    let label: ui.Label = json.decode(\"{{\\\"_id\\\": 12345}}\")?\n    println(label.handle())\n".to_owned(),
+            "use std/json\nuse std/ui\nfn main() -> !string:\n    let label: ui.Label = json.decode(\"{\\\"_id\\\": 12345}\")?\n    println(label.handle())\n".to_owned(),
             "ui.Label has private fields, so only std/ui can build it".to_owned(),
         ),
         (
@@ -310,7 +310,7 @@ fn private_fields_belong_to_their_module() {
     );
 
     // 项目自己的结构体照常经 JSON 读写私有字段，例如 MongoDB 文档的 `_id`。
-    fs::write(&file, "use std/json\nstruct Doc:\n    _id: string\n    name: string\nfn main() -> !string:\n    let d: Doc = json.decode(\"{{\\\"_id\\\": \\\"a1\\\", \\\"name\\\": \\\"x\\\"}}\")?\n    println(d._id)\n    println(json.encode(d)?)\n").unwrap();
+    fs::write(&file, "use std/json\nstruct Doc:\n    _id: string\n    name: string\nfn main() -> !string:\n    let d: Doc = json.decode(\"{\\\"_id\\\": \\\"a1\\\", \\\"name\\\": \\\"x\\\"}\")?\n    println(d._id)\n    println(json.encode(d)?)\n").unwrap();
     let output = zam("run", &file);
     assert_eq!(
         String::from_utf8_lossy(&output.stdout),

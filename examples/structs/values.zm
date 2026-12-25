@@ -21,7 +21,7 @@ fn main():
     q.x = 5
     println(p == q)
     println(p)
-    println("moved to {q}")
+    println(f"moved to {q}")
 
     let mut team = Team(name: "红队 \"A\"", members: ["amy", "bob"], scores: {"amy": 9.5})
     let backup = copy(&team)

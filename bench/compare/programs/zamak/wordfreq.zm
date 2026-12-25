@@ -12,6 +12,6 @@ fn main() -> !string:
     let mut best = 0
     for word, n in counts:
         if n > best: best = n
-    io.eprintln("TIME {fmt.fixed((time.monotonic() - t0) * 1000.0, 3)}")
+    io.eprintln(f"TIME {fmt.fixed((time.monotonic() - t0) * 1000.0, 3)}")
     print(len(counts))
     print(best)

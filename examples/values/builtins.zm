@@ -12,4 +12,4 @@ fn main():
     let home = env.var("ZAM_DEMO_HOME") catch e:
         println(e)
         env.exit(3)
-    println("home is {home}")
+    println(f"home is {home}")

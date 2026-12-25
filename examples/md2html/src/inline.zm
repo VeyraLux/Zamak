@@ -12,40 +12,40 @@ pub fn render(text: &string) -> string:
         let byte = string.byte_at(text, i)
         let mut next = i + 1
 
-        if byte == '`':
+        if byte == ord('`'):
             let close = string.byte_find_from(text, "`", i + 1)
 
             if close > i + 1:
                 flush(text, plain, i, &mut out)
                 let code = string.byte_slice(text, i + 1, close)
                 let safe = html.escape(&code)
-                out.push("<code>{safe}</code>")
+                out.push(f"<code>{safe}</code>")
                 next = close + 1
                 plain = next
-        elif byte == '*' and i + 1 < size and string.byte_at(text, i + 1) == '*':
+        elif byte == ord('*') and i + 1 < size and string.byte_at(text, i + 1) == ord('*'):
             let mut close = string.byte_find_from(text, "**", i + 2)
             # `***` 结尾时，前一个 `*` 属于里面的强调，粗体取最后两个。
-            while close > 0 and close + 2 < size and string.byte_at(text, close + 2) == '*':
+            while close > 0 and close + 2 < size and string.byte_at(text, close + 2) == ord('*'):
                 close = close + 1
 
             if close > i + 2:
                 flush(text, plain, i, &mut out)
                 let inner = string.byte_slice(text, i + 2, close)
                 let body = render(&inner)
-                out.push("<strong>{body}</strong>")
+                out.push(f"<strong>{body}</strong>")
                 next = close + 2
                 plain = next
-        elif byte == '*':
+        elif byte == ord('*'):
             let close = string.byte_find_from(text, "*", i + 1)
 
             if close > i + 1:
                 flush(text, plain, i, &mut out)
                 let inner = string.byte_slice(text, i + 1, close)
                 let body = render(&inner)
-                out.push("<em>{body}</em>")
+                out.push(f"<em>{body}</em>")
                 next = close + 1
                 plain = next
-        elif byte == '[':
+        elif byte == ord('['):
             let middle = string.byte_find_from(text, "](", i + 1)
 
             if middle > i:
@@ -57,7 +57,7 @@ pub fn render(text: &string) -> string:
                     let target = string.byte_slice(text, middle + 2, close)
                     let body = render(&label)
                     let href = html.escape(&target)
-                    out.push("<a href=\"{href}\">{body}</a>")
+                    out.push(f"<a href=\"{href}\">{body}</a>")
                     next = close + 1
                     plain = next
 

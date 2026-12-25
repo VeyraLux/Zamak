@@ -3,7 +3,10 @@ use std::collections::{BTreeMap, BTreeSet};
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Token {
     Word(String),
+    /// 字符串字面量，内容已经是最终的文字（转义解完，花括号就是花括号）。
     Text(String),
+    /// `f"..."`：`{...}` 是要插进来的值，字面的花括号写成 `{{`、`}}`。
+    Format(String),
     Number(String),
     // 已去掉分隔符、确认有限的浮点字面量文本，如 `1.5`、`2e-3`。
     Float(String),
@@ -18,7 +21,7 @@ enum Token {
 fn shown(token: Option<&Token>) -> String {
     match token {
         Some(Token::Word(word)) => format!("`{word}`"),
-        Some(Token::Text(text)) => format!("the string \"{text}\""),
+        Some(Token::Text(text) | Token::Format(text)) => format!("the string \"{text}\""),
         Some(Token::Number(number) | Token::Float(number)) => format!("the number {number}"),
         Some(Token::Symbol(c)) => format!("{c:?}"),
         Some(Token::Newline) => "the end of the line".to_owned(),
@@ -145,8 +148,6 @@ pub fn overload(name: &str, first: Option<Type>) -> &str {
         ("std/core:int", Some(ty)) if is_text(ty) => "std/string:parse_i64",
         ("std/core:float", Some(Type::Int)) => "std/core:f64",
         ("std/core:float", Some(ty)) if is_text(ty) => "std/string:parse_f64",
-        // `ord('a')`：字符字面量本身就是 i64 码点。
-        ("std/core:ord", Some(Type::Int)) => "std/core:ord_int",
         _ => name,
     }
 }
@@ -4176,6 +4177,18 @@ pub fn constant_name(name: &str) -> bool {
             .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_')
 }
 
+/// `ord("a")`：参数是恰好一个字符的字面量时，编译期就是它的码点，可以放心写在紧密的循环里。
+pub fn code_point(args: &[Expr]) -> Option<Expr> {
+    let [Expr::Text(text)] = args else {
+        return None;
+    };
+    let mut chars = text.chars();
+    match (chars.next(), chars.next()) {
+        (Some(c), None) => Some(Expr::Int(i64::from(u32::from(c)))),
+        _ => None,
+    }
+}
+
 /// 在编译期算出常量表达式：只能用字面量、前面声明过的常量和运算符。整数溢出、除零、
 /// 移位量越界在这里直接报错，与运行时的规则一致。
 fn fold(expr: &Expr, constants: &BTreeMap<String, Constant>) -> Result<Expr, String> {
@@ -4183,6 +4196,7 @@ fn fold(expr: &Expr, constants: &BTreeMap<String, Constant>) -> Result<Expr, Str
     let overflow = || "integer arithmetic error in constant".to_owned();
     Ok(match expr {
         Expr::Int(_) | Expr::Float(_) | Expr::Bool(_) | Expr::Text(_) => expr.clone(),
+        Expr::Call(name, args) if name == "ord" => code_point(args).ok_or_else(fail)?,
         // 列表与字典常量：元素也都是常量。用到的地方得到一份新的（同写一遍字面量）。
         Expr::Array(items) => Expr::Array(
             items
@@ -4343,12 +4357,37 @@ pub type Block = Vec<(Instruction, SourcePosition)>;
 
 struct TripleString {
     start: SourcePosition,
+    /// 开头用的引号，`"` 或 `'`；只有同一种引号才结束字符串。
+    quote: char,
+    /// 三引号字符串的这一行以单个反斜杠结尾：下一行直接接上，不算换行（同 Python）。
+    joined: bool,
     raw: bool,
     raw_bytes: bool,
     interpolates: bool,
     depth: usize,
     text: String,
 }
+
+impl TripleString {
+    fn token(self) -> Token {
+        if self.interpolates {
+            Token::Format(self.text)
+        } else {
+            Token::Text(self.text)
+        }
+    }
+
+    /// 转义写出来的字符：f 串里 `\x7b` 是字面的花括号，不是插值的开头。
+    fn push(&mut self, c: char) {
+        if self.interpolates && matches!(c, '{' | '}') {
+            self.text.push(c);
+        }
+        self.text.push(c);
+    }
+}
+
+/// f 串里没有闭合的 `{`。
+const OPEN_BRACE: &str = "this f\"...\" string has a { that is never closed; write {{ for a literal brace, or drop the f prefix if nothing is inserted";
 
 /// 扫描单行字符切片里的字符串内容；返回 `Some(下一字符下标)` 表示字符串在本行闭合，
 /// `None` 表示三引号字符串延伸到下一行。
@@ -4360,14 +4399,11 @@ fn scan_string_line(
     triple: bool,
     state: &mut TripleString,
 ) -> Result<Option<usize>, String> {
-    let error = |message: &str| {
-        format!(
-            "line {}, column {}: {message}",
-            state.start.0, state.start.1
-        )
-    };
-    let line_error = |message: &str| format!("line {line}, column {}: {message}", state.start.1);
+    let start = state.start;
+    let error = |message: &str| format!("line {}, column {}: {message}", start.0, start.1);
+    let line_error = |message: &str| format!("line {line}, column {}: {message}", start.1);
     let at = |k: usize| chars.get(k).copied();
+    let quote = state.quote;
     loop {
         match at(j) {
             None if triple => {
@@ -4377,22 +4413,15 @@ fn scan_string_line(
                 return Ok(None);
             }
             None => {
-                return Err(line_error(if last {
-                    "unterminated string literal"
-                } else {
-                    "newline in string literal"
-                }))
+                return Err(line_error("this string has no closing quote on its line; add the quote, or use three quotes for text on several lines"))
             }
-            Some('"') if state.depth > 0 => {
-                state.text.push('"');
+            // 插值里的字符串，两种引号都行：`f"{d["a"]}"`、`f"{d['a']}"`。
+            Some(inner @ ('"' | '\'')) if state.depth > 0 => {
+                state.text.push(inner);
                 j += 1;
                 loop {
                     match at(j) {
-                        None => {
-                            return Err(error(
-                                "unterminated string literal inside an interpolation",
-                            ))
-                        }
+                        None => return Err(error(OPEN_BRACE)),
                         Some('\\') => {
                             state.text.push('\\');
                             if let Some(next) = at(j + 1) {
@@ -4400,8 +4429,8 @@ fn scan_string_line(
                             }
                             j += 2;
                         }
-                        Some('"') => {
-                            state.text.push('"');
+                        Some(c) if c == inner => {
+                            state.text.push(c);
                             j += 1;
                             break;
                         }
@@ -4412,11 +4441,11 @@ fn scan_string_line(
                     }
                 }
             }
-            Some('"') if triple => {
-                if at(j + 1) == Some('"') && at(j + 2) == Some('"') {
+            Some(c) if c == quote && triple => {
+                if at(j + 1) == Some(quote) && at(j + 2) == Some(quote) {
                     return Ok(Some(j + 3));
                 }
-                state.text.push('"');
+                state.text.push(c);
                 j += 1;
             }
             Some('{') if state.interpolates => {
@@ -4441,7 +4470,7 @@ fn scan_string_line(
                 }
                 j += 2;
             }
-            Some('"') => return Ok(Some(j + 1)),
+            Some(c) if c == quote => return Ok(Some(j + 1)),
             // 原始字符串里 `\"` 也不结束字符串，两个字符都保留（同 Python）。
             Some('\\') if state.raw => {
                 state.text.push('\\');
@@ -4459,7 +4488,7 @@ fn scan_string_line(
                     .ok()
                     .filter(|_| digits.len() == 2)
                     .ok_or_else(|| error("\\x takes two hex digits, such as \\x0a or \\xff"))?;
-                state.text.push(char::from_u32(value).expect("below 256"));
+                state.push(char::from_u32(value).expect("below 256"));
                 j += 4;
             }
             Some('\\') if matches!(at(j + 1), Some('u' | 'U')) => {
@@ -4478,21 +4507,38 @@ fn scan_string_line(
                         error("\\u takes four hex digits and \\U eight, such as \\u00e9 or \\U0001f600")
                     })?;
                 state
-                    .text
                     .push(char::from_u32(value).ok_or_else(|| {
                         error("this \\u escape is not a valid Unicode character")
                     })?);
                 j += 2 + width;
+            }
+            Some('\\') if triple && at(j + 1).is_none() && !last => {
+                state.joined = true;
+                return Ok(None);
             }
             Some('\\') => {
                 state.text.push(match at(j + 1) {
                     Some('n') => '\n',
                     Some('r') => '\r',
                     Some('t') => '\t',
+                    // Python 的 `\012` 是八进制：宁可报错，也不当成 `\0` 后面跟着 12。
+                    Some('0') if at(j + 2).is_some_and(|c| c.is_ascii_digit()) => {
+                        return Err(error(
+                            "octal escapes such as \\012 aren't supported; write the character in hex, such as \\x0a",
+                        ))
+                    }
                     Some('0') => '\0',
-                    Some('"') => '"',
-                    Some('\\') => '\\',
-                    _ => return Err(error("unsupported string escape")),
+                    Some('a') => '\x07',
+                    Some('b') => '\x08',
+                    Some('f') => '\x0c',
+                    Some('v') => '\x0b',
+                    Some(c @ ('"' | '\'' | '\\')) => c,
+                    Some(c) => {
+                        return Err(error(&format!(
+                            "unknown escape \\{c} in a string; write \\\\ for a backslash, or put r before the quote to keep every backslash, as in r\"\\{c}\""
+                        )))
+                    }
+                    None => return Err(error("this string has no closing quote on its line; add the quote, or use three quotes for text on several lines")),
                 });
                 j += 2;
             }
@@ -4539,11 +4585,13 @@ fn lex_with(source: &str) -> Result<Lexed, String> {
         let continues_triple = in_triple.is_some();
         multiline.push(continues_triple);
         if let Some(mut state) = in_triple.take() {
-            state.text.push('\n');
+            if !std::mem::take(&mut state.joined) {
+                state.text.push('\n');
+            }
             match scan_string_line(&chars, 0, line, last, true, &mut state)? {
                 Some(next_i) => {
-                    tokens.push(Token::Text(state.text));
                     lines.push(state.start);
+                    tokens.push(state.token());
                     pending = true;
                     i = next_i;
                 }
@@ -4604,70 +4652,53 @@ fn lex_with(source: &str) -> Result<Lexed, String> {
                         "comments start with #; // is floor division, as in 7 // 2",
                     ));
                 }
-                '"' => {
-                    // `b"..."` 是 bytes 字面量：紧贴引号的 `b` 换成解析器认得的 `$bytes`。
-                    let raw_bytes = i >= 1
-                        && chars[i - 1] == 'b'
-                        && (i < 2 || !(chars[i - 2].is_alphanumeric() || chars[i - 2] == '_'))
-                        && tokens.last() == Some(&Token::Word("b".into()));
+                '"' | '\'' => {
+                    // 紧贴引号的前缀（同 Python）：`f"..."` 插值，`r"..."` 原始字符串（反斜杠原样
+                    // 保留，写正则方便），`b"..."` 是 bytes，`rf`、`rb` 是两者合起来。
+                    let prefix = match tokens.last() {
+                        Some(Token::Word(word))
+                            if lines.last() == Some(&(line, column.wrapping_sub(word.len()))) =>
+                        {
+                            word.to_ascii_lowercase()
+                        }
+                        _ => String::new(),
+                    };
+                    let known =
+                        matches!(prefix.as_str(), "f" | "r" | "b" | "rf" | "fr" | "rb" | "br");
+                    let raw = known && prefix.contains('r');
+                    let raw_bytes = known && prefix.contains('b');
+                    let interpolates = known && prefix.contains('f');
                     if raw_bytes {
                         *tokens.last_mut().expect("checked") = Token::Word("$bytes".into());
-                    }
-                    // `r"..."` 是原始字符串（同 Python）：反斜杠原样保留，也不做插值，写正则和 JSON 方便。
-                    let raw = i >= 1
-                        && chars[i - 1] == 'r'
-                        && (i < 2 || !(chars[i - 2].is_alphanumeric() || chars[i - 2] == '_'))
-                        && tokens.last() == Some(&Token::Word("r".into()));
-                    if raw {
+                    } else if interpolates {
+                        tokens.pop();
+                        lines.pop();
+                    } else if raw {
                         *tokens.last_mut().expect("checked") = Token::Word("$raw".into());
                     }
-                    // `"""..."""`：三引号字符串，可以直接跨越多行并保留原始换行（同 Python）。
-                    let triple = at(i + 1) == Some('"') && at(i + 2) == Some('"');
+                    // `"""..."""`、`'''...'''`：可以直接跨越多行并保留原始换行（同 Python）。
+                    let triple = at(i + 1) == Some(c) && at(i + 2) == Some(c);
                     let start_j = if triple { i + 3 } else { i + 1 };
                     let mut state = TripleString {
                         start: (line, column),
+                        quote: c,
+                        joined: false,
                         raw,
                         raw_bytes,
-                        interpolates: !raw && !raw_bytes,
+                        interpolates,
                         depth: 0,
                         text: String::new(),
                     };
                     match scan_string_line(&chars, start_j, line, last, triple, &mut state)? {
                         Some(next_i) => {
                             i = next_i;
-                            Token::Text(state.text)
+                            state.token()
                         }
                         None => {
                             in_triple = Some(state);
                             break;
                         }
                     }
-                }
-                // 字符字面量 `'a'`：值是该字符的 Unicode 码点（i64），ASCII 字符等于 byte_at 读到的字节。
-                '\'' => {
-                    let single = "character literal must contain exactly one character";
-                    let (value, width) = match at(i + 1) {
-                        Some('\\') => (
-                            match at(i + 2) {
-                                Some('n') => '\n',
-                                Some('r') => '\r',
-                                Some('t') => '\t',
-                                Some('0') => '\0',
-                                Some('\\') => '\\',
-                                Some('\'') => '\'',
-                                Some('"') => '"',
-                                _ => return Err(error("unsupported character escape")),
-                            },
-                            2,
-                        ),
-                        Some('\'') | None => return Err(error(single)),
-                        Some(c) => (c, 1),
-                    };
-                    if at(i + 1 + width) != Some('\'') {
-                        return Err(error(single));
-                    }
-                    i += width + 2;
-                    Token::Number(u32::from(value).to_string())
                 }
                 c if c.is_ascii_alphabetic() || c == '_' => {
                     let mut j = i;
@@ -5118,6 +5149,11 @@ struct Parser {
     constants: BTreeMap<String, Constant>,
     // 刚解析的类型参数上的接口约束（`[T: Shape]`）。
     bounds: Vec<(String, Type)>,
+    // 普通字符串里像插值的 `{...}`：位置、原文、里面提到的名字。函数解析完，名字确实在作用域里
+    // 的，就是忘了写 f（见 `missing_prefix`）。
+    suspects: Vec<(SourcePosition, String, BTreeSet<String>)>,
+    /// 已经确认漏写 f 的字符串，解析完一起报。
+    unprefixed: Vec<String>,
 }
 
 /// match 的一个分支：枚举变体、字面量（`1 | 2`、`"a"`、`true`）或 `_`。
@@ -6049,12 +6085,6 @@ impl Parser {
         if self.keyword("false") || self.keyword("False") {
             return Ok(Expr::Bool(false));
         }
-        // Python 的 f 串：Zamak 的字符串本来就能插值，`f"{n}"` 与 `"{n}"` 相同。
-        if self.peek() == Some(&Token::Word("f".into()))
-            && matches!(self.tokens.get(self.position + 1), Some(Token::Text(_)))
-        {
-            self.take();
-        }
         // `r"..."`：原始字符串，文字原样，不做插值。
         if self.peek() == Some(&Token::Word("$raw".into())) {
             if let Some(Token::Text(text)) = self.tokens.get(self.position + 1).cloned() {
@@ -6082,9 +6112,17 @@ impl Parser {
                 return self.after_call(Expr::Call("$bytes".into(), vec![Expr::Text(hex)]));
             }
         }
-        if let Some(Token::Text(text)) = self.peek().cloned() {
+        if let Some(token @ (Token::Text(_) | Token::Format(_))) = self.peek().cloned() {
+            let position = self.at();
             self.take();
-            let value = self.literal(&text)?;
+            let value = match token {
+                Token::Format(text) => self.literal(&text)?,
+                Token::Text(text) => {
+                    self.missing_prefix(&text, position);
+                    Expr::Text(text)
+                }
+                _ => unreachable!("matched above"),
+            };
             // `"a,b".split(",")`、`", ".join(words)`：字面量上调用字符串方法。
             if self.member_follows() {
                 self.take();
@@ -6512,6 +6550,12 @@ impl Parser {
         self.result = result;
         let mut body = self.suite(imports, result, "fn")?;
         untail(&mut body, true, &self.implicit);
+        if !self.suspects.is_empty() {
+            let mut scope: BTreeSet<String> = self.constants.keys().cloned().collect();
+            scope.extend(params.iter().map(|(name, _)| name.clone()));
+            crate::project::declared(&body, &mut scope);
+            self.check_prefixes(&scope);
+        }
         Ok((
             name,
             Function {
@@ -6792,7 +6836,47 @@ impl Parser {
         };
         Ok(Expr::If(Box::new(condition), Box::new(yes), Box::new(no)))
     }
-    /// 插值里的 `{...}`：变量或字段路径照旧；其他内容按表达式解析（不能含字符串字面量）。
+    /// 普通字符串里的花括号就是花括号（同 Python）。但 `"{name}"` 里的 name 是个变量时，几乎总是
+    /// 忘了写 f：Python 会默默打印出 `{name}` 几个字，这里先记下来，函数解析完再对照作用域报错。
+    fn missing_prefix(&mut self, text: &str, position: SourcePosition) {
+        for (at, _) in text.match_indices('{') {
+            let rest = &text[at + 1..];
+            let Some(end) = rest
+                .find(['{', '}'])
+                .filter(|&end| rest[end..].starts_with('}'))
+            else {
+                continue;
+            };
+            let inner = &rest[..end];
+            let group = format!("{{{inner}}}");
+            // `{}`、`{"a": 1}`、`{3}` 之类里没有名字，或者根本不是一个表达式：就是普通文字。
+            let Ok((tokens, _, _)) = lex(inner) else {
+                continue;
+            };
+            let mut names = BTreeSet::new();
+            for (index, token) in tokens.iter().enumerate() {
+                if let Token::Word(word) = token {
+                    if index == 0 || tokens[index - 1] != Token::Symbol('.') {
+                        names.insert(word.clone());
+                    }
+                }
+            }
+            if !names.is_empty() && self.literal(&group).is_ok() {
+                self.suspects.push((position, group, names));
+            }
+        }
+    }
+    /// `missing_prefix` 记下的字符串里，提到 `scope` 中名字的第一处报错；其余留给外层函数再看。
+    fn check_prefixes(&mut self, scope: &BTreeSet<String>) {
+        for ((line, column), group, names) in std::mem::take(&mut self.suspects) {
+            if names.iter().any(|name| scope.contains(name)) {
+                self.unprefixed.push(format!(
+                    "line {line}, column {column}: this string has no f prefix, so {group} is plain text; write f\"...\" to insert the value, or r\"...\" to keep the braces"
+                ));
+            }
+        }
+    }
+    /// f 串里的 `{...}`：变量或字段路径照旧；其他内容按表达式解析。
     fn literal(&mut self, text: &str) -> Result<Expr, String> {
         let Expr::Format(segments) = literal(text)? else {
             return literal(text);
@@ -6830,6 +6914,8 @@ impl Parser {
                         defaults: Vec::new(),
                         constants: self.constants.clone(),
                         bounds: Vec::new(),
+                        suspects: Vec::new(),
+                        unprefixed: Vec::new(),
                     };
                     let expr = inner
                         .expr()
@@ -7250,20 +7336,36 @@ impl Parser {
     fn pattern(&mut self) -> Result<Arm, String> {
         let literal = matches!(
             self.peek(),
-            Some(Token::Number(_) | Token::Float(_) | Token::Text(_) | Token::Symbol('-'))
-        ) || matches!(self.peek(), Some(Token::Word(word)) if word == "true" || word == "false");
+            Some(
+                Token::Number(_)
+                    | Token::Float(_)
+                    | Token::Text(_)
+                    | Token::Format(_)
+                    | Token::Symbol('-')
+            )
+        ) || matches!(
+            self.peek(),
+            Some(Token::Word(word)) if matches!(word.as_str(), "true" | "false" | "True" | "False" | "$raw")
+                || (word == "ord"
+                    && self.tokens.get(self.position + 1) == Some(&Token::Symbol('(')))
+        );
         let pattern = if self.keyword("_") {
             Arm::Wildcard
         } else if literal {
             let mut values = Vec::new();
             loop {
-                let value = self.atom()?;
+                let mut value = self.atom()?;
+                if let Expr::Call(name, args) = &value {
+                    if name == "ord" {
+                        value = code_point(args).unwrap_or(value);
+                    }
+                }
                 if !matches!(
                     value,
                     Expr::Int(_) | Expr::Float(_) | Expr::Bool(_) | Expr::Text(_)
                 ) {
                     return Err(
-                        "match patterns are literals such as 1, -2, 'a', \"text\" or true, without interpolation"
+                        "match patterns are literals such as 1, -2, \"text\", True or ord(\"a\"), without interpolation"
                             .into(),
                     );
                 }
@@ -7499,47 +7601,50 @@ fn literal_test(subject: &Expr, values: Vec<Expr>) -> Expr {
         .expect("a literal arm lists at least one value")
 }
 
-// 字符串插值：`{name}` 读取变量或字段，`{{`/`}}` 输出字面大括号。
+/// f 串里的 `{}`：Python 的 `"{}".format(x)` 常被这样抄过来。
+const EMPTY_BRACES: &str = "an f\"...\" string has an empty {}; put the value inside the braces, as in f\"{x}\", or write {{}} for literal braces";
+
+// f 串：`{name}` 读取变量或字段，`{{`/`}}` 输出字面大括号。
 // ponytail: 花括号内只接受变量与字段路径；需要任意表达式时把插值下沉到代码生成。
 fn literal(text: &str) -> Result<Expr, String> {
     let mut segments = Vec::new();
     let mut literal = String::new();
-    let mut changed = false;
     let mut chars = text.chars().peekable();
     while let Some(c) = chars.next() {
         match c {
             '{' if chars.peek() == Some(&'{') => {
                 chars.next();
                 literal.push('{');
-                changed = true;
             }
             '}' if chars.peek() == Some(&'}') => {
                 chars.next();
                 literal.push('}');
-                changed = true;
             }
             '{' => {
-                changed = true;
                 if !literal.is_empty() {
                     segments.push(Expr::Text(std::mem::take(&mut literal)));
                 }
                 // 插值的内容：里面可以有字符串字面量（引号里的括号不算），以及成对的花括号。
                 let mut inner = String::new();
                 let mut depth = 0usize;
-                let mut quoted = false;
+                let mut quoted: Option<char> = None;
                 loop {
                     match chars.next() {
-                        Some('\\') if quoted => {
+                        Some('\\') if quoted.is_some() => {
                             inner.push('\\');
                             if let Some(next) = chars.next() {
                                 inner.push(next);
                             }
                         }
-                        Some('"') => {
-                            quoted = !quoted;
-                            inner.push('"');
+                        Some(c) if quoted.is_some_and(|quote| quote == c) => {
+                            quoted = None;
+                            inner.push(c);
                         }
-                        Some(c) if quoted => inner.push(c),
+                        Some(c) if quoted.is_some() => inner.push(c),
+                        Some(c @ ('"' | '\'')) => {
+                            quoted = Some(c);
+                            inner.push(c);
+                        }
                         Some('{') => {
                             depth += 1;
                             inner.push('{');
@@ -7550,12 +7655,12 @@ fn literal(text: &str) -> Result<Expr, String> {
                         }
                         Some('}') => break,
                         Some(c) => inner.push(c),
-                        None => return Err("unterminated { in string literal".into()),
+                        None => return Err(OPEN_BRACE.into()),
                     }
                 }
                 let path = inner.trim();
                 if path.is_empty() {
-                    return Err("empty {} in string literal; write {{}} for literal braces".into());
+                    return Err(EMPTY_BRACES.into());
                 }
                 // `{x:.2f}`：冒号后面是格式说明。只认括号外面的第一个冒号，切片
                 // `{s[:n]}`、`{f(a[1:])}` 里的冒号属于表达式；字符串里的冒号也不算。
@@ -7579,7 +7684,7 @@ fn literal(text: &str) -> Result<Expr, String> {
                     None => (path, None),
                 };
                 if path.is_empty() {
-                    return Err("empty {} in string literal; write {{}} for literal braces".into());
+                    return Err(EMPTY_BRACES.into());
                 }
                 let simple = path.split('.').all(|part| {
                     part.starts_with(|c: char| c.is_alphabetic() || c == '_')
@@ -7599,15 +7704,20 @@ fn literal(text: &str) -> Result<Expr, String> {
                     None => value,
                 });
             }
-            '}' => return Err("unmatched } in string literal".into()),
+            '}' => {
+                return Err(
+                    "this f\"...\" string has a } without a {; write }} for a literal brace".into(),
+                )
+            }
             c => literal.push(c),
         }
     }
-    if !changed {
-        return Ok(Expr::Text(text.into()));
-    }
-    if !literal.is_empty() {
+    if !literal.is_empty() || segments.is_empty() {
         segments.push(Expr::Text(literal));
+    }
+    // 没有插进任何值的 f 串就是普通的文字。
+    if let [Expr::Text(text)] = segments.as_slice() {
+        return Ok(Expr::Text(text.clone()));
     }
     Ok(Expr::Format(segments))
 }
@@ -7632,6 +7742,8 @@ pub fn parse(source: &str) -> Result<Module, String> {
         defaults: Vec::new(),
         constants: BTreeMap::new(),
         bounds: Vec::new(),
+        suspects: Vec::new(),
+        unprefixed: Vec::new(),
     };
     let result = (|| {
         let mut module = Module {
@@ -7691,6 +7803,7 @@ pub fn parse(source: &str) -> Result<Module, String> {
                 let annotation = if p.symbol(':') { Some(p.ty()?) } else { None };
                 p.expect('=')?;
                 let value = fold(&p.expr()?, &module.constants)?;
+                p.check_prefixes(&module.constants.keys().cloned().collect());
                 if let Some(ty) = annotation {
                     let found = literal_type(&value);
                     if ty != found {
@@ -8054,6 +8167,7 @@ pub fn parse(source: &str) -> Result<Module, String> {
                 let imports = module.imports.clone();
                 let (name, mut function) = p.function(public, start, &imports, None)?;
                 function.wrapping = wrapping;
+                p.suspects.clear();
                 (name, function)
             } else {
                 return Err(
@@ -8071,10 +8185,24 @@ pub fn parse(source: &str) -> Result<Module, String> {
         module.type_names = std::mem::take(&mut p.type_names);
         Ok(module)
     })();
-    result.map_err(|error: String| {
+    let module = result.map_err(|error: String| {
         let (line, column) = p.at();
         format!("line {line}, column {column}: {error}")
-    })
+    })?;
+    if p.unprefixed.is_empty() {
+        Ok(module)
+    } else {
+        Err(p.unprefixed.join(&DIAGNOSTIC_SEPARATOR.to_string()))
+    }
+}
+
+/// 给一次失败里的每条诊断加上文件路径（或模块名）。
+pub fn located(path: impl std::fmt::Display, error: &str) -> String {
+    error
+        .split(DIAGNOSTIC_SEPARATOR)
+        .map(|one| format!("{path}: {one}"))
+        .collect::<Vec<_>>()
+        .join(&DIAGNOSTIC_SEPARATOR.to_string())
 }
 
 // Stable, path-free checked IR for module cache validation.

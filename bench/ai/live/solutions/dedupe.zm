@@ -12,4 +12,4 @@ fn main() -> !string:
             seen[&line] = true
             println(line)
 
-    println("removed {removed}")
+    println(f"removed {removed}")

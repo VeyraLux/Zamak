@@ -50,7 +50,7 @@ struct Task:
 fn label(s: &Status) -> string:
     match s:
         Open: "open"
-        Done(by): "done by {by}"
+        Done(by): f"done by {by}"
 fn main():
     let mut tasks: [Task] = []
     tasks.push(Task(title: "a", status: Status.Open))
@@ -66,7 +66,7 @@ fn main():
                 done += 1
     println(done)
     for t in &tasks:
-        println("{t.title}: {label(&t.status)}")
+        println(f"{t.title}: {label(&t.status)}")
     let mut owners: {string: Status} = {}
     owners["x"] = Status.Done("cid")
     println(label(&owners["x"]))

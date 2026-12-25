@@ -38,7 +38,7 @@ struct Account:
 
     fn withdraw(&mut self, amount: i64) -> !string:
         if amount > self.balance:
-            fail "{self.owner} has only {self.balance}"
+            fail f"{self.owner} has only {self.balance}"
 
         self.balance -= amount
 
@@ -55,7 +55,7 @@ fn main() -> !string:
     let shapes: [Shape] = [Shape.Circle(1.0), Shape.Square(3.0)]
 
     for shape in &shapes:
-        println("{shape.name()}: {fmt_area(shape.area())}")
+        println(f"{shape.name()}: {fmt_area(shape.area())}")
 
     println(shapes[1].area())
 
@@ -63,9 +63,9 @@ fn main() -> !string:
     account.withdraw(30)?
     println(account.balance)
     account.withdraw(500) catch e:
-        println("refused: {e}")
+        println(f"refused: {e}")
         return
     println("unreachable")
 
 fn fmt_area(a: f64) -> string:
-    "{i64(math.round(a))}"
+    f"{i64(math.round(a))}"

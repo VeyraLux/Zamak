@@ -76,7 +76,7 @@ fn main() -> !string:
     for s in &students:
         let avg = average(s)
         let letter = grade(avg)
-        println("{s.name}: {fmt.fixed(avg, 1)} {letter}")
+        println(f"{s.name}: {fmt.fixed(avg, 1)} {letter}")
 
         if groups.contains(&letter):
             groups[&letter].count += 1
@@ -84,4 +84,4 @@ fn main() -> !string:
             groups[&letter] = Group(count: 1, best: string.copy(&s.name))
 
     for letter in &groups:
-        println("{letter}: {groups[letter].count} (best {groups[letter].best})")
+        println(f"{letter}: {groups[letter].count} (best {groups[letter].best})")

@@ -17,7 +17,7 @@ fn show(n: &Node, depth: i64):
     for i in 0..depth:
         pad += "  "
 
-    println("{pad}{n.name}")
+    println(f"{pad}{n.name}")
 
     for child in &n.children:
         show(child, depth + 1)

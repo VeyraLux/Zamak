@@ -15,21 +15,21 @@ fn tokenize(line: &string) -> [Token]!string:
     while i < n:
         let c = string.byte_at(line, i)
 
-        if c == ' ':
+        if c == ord(' '):
             i += 1
-        elif c >= '0' and c <= '9':
+        elif c >= ord('0') and c <= ord('9'):
             let mut value = 0
 
-            while i < n and string.byte_at(line, i) >= '0' and string.byte_at(line, i) <= '9':
-                value = value * 10 + string.byte_at(line, i) - '0'
+            while i < n and string.byte_at(line, i) >= ord('0') and string.byte_at(line, i) <= ord('9'):
+                value = value * 10 + string.byte_at(line, i) - ord('0')
                 i += 1
 
             tokens.push(Token.Num(value))
-        elif c == '+' or c == '-' or c == '*' or c == '/':
+        elif c == ord('+') or c == ord('-') or c == ord('*') or c == ord('/'):
             tokens.push(Token.Op(c))
             i += 1
         else:
-            fail "unexpected character at {i}"
+            fail f"unexpected character at {i}"
 
     tokens
 
@@ -55,14 +55,14 @@ fn evaluate(tokens: &[Token]) -> i64!string:
 
         match tokens[i]:
             Op(symbol):
-                if symbol == '*':
+                if symbol == ord('*'):
                     term *= next
-                elif symbol == '/':
+                elif symbol == ord('/'):
                     if next == 0:
                         fail "division by zero"
 
                     term //= next
-                elif symbol == '+':
+                elif symbol == ord('+'):
                     total += term
                     term = next
                 else:
@@ -80,9 +80,9 @@ fn calculate(line: &string) -> i64!string:
 
 fn report(text: &string):
     let value = calculate(text) catch e:
-        println("{text} -> error: {e}")
+        println(f"{text} -> error: {e}")
         return
-    println("{text} = {value}")
+    println(f"{text} = {value}")
 
 fn main() -> !string:
     let mut line = ""

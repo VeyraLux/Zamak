@@ -379,7 +379,7 @@ write
 - 没有数据的枚举变体是字符串（如 `"Empty"`），带数据的是带 `"type"` 键的对象（如 `{"type": "Circle", "r": 1.5}`）。
 - 文字和类型对不上时，错误里带着位置：`[0].tags[0]`、`.shape.h: missing`。
 - `json.to_json(value)` 与 `json.from_json(j)` 在值和 `Json` 之间转换（不经过文字）。
-- 所有字符串都会做 `{...}` 插值，所以 JSON 字面量要写成原始字符串：`r"""{"id": 1}"""`。
+- JSON 文本用单引号或三引号写最方便：`'{"id": 1}'`。
 
 ## 数据库：std/sqlite
 

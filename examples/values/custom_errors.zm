@@ -31,14 +31,14 @@ fn load(pairs: &{string: string}) -> Config!ConfigError:
 
 fn describe(error: &ConfigError) -> string:
     match error:
-        Missing(key): "missing {key}"
-        BadNumber(key, text): "{key} is not a number: {text}"
-        OutOfRange(key, value): "{key} out of range: {value}"
+        Missing(key): f"missing {key}"
+        BadNumber(key, text): f"{key} is not a number: {text}"
+        OutOfRange(key, value): f"{key} out of range: {value}"
 
 fn main() -> !ConfigError:
     let good = {"port": "8080", "workers": "4"}
     let config = load(&good)?
-    println("port {config.port}, {config.workers} workers")
+    println(f"port {config.port}, {config.workers} workers")
 
     let samples: [{string: string}] = [{"port": "80"}, {"port": "eighty", "workers": "2"}, {"port": "99999", "workers": "2"}]
 

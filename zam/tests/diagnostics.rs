@@ -14,13 +14,13 @@ fn syntax_diagnostics_include_source_and_line() {
             "fn main():\n    println(\"bad\\q\")\n",
             2,
             13,
-            "unsupported string escape",
+            "unknown escape \\q in a string; write \\\\ for a backslash",
         ),
         (
             "fn main():\n    println(\"open",
             2,
             13,
-            "unterminated string literal",
+            "this string has no closing quote on its line",
         ),
         (
             "fn main():\n    println(\"你好\")\n    println(1\n",
@@ -323,7 +323,7 @@ const REAL_SOURCE_CODES: &[(&str, &str, &str)] = &[
         "type",
     ),
     (
-        "fn main():\n    let s = \"x\"\n    for ch in s:\n        match ch:\n            \"{{\": println(1)\n            _: println(2)\n",
+        "fn main():\n    let s = \"x\"\n    for ch in s:\n        match ch:\n            f\"{s}\": println(1)\n            _: println(2)\n",
         "ZM511",
         "control_flow",
     ),
@@ -801,11 +801,11 @@ fn errors_inside_generic_copies_point_at_the_users_call() {
     let file = root.join("main.zm");
     let head = "use std/json\nuse std/ui\nuse std/datetime\n\nstruct Job:\n    name: string\n    run: fn(i64) -> i64\n\n";
     let date = "fn main():\n    let d = datetime.date(2026, 1, 2) catch e:\n        println(e)\n        return\n";
-    let job = "fn main():\n    let j: Job = json.decode(\"{{}}\") catch e:\n        println(e)\n        return\n    println(j.name)\n";
+    let job = "fn main():\n    let j: Job = json.decode(\"{}\") catch e:\n        println(e)\n        return\n    println(j.name)\n";
     for (body, code, message) in [
         // 改写 `let` 时生成的副本出错。
         (
-            "fn main():\n    let l: ui.Label = json.decode(\"{{}}\") catch e:\n        println(e)\n        return\n    println(l.handle())\n".to_string(),
+            "fn main():\n    let l: ui.Label = json.decode(\"{}\") catch e:\n        println(e)\n        return\n    println(l.handle())\n".to_string(),
             "ZM205",
             "json.decode[ui.Label]: ui.Label has private fields, so only std/ui can build it",
         ),
@@ -875,7 +875,7 @@ fn errors_inside_generic_copies_point_at_the_users_call() {
     );
     fs::write(
         &main,
-        "use util\n\nstruct Job:\n    name: string\n    run: fn(i64) -> i64\n\nfn main():\n    let j: Job = util.load(\"{{}}\") catch e:\n        println(e)\n        return\n    println(j.name)\n",
+        "use util\n\nstruct Job:\n    name: string\n    run: fn(i64) -> i64\n\nfn main():\n    let j: Job = util.load(\"{}\") catch e:\n        println(e)\n        return\n    println(j.name)\n",
     )
     .unwrap();
     expect(

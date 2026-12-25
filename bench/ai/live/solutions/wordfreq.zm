@@ -26,5 +26,5 @@ fn main() -> !string:
             break
 
         let n = counts[word]
-        println("{n} {word}")
+        println(f"{n} {word}")
         shown = shown + 1

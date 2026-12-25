@@ -37,7 +37,7 @@ fn main() -> !string:
     println(1.5 < 2.0)
 
     let c = Circle(radius: 2.0)
-    println("area {fmt.fixed(area(c), 3)}")
+    println(f"area {fmt.fixed(area(c), 3)}")
 
     let mut scores: [f64] = [2.0, 4.0, 4.0, 4.0]
     scores.push(5.0)
@@ -49,14 +49,14 @@ fn main() -> !string:
     for s in &scores:
         low = math.min(low, s)
 
-    println("mean {mean(&scores)} stddev {stddev(&scores)} min {low}")
+    println(f"mean {mean(&scores)} stddev {stddev(&scores)} min {low}")
 
     let mut prices: {string: f64} = {}
     prices["tea"] = 3.25
     prices["cake"] = 4.5
     prices["tea"] += 0.25
     let total = prices["tea"] + prices.get("cake", 0.0)
-    println("total {fmt.fixed(total, 2)}")
+    println(f"total {fmt.fixed(total, 2)}")
 
     # i64(x) 向零截断；四舍五入先用 math.round。
     println(i64(9.99))

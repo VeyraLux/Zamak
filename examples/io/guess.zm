@@ -28,7 +28,7 @@ fn main() -> !string:
         elif guess > secret:
             println("Too big.")
         else:
-            println("You got it in {guesses} guesses!")
+            println(f"You got it in {guesses} guesses!")
             return
 
-    println("The number was {secret}.")
+    println(f"The number was {secret}.")

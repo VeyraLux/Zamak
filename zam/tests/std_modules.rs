@@ -251,7 +251,7 @@ void emit_ansi(void) {
 fn raw_triple_quoted_and_unicode_strings() {
     let case = Case::new("std", "strings");
     let output = case.run(
-        "fn main():\n    println(r\"C:\\new\\{x}\")\n    println(\"\"\"say \"hi\" {1 + 1}\"\"\")\n    println(r\"\"\"{\"a\": \"\\n\"}\"\"\")\n    println(\"\\u00e9\\U0001F600\")\n",
+        "fn main():\n    println(r\"C:\\new\\{x}\")\n    println(f\"\"\"say \"hi\" {1 + 1}\"\"\")\n    println(r\"\"\"{\"a\": \"\\n\"}\"\"\")\n    println(\"\\u00e9\\U0001F600\")\n",
     );
     assert_eq!(
         stdout(&output),

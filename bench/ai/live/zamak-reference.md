@@ -28,11 +28,11 @@ fn main() -> !string:
 - Types: `i64`, `f64`, `bool`, `string` (UTF-8, owned), `bytes` (raw bytes), structs, enums, lists `[T]`, maps `{K: V}`, tuples `(i64, string)`, `Option[T]`, and function types such as `fn(i64) -> bool`.
 - `let x = 1`, `let mut x = 1`, `let mut x: i64 = 1`. Only `let mut` bindings can be reassigned. A name cannot be declared twice in the same function scope chain (no shadowing).
 - Top-level constants: `const LIMIT = 100`, `const RATE: f64 = 0.25`, `const NAME = "x"`. Names are UPPER_CASE; the value is computed at compile time from literals, earlier constants and operators. `pub const` is visible from other modules as `config.LIMIT`.
-- Integer literals may use `_` between digits: `1_000_000`. Character literals like `'a'`, `'#'`, `'\n'`, `'\''` are `i64` Unicode code points (useful with `string.byte_at`).
-- Operators: `+ - * / // % **`, `== != < <= > >=`, `in`, `not in`, unary `-`, parentheses. Division follows Python: `/` always gives `f64` (`7 / 2` is `3.5`), `//` is floor division (`-7 // 2` is `-4`), `%` takes the sign of the divisor (`-7 % 2` is `1`), `**` is a power (`2 ** 10` is `1024`, right-associative). `x in xs` / `x not in xs` test membership in a list, map (keys) or string (substring). `True`/`False` are accepted for `true`/`false`, and `f"..."` is the same as `"..."`. Logical operators are the words `and`, `or`, `not`, as in Python: `if a > 0 and not done:`. They short-circuit, and their precedence from lowest to highest is `or`, `and`, `not`, comparisons. `&&`, `||` and prefix `!` are errors; `!` only appears in error types such as `i64!string`. Bitwise operators on `i64`: `& | ^ ~ << >>` with Python's precedence (`x & 1 == 1` is `(x & 1) == 1`); shift counts must be 0 to 63. Integer literals may be written `0xFF`, `0b1010`, `0o17`. Compound assignment `+= -= *= /= //= %= &= |= ^= <<= >>=` works on variables, fields and elements. On strings, `+` concatenates (`a + b` makes a new string and moves neither side) and `== != < <= > >=` compare contents. Strings and integers cannot be mixed: `"n=" + 1` is an error; use interpolation.
+- Integer literals may use `_` between digits: `1_000_000`. `ord("a")` is the `i64` code point of a character (a compile-time constant; useful with `string.byte_at`).
+- Operators: `+ - * / // % **`, `== != < <= > >=`, `in`, `not in`, unary `-`, parentheses. Division follows Python: `/` always gives `f64` (`7 / 2` is `3.5`), `//` is floor division (`-7 // 2` is `-4`), `%` takes the sign of the divisor (`-7 % 2` is `1`), `**` is a power (`2 ** 10` is `1024`, right-associative). `x in xs` / `x not in xs` test membership in a list, map (keys) or string (substring). `True`/`False` are accepted for `true`/`false`. Logical operators are the words `and`, `or`, `not`, as in Python: `if a > 0 and not done:`. They short-circuit, and their precedence from lowest to highest is `or`, `and`, `not`, comparisons. `&&`, `||` and prefix `!` are errors; `!` only appears in error types such as `i64!string`. Bitwise operators on `i64`: `& | ^ ~ << >>` with Python's precedence (`x & 1 == 1` is `(x & 1) == 1`); shift counts must be 0 to 63. Integer literals may be written `0xFF`, `0b1010`, `0o17`. Compound assignment `+= -= *= /= //= %= &= |= ^= <<= >>=` works on variables, fields and elements. On strings, `+` concatenates (`a + b` makes a new string and moves neither side) and `== != < <= > >=` compare contents. Strings and integers cannot be mixed: `"n=" + 1` is an error; use interpolation.
 - Integer overflow, division by zero, and out-of-range indexes stop the program with an error.
 - `@wrapping` on the line before a top-level `fn` turns off overflow checks in that function only, for hot loops such as hashes and random number generators: integer `+ - *` and unary `-` wrap around (two's complement), and `f64` `/ // %` by zero give `inf` or `NaN` instead of stopping. Integer `//` and `%` by zero, and indexes, are still checked. Use it only where wrapping is intended or values are known to be small.
-- Structs, enums, lists and maps support `==` and `!=` (field by field; maps ignore order) and can be printed with `println(x)` or `"{x}"`, which shows `Point(x: 1, y: 2)`, `Shape.Circle(1.5)`, `[1, 2]`, `{"a": 1}` with strings quoted. `copy(&x)` makes a deep copy of a string, list, map, struct or enum. Comparing, printing and copying never move the value.
+- Structs, enums, lists and maps support `==` and `!=` (field by field; maps ignore order) and can be printed with `println(x)` or `f"{x}"`, which shows `Point(x: 1, y: 2)`, `Shape.Circle(1.5)`, `[1, 2]`, `{"a": 1}` with strings quoted. `copy(&x)` makes a deep copy of a string, list, map, struct or enum. Comparing, printing and copying never move the value.
 - A field named `_x` is private to the module that defines the struct. Other modules can't read or write it, can't build the struct with a literal (call the module's functions, such as `datetime.date(y, m, d)?`, `bigint.from_int(n)`, `ui.label(t)`), and can't assign the struct's other fields either (`d.year = 2027` is an error; build a new value). `json.encode`/`json.decode`/`cli.parse` handle `_` fields of your own project's structs (a MongoDB `_id` works) but refuse std or package structs with private fields: store `d.isoformat()`, not a `Date`.
 
 ## Floats
@@ -40,13 +40,13 @@ fn main() -> !string:
 - `f64` literals need a digit on both sides of the point or an exponent: `1.5`, `0.25`, `2e-3`, `1_000.5`.
 - `f64` follows IEEE 754 and never overflows; dividing by zero (`/`, `//`, `%`) stops the program, as in Python. Use `math.inf` for infinity.
 - Mixing `i64` and `f64` in arithmetic or comparisons converts the integer to `f64`, as in Python: `x * 2`, `1 + 0.5`, `n < 2.5`. An integer is also accepted wherever an `f64` is expected: `let x: f64 = 2`, `area(2)`, `Circle(r: 1)`, `xs.push(3)` on `[f64]`. Convert with `f64(n)`/`float(n)` and `i64(x)`/`int(x)` (truncates toward zero; stops the program on `NaN` or out-of-range values). Round first with `math.round(x)` if needed.
-- `println(x)` and `"{x}"` print the shortest text that reads back as the same value, as Python's `str` does: `0.1`, `2.0`, `1e+16`, `2.5e-07`. For a fixed number of decimals write `f"{x:.2f}"` or use `fmt.fixed(x, 2) -> string` (`use std/fmt`).
+- `println(x)` and `f"{x}"` print the shortest text that reads back as the same value, as Python's `str` does: `0.1`, `2.0`, `1e+16`, `2.5e-07`. For a fixed number of decimals write `f"{x:.2f}"` or use `fmt.fixed(x, 2) -> string` (`use std/fmt`).
 - `[f64]` lists and `{K: f64}` map values work like `i64` ones. Map keys cannot be `f64`.
 
 ## Strings
 
-- Escapes: `\n \r \t \" \\`.
-- Interpolation: `"{name}"` inserts a variable or a field path such as `"{p.age}"`. Any expression without string literals or braces may appear inside: `"{a + b}"`, `"{xs[i]}"`, `"{string.upper(&s)}"`. `{{` and `}}` produce literal braces.
+- `"text"` and `'text'` are the same, as in Python.
+- Only `f"..."` interpolates, as in Python: `f"{name}: {p.age + 1}"`, `f"{d['key']}"`. Any expression may appear inside. In an f-string `{{` and `}}` are literal braces; in a plain string `{` and `}` are ordinary characters.
 - Build strings with `+`, interpolation or `string.join`.
 - Method form needs no import: any `std/string` function whose first parameter is `&string` can be called on a string variable, as in `s.upper()`, `line.trim().len()`, `csv.split(",")`, `s.contains("x")`. `s.len()` and `len(s)` count characters, as in Python (`len("你好")` is 2); `s.byte_len()` counts UTF-8 bytes.
 - Indexes and slices count characters, as in Python: `s[0]` is the first character (a string), `s[-1]` the last, and `s[a:b]`, `s[:b]`, `s[a:]` copy a part (negative counts from the end; out-of-range bounds are clamped).
@@ -56,7 +56,7 @@ fn main() -> !string:
 
 ## String literals
 
-Escapes: `\n \r \t \0 \" \\`, `\xNN`, `\uXXXX`, `\UXXXXXXXX`. `r"C:\dir\{x}"` is a raw string (no escapes, no interpolation). `"""..."""` may contain double quotes and span multiple lines (preserving newlines and interior spaces verbatim, normalizing `\r\n` to `\n`). `r"""{"a": 1}"""` combines raw text with multi-line triple quotes (handy for JSON), and `b"""..."""` creates multi-line raw `bytes` (ASCII and escapes). Ordinary strings interpolate `{...}`, so a literal brace is `{{` or `}}`.
+Escapes: `\n \r \t \0 \" \' \\ \a \b \f \v`, `\xNN`, `\uXXXX`, `\UXXXXXXXX`. `r"C:\dir"` is a raw string (no escapes); `rf"..."` is raw and interpolates. `"""..."""` (or `'''`) may contain quotes and span multiple lines (preserving newlines and interior spaces verbatim, normalizing `\r\n` to `\n`). `r"""{"a": 1}"""` combines raw text with multi-line triple quotes, and `b"""..."""` creates multi-line raw `bytes` (ASCII and escapes).
 
 ## More standard library
 
@@ -100,7 +100,7 @@ Escapes: `\n \r \t \0 \" \\`, `\xNN`, `\uXXXX`, `\UXXXXXXXX`. `r"C:\dir\{x}"` is
 
 - Assigning or passing a `string`, struct, enum, list or map moves it; using it afterwards is an error. `i64`, `f64` and `bool` are copied, and so are structs, enums and tuples whose fields are all numbers, bools, function values or other such types (`let b = a` with `a: Point(x: f64, y: f64)` leaves `a` usable; reading `s.p` copies such a field out).
 - Parameters typed `&string`, `&[T]`, `&{K: V}`, `&Point` borrow read-only, and a variable, field or element is borrowed automatically: `show(name)`, `show(p.name)`, `show(xs[i])` (writing `&name` also works). Parameters typed `&mut string`, `&mut [T]`, `&mut {K: V}`, `&mut Point` borrow mutably and need an explicit `&mut x` at the call site (the owner must be `let mut`). Borrows cannot be stored in struct fields or returned. A read-only borrow can be kept in a local without a type annotation: `let entry = &entries[i]`, `let name = &p.name`; until the end of that block the borrowed variable cannot be changed or moved. Numbers and bools are copied instead: `let n = xs[i]`.
-- A `&string` parameter also accepts a string literal or interpolation directly: `string.find(&s, ",")`.
+- A `&string` parameter also accepts a string literal or an f-string directly: `string.find(&s, ",")`.
 - Inside a function, a parameter that is already a borrow is passed on without `&`: `fn f(s: &string): g(s)`.
 
 ## Functions
@@ -146,7 +146,7 @@ fn main():
     let mut s: Stack[string] = Stack(items: [])
     s.push("a")
     match find(s.items, "a"):
-        Some(i): println("at {i}")
+        Some(i): println(f"at {i}")
         None: println("missing")
 ```
 
@@ -198,7 +198,7 @@ else:
 ## Errors
 
 - A function that can fail declares `-> T!string` (returns T or an error message) or `-> !string` (only fails).
-- `fail "message"` returns an error. Interpolation works: `fail "bad line {n}"`.
+- `fail "message"` returns an error. Interpolation works: `fail f"bad line {n}"`.
 - `call()?` returns the error to the caller (the current function must also be declared `!string`).
 - `x == Option.None` works: a constructor on one side of `==` takes the type of the other side.
 - `call() catch e: value` uses `value` when the call fails, as in `let port = int(text) catch e: 8080` or `let home = env.var("HOME") catch e: "unknown"`; the value must be a single expression on the same line.
@@ -207,7 +207,7 @@ else:
 
 ```
 let value = string.parse_i64(&text) catch e:
-    fail "invalid number: {text}"
+    fail f"invalid number: {text}"
 ```
 
 ## Structs
@@ -312,7 +312,7 @@ Import a module with `use std/<name>` and call `name.function(...)`. `print(x)` 
 
 - `std/io`: `io.print(&text)` (no newline), `io.flush()` (write out buffered standard output), `io.eprintln(&text)` (standard error), `io.read_line(&mut line) -> bool!string` reads the next line into `line` without its trailing `\n` or `\r\n` and returns `false` at end of input (typical loop: `let mut line = ""` then `while io.read_line(&mut line)?:`); `io.read_all() -> string!string`.
 - `std/env`: `env.args() -> [string]` (program arguments, without the program name), `env.arg(i) -> string!string`, `env.arg_count() -> i64`, `env.var(&name) -> string!string` (an environment variable), `env.exit(code)` (ends the program with status 0 to 255; a `catch` block may end with it instead of `return`).
-- Built-in functions need no import, as in Python: `len(x)` (characters in a string, items in a list, map or set), `str(x)` (same as `"{x}"`), `int(x)` (truncates an `f64`; parses a string and can fail, so write `int(s)?` or catch it; as in Python, whitespace around the number and single `_` between digits are allowed: `int(" 1_000\n")` is 1000), `float(x)` (converts an `i64`; parses a string the same way and can fail), `abs(x)`, `min(a, b)`, `max(a, b)` (both of the same type), `min(xs)`, `max(xs)`, `sum(xs)`, `sorted(xs)` (`min`, `max` and `sorted` also take `key=`, and `sorted` takes `reverse=`), `ord(ch)` / `chr(n)` (code point of a one-character string and back; `ord('a')` is 97; anything else stops the program), `input(prompt)` (shows the prompt without a newline and returns the next line of input without its line ending; at the end of input the program stops, so loop with `io.read_line` to read everything).
+- Built-in functions need no import, as in Python: `len(x)` (characters in a string, items in a list, map or set), `str(x)` (same as `f"{x}"`), `int(x)` (truncates an `f64`; parses a string and can fail, so write `int(s)?` or catch it; as in Python, whitespace around the number and single `_` between digits are allowed: `int(" 1_000\n")` is 1000), `float(x)` (converts an `i64`; parses a string the same way and can fail), `abs(x)`, `min(a, b)`, `max(a, b)` (both of the same type), `min(xs)`, `max(xs)`, `sum(xs)`, `sorted(xs)` (`min`, `max` and `sorted` also take `key=`, and `sorted` takes `reverse=`), `ord(ch)` / `chr(n)` (code point of a one-character string and back; `ord('a')` is 97; anything else stops the program), `input(prompt)` (shows the prompt without a newline and returns the next line of input without its line ending; at the end of input the program stops, so loop with `io.read_line` to read everything).
 - `std/fs`: `fs.read(&path) -> string!string`, `fs.write(&path, &text) -> !string`, `fs.append(&path, &text) -> !string`, `fs.exists(&path) -> bool`, `fs.is_file`, `fs.is_dir`, `fs.size(&path) -> i64!string`, `fs.list(&dir) -> [string]!string` (sorted names), `fs.mkdir(&path) -> !string` (creates parents), `fs.remove(&path) -> !string` (file or empty directory), `fs.rename(&from, &to) -> !string`, `fs.open_folder(&path) -> !string` (opens an existing folder in the system file manager; never creates it), `fs.read_bytes(&path) -> bytes!string`, `fs.write_bytes(&path, &data) -> !string`, `fs.append_bytes(&path, &data) -> !string`.
 - `std/path` (text only): `path.join(&a, &b) -> string`, `path.parent`, `path.name`, `path.stem`, `path.suffix` (`.txt`, or empty).
 - `std/math` (all `f64`): `sqrt`, `pow(x, y)`, `exp`, `log` (natural), `log10`, `sin`, `cos`, `tan`, `atan`, `atan2(y, x)`, `floor`, `ceil`, `round` (half away from zero), `trunc`, `abs`, `min(a, b)`, `max(a, b)`, `isnan(x)`, `isinf(x)`, `isfinite(x)` (all `-> bool`); constants `math.pi`, `math.e`, `math.tau`, `math.inf`, `math.nan`. NaN prints as `nan`, infinity as `inf`.

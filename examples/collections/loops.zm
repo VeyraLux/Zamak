@@ -8,12 +8,12 @@ fn main():
     let words: [string] = ["zero", "one", "two"]
 
     for i, word in &words:
-        println("{i}: {word}")
+        println(f"{i}: {word}")
 
     let mut prices = {"tea": 3.5, "cake": 4.0}
 
     for name, price in &prices:
-        println("{name} costs {price}")
+        println(f"{name} costs {price}")
 
     for name, price in &mut prices:
         price *= 2.0
@@ -30,7 +30,7 @@ fn main():
     let mut names: [string] = ["amy", "bob"]
 
     for i, name in &mut names:
-        name = "{i}-{name}"
+        name = f"{i}-{name}"
 
     println(names)
 

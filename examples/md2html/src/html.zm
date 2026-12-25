@@ -18,16 +18,16 @@ pub fn escape(text: &string) -> string:
     string.join(&parts, "")
 
 fn entity_of(byte: i64) -> string:
-    if byte == '&':
+    if byte == ord('&'):
         return "&amp;"
 
-    if byte == '<':
+    if byte == ord('<'):
         return "&lt;"
 
-    if byte == '>':
+    if byte == ord('>'):
         return "&gt;"
 
-    if byte == '"':
+    if byte == ord('"'):
         return "&quot;"
 
     ""

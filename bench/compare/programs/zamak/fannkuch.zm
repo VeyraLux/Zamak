@@ -41,7 +41,7 @@ fn main() -> !string:
         # 下一个排列。
         while True:
             if r == n:
-                io.eprintln("TIME {fmt.fixed((time.monotonic() - t0) * 1000.0, 3)}")
+                io.eprintln(f"TIME {fmt.fixed((time.monotonic() - t0) * 1000.0, 3)}")
                 print(checksum)
                 print(f"Pfannkuchen({n}) = {max_flips}")
                 return

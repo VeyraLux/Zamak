@@ -90,5 +90,5 @@ fn main() -> !string:
         advance(&mut bodies, 0.01)
     let ms = (time.monotonic() - t0) * 1000.0
     let e2 = energy(bodies)
-    io.eprintln("TIME {fmt.fixed(ms, 3)}")
+    io.eprintln(f"TIME {fmt.fixed(ms, 3)}")
     print(fmt.fixed(e2, 9))

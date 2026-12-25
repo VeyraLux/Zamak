@@ -160,7 +160,7 @@ fn compound_values_copy_compare_and_print() {
         "true\nfalse\nPoint(x: 1, y: 2)\nmoved to Point(x: 5, y: 2)\nfalse\nTeam(name: \"红队 \\\"A\\\"\", members: [\"amy\", \"bob\"], scores: {\"amy\": 9.5})\n[\"amy\", \"bob\", \"cid\"]\n[Shape.Circle(1.5), Shape.Rect(2.0, 3.0), Shape.Empty]\ntrue\nfalse\ntrue\n{\"b\": 2, \"a\": 1}\n"
     );
     // 复制出来的值与原值互不影响；借用参数、元素与字段都能复制；空结构体与空容器也能打印。
-    let output = case.run("struct E: pass\nstruct Bag:\n    items: [string]\n    e: E\nfn grow(b: &Bag) -> Bag:\n    let mut c = copy(b)\n    c.items.push(\"x\")\n    c\nfn main():\n    let bag = Bag(items: [\"a\"], e: E())\n    let big = grow(&bag)\n    println(bag)\n    println(big)\n    let bags: [Bag] = [big]\n    let first = copy(&bags[0])\n    let names = copy(&bag.items)\n    println(first == bags[0])\n    println(names)\n    let none: [i64] = []\n    let empty: {i64: bool} = {}\n    println(\"{none} {empty} {E()}\")\n    let s = \"tab\there\"\n    let t = copy(&s)\n    println(t)\n");
+    let output = case.run("struct E: pass\nstruct Bag:\n    items: [string]\n    e: E\nfn grow(b: &Bag) -> Bag:\n    let mut c = copy(b)\n    c.items.push(\"x\")\n    c\nfn main():\n    let bag = Bag(items: [\"a\"], e: E())\n    let big = grow(&bag)\n    println(bag)\n    println(big)\n    let bags: [Bag] = [big]\n    let first = copy(&bags[0])\n    let names = copy(&bag.items)\n    println(first == bags[0])\n    println(names)\n    let none: [i64] = []\n    let empty: {i64: bool} = {}\n    println(f\"{none} {empty} {E()}\")\n    let s = \"tab\there\"\n    let t = copy(&s)\n    println(t)\n");
     assert_eq!(
         stdout(&output),
         "Bag(items: [\"a\"], e: E())\nBag(items: [\"a\", \"x\"], e: E())\ntrue\n[\"a\"]\n[] {} E()\ntab\there\n"

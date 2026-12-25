@@ -39,7 +39,7 @@ fn main():
 
     for letter, group in &groups:
         let joined = string.join(group, ",")
-        println("{letter}: {joined}")
+        println(f"{letter}: {joined}")
 
     let mut rows: [{string: i64}] = [{"a": 1}, {"b": 2}]
     rows[1]["c"] = 3

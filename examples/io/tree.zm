@@ -18,12 +18,12 @@ fn walk(dir: &string, depth: i64, totals: &mut Totals) -> !string:
         let full = path.join(dir, name)
 
         if fs.is_dir(&full):
-            println("{indent}{name}/")
+            println(f"{indent}{name}/")
             totals.dirs += 1
             walk(&full, depth + 1, totals)?
         else:
             let size = fs.size(&full)?
-            println("{indent}{name} ({size} bytes)")
+            println(f"{indent}{name} ({size} bytes)")
             totals.files += 1
             totals.bytes += size
 
@@ -31,9 +31,9 @@ fn main() -> !string:
     let root = if env.arg_count() > 0: env.arg(0)? else: "."
 
     if not fs.is_dir(&root):
-        fail "not a directory: {root}"
+        fail f"not a directory: {root}"
 
     let mut totals = Totals(dirs: 0, files: 0, bytes: 0)
-    println("{root}/")
+    println(f"{root}/")
     walk(&root, 1, &mut totals)?
-    println("{totals.dirs} directories, {totals.files} files, {totals.bytes} bytes")
+    println(f"{totals.dirs} directories, {totals.files} files, {totals.bytes} bytes")

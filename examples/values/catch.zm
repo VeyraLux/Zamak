@@ -12,6 +12,6 @@ fn parse(text: &string) -> i64!string:
 fn main():
     let text = "42"
     let value = parse(&text) catch e:
-        println("failed: {e}")
+        println(f"failed: {e}")
         return
     println(value)

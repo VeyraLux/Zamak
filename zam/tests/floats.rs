@@ -54,7 +54,7 @@ fn printing_uses_shortest_round_trip_text() {
     ];
     let body: String = values
         .iter()
-        .map(|(expr, _)| format!("    println({expr})\n    println(\"{{{expr}}}\")\n"))
+        .map(|(expr, _)| format!("    println({expr})\n    println(f\"{{{expr}}}\")\n"))
         .collect();
     let output = case.run(&format!("use std/math\nfn main():\n{body}"));
     let expected: String = values

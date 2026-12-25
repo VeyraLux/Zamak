@@ -20,9 +20,9 @@ fn area(s: &Shape) -> f64:
 
 fn describe(s: &Shape) -> string:
     let text = match s:
-        Circle(r): "circle {r}"
-        Rect(w, h): "rect {w}x{h}"
-        Label(t): "label {t}"
+        Circle(r): f"circle {r}"
+        Rect(w, h): f"rect {w}x{h}"
+        Label(t): f"label {t}"
         Empty: "empty"
     text
 
@@ -54,7 +54,7 @@ fn main():
     let shapes: [Shape] = [Shape.Circle(1.0), Shape.Rect(2.0, 3.5), Shape.Label("hi"), Shape.Empty]
 
     for s in &shapes:
-        println("{describe(s)} -> {fmt.fixed(area(s), 2)}")
+        println(f"{describe(s)} -> {fmt.fixed(area(s), 2)}")
 
     let mut tokens: [Token] = []
     tokens.push(Token.Num(10))

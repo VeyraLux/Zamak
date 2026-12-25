@@ -18,7 +18,7 @@ fn for_ranges_run_once_per_counter_and_reject_misuse() {
     );
     // Start before end, each evaluated once; owned values in the body are freed per trip,
     // including on continue, and a returning body leaves the loop early.
-    let result = case.run("fn lo() -> i64:\n    println(\"lo\")\n    return 0\nfn hi() -> i64:\n    println(\"hi\")\n    return 3\nfn first(limit: i64) -> i64:\n    for i in 0..limit:\n        if i * i > 5:\n            return i\n    return -1\nfn main():\n    for i in lo()..hi():\n        let line = \"trip {i}\"\n        if i == 1:\n            continue\n        println(line)\n    println(first(10))\n    println(first(2))\n");
+    let result = case.run("fn lo() -> i64:\n    println(\"lo\")\n    return 0\nfn hi() -> i64:\n    println(\"hi\")\n    return 3\nfn first(limit: i64) -> i64:\n    for i in 0..limit:\n        if i * i > 5:\n            return i\n    return -1\nfn main():\n    for i in lo()..hi():\n        let line = f\"trip {i}\"\n        if i == 1:\n            continue\n        println(line)\n    println(first(10))\n    println(first(2))\n");
     assert!(
         result.status.success(),
         "{}",
@@ -265,7 +265,7 @@ fn literal_match_and_chained_methods() {
         ("match n:\n        1 | 1: pass", "duplicate match arm"),
         ("let x = match n:\n        1: 2", "needs a _ arm"),
         ("match n:\n        \"a\": pass", "type mismatch"),
-        ("match n:\n        \"{n}\": pass", "without interpolation"),
+        ("match n:\n        f\"{n}\": pass", "without interpolation"),
         ("let x = f().foo()", "unknown function .foo: lists support"),
         (
             "let x = g().len()",

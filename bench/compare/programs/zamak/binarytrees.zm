@@ -32,5 +32,5 @@ fn main() -> !string:
             total += check(make(depth))
         print(f"{iterations}\t trees of depth {depth}\t check: {total}")
         depth += 2
-    io.eprintln("TIME {fmt.fixed((time.monotonic() - t0) * 1000.0, 3)}")
+    io.eprintln(f"TIME {fmt.fixed((time.monotonic() - t0) * 1000.0, 3)}")
     print(f"long lived tree of depth {max_depth}\t check: {check(long_lived)}")

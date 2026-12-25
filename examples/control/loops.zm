@@ -34,7 +34,7 @@ fn main():
 
     # 嵌套循环里的 continue 与 break 只影响当前这一层。
     for row in 1..4:
-        let label = "row {row}"
+        let label = f"row {row}"
 
         for column in 1..10:
             if column == row:

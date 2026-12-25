@@ -4,12 +4,13 @@
 
 ## 书写字符串
 
-字符串字面量用双引号。转义序列以反斜杠开头：
+字符串字面量用双引号或单引号，两种写法意思相同，与 Python 一样。转义序列以反斜杠开头：
 
 ```zamak
 fn main():
     println("Tab:\tafter tab")
     println("Quote: \"hi\"")
+    println('Quote: "hi"')
     println("Backslash: \\")
     println("Two\nlines")
 ```
@@ -17,19 +18,20 @@ fn main():
 ```text
 Tab:	after tab
 Quote: "hi"
+Quote: "hi"
 Backslash: \
 Two
 lines
 ```
 
-转义序列有 `\n`（换行）、`\r`（回车）、`\t`（制表符）、`\0`、`\"`、`\\`，以及按码点写字符的 `\xNN`、`\uXXXX` 和 `\UXXXXXXXX`，与 Python 相同。
+转义序列有 `\n`（换行）、`\r`（回车）、`\t`（制表符）、`\0`、`\"`、`\'`、`\\`、`\a`、`\b`、`\f`、`\v`，以及按码点写字符的 `\xNN`、`\uXXXX` 和 `\UXXXXXXXX`，与 Python 相同。`\d` 这样不认识的转义会报错，请写 `\\d` 或用原始字符串。
 
 写正则表达式、Windows 路径或 JSON 时，反斜杠和引号会很多。这时用原始字符串和三引号字符串：
 
 ```zamak
 fn main():
     println(r"C:\new\{folder}")
-    println("""say "hi" to {1 + 1} people""")
+    println(f"""say "hi" to {1 + 1} people""")
     println(r"""{"name": "Ada"}""")
 ```
 
@@ -39,8 +41,8 @@ say "hi" to 2 people
 {"name": "Ada"}
 ```
 
-- `r"..."` 是原始字符串：反斜杠原样保留，也不做插值。
-- `"""..."""` 里可以直接写双引号并跨越多行，原样保留换行；`r"""..."""` 把原始文本和多行三引号合在一起，`b"""..."""` 写出多行字节串。
+- `r"..."` 是原始字符串：反斜杠原样保留。`rf"..."` 同时做插值。
+- `"""..."""` 或 `'''...'''` 里可以直接写引号并跨越多行，原样保留换行，行尾的反斜杠把这一行和下一行接起来；`r"""..."""` 把原始文本和多行三引号合在一起，`b"""..."""` 写出多行字节串。
 
 ```zamak
 fn main():
@@ -61,22 +63,26 @@ line 3
 
 ## 插值
 
-字符串里的花括号会插入表达式的值。`f` 前缀可写可不写；Zamak 接受它，是为了让 Python 写法读起来自然：
+引号前面写了 `f` 的字符串里，花括号会插入表达式的值。没有 `f` 时，花括号就是普通文字：
 
 ```zamak
 fn main():
     let name = "Ada"
     let items: [i64] = [3, 4]
-    println("Hello, {name}!")
+    println(f"Hello, {name}!")
     println(f"{name} has {len(items)} items, total {items[0] + items[1]}")
-    println("Use {{ and }} for literal braces")
+    println("{} is an empty dictionary")
+    println(f"{{literal braces}} and {name}")
 ```
 
 ```text
 Hello, Ada!
 Ada has 2 items, total 7
-Use { and } for literal braces
+{} is an empty dictionary
+{literal braces} and Ada
 ```
+
+在 f 字符串里，花括号本身写成 `{{` 和 `}}`。如果忘了写 `f`，而花括号里又是你声明过的名字，例如 `"Hello, {name}!"`，编译器会指出来。确实要输出这段文字时，写 `r"Hello, {name}!"`。
 
 插值里可以写任何表达式，包括字符串字面量、切片和调用，与 Python 3.12 相同：`f"{d["key"]} {s[:5]} {s.replace(",", " ")}"`。括号里的冒号属于表达式，只有括号外面的冒号才开始格式说明。
 
@@ -190,7 +196,7 @@ bcd
 ```
 
 - `ord(ch)` 的参数必须是正好一个字符的字符串。`chr(n)` 的参数必须是 0 到 0x10FFFF 之间、不在代理区 0xD800 到 0xDFFF 之内的码点。其他值会让程序停下并说明原因。
-- 单引号里的字符本身就是码点，所以 `ord('a')` 是 `97`，与 Python 相同。
+- 参数是字面量时，例如 `ord("a")`，结果在编译时就算好了，写在循环里也没有开销。它还能当 `match` 的模式：`ord("a") | ord("e"): "vowel"`。
 
 ## 拼接与比较
 

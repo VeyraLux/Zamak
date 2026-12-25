@@ -379,7 +379,7 @@ write
 - An enum variant without data is a string, such as `"Empty"`. A variant with data is an object with a `"type"` key, such as `{"type": "Circle", "r": 1.5}`.
 - When the text doesn't match the type, the error shows where: `[0].tags[0]`, `.shape.h: missing`.
 - `json.to_json(value)` and `json.from_json(j)` convert to and from a `Json` value instead of text.
-- Every string interpolates `{...}`, so write JSON literals as raw strings: `r"""{"id": 1}"""`.
+- JSON text is easiest to write in single or triple quotes: `'{"id": 1}'`.
 
 ## Databases: std/sqlite
 

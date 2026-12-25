@@ -23,7 +23,7 @@ fn count(text: &string):
             inside = true
             words = words + 1
 
-    println("{lines} {words} {size}")
+    println(f"{lines} {words} {size}")
 
 fn main() -> !string:
     if env.arg_count() > 0:

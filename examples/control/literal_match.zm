@@ -10,14 +10,14 @@ fn describe(n: i64) -> string:
 
 fn kind(c: i64) -> string:
     let label = match c:
-        'a' | 'e' | 'i' | 'o' | 'u': "vowel"
-        ' ': "space"
+        ord('a') | ord('e') | ord('i') | ord('o') | ord('u'): "vowel"
+        ord(' '): "space"
         _: "other"
     label
 
 fn main():
     for n in -1..5:
-        println("{n} is {describe(n)}")
+        println(f"{n} is {describe(n)}")
 
     let words = string.words("apple banana kiwi")
 
@@ -28,10 +28,10 @@ fn main():
             "banana" | "mango":
                 println("yellow")
             _:
-                println("unknown fruit {word}")
+                println(f"unknown fruit {word}")
 
-    println(kind('e'))
-    println(kind('x'))
+    println(kind(ord('e')))
+    println(kind(ord('x')))
 
     let ready = string.split("a,b,c", ",").len() == 3
     let answer = match ready:

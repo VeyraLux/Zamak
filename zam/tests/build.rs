@@ -282,7 +282,7 @@ fn project_cache_execution_and_failures() {
         "fn main(): missing()",
         "fn main(): println(\"unterminated)",
         "fn main(): println(\"x\") println(\"y\")",
-        "fn main(): println(\"{x}\")",
+        "fn main(): println(f\"{x}\")",
         "fn main(): let x = 1.5e",
         "fn main(): pass\nfn main(): pass",
         "fn other(): pass",

@@ -15,7 +15,7 @@ pub fn render(text: &string) -> string:
         if open == 3:
             if string.starts_with(line, "```"):
                 let body = string.join(&code, "\n")
-                out.push("<pre><code>{body}</code></pre>")
+                out.push(f"<pre><code>{body}</code></pre>")
                 code = []
                 open = 0
             else:
@@ -45,7 +45,7 @@ pub fn render(text: &string) -> string:
             open = 0
             let title = string.byte_slice(&trimmed, level + 1, string.byte_len(&trimmed))
             let body = inline.render(&title)
-            out.push("<h{level}>{body}</h{level}>")
+            out.push(f"<h{level}>{body}</h{level}>")
             continue
 
         if string.equal(&trimmed, "---"):
@@ -79,7 +79,7 @@ pub fn render(text: &string) -> string:
 
             let item = string.byte_slice(&trimmed, skip, string.byte_len(&trimmed))
             let body = inline.render(&item)
-            out.push("<li>{body}</li>")
+            out.push(f"<li>{body}</li>")
             continue
 
         if string.starts_with(&trimmed, "> "):
@@ -92,7 +92,7 @@ pub fn render(text: &string) -> string:
 
             let quote = string.byte_slice(&trimmed, 2, string.byte_len(&trimmed))
             let body = inline.render(&quote)
-            out.push("<p>{body}</p>")
+            out.push(f"<p>{body}</p>")
             continue
 
         # 普通文本结束列表与引用，连续的行合成一个段落。
@@ -102,7 +102,7 @@ pub fn render(text: &string) -> string:
 
     if open == 3:
         let body = string.join(&code, "\n")
-        out.push("<pre><code>{body}</code></pre>")
+        out.push(f"<pre><code>{body}</code></pre>")
         open = 0
 
     close_paragraph(&mut para, &mut out)
@@ -113,7 +113,7 @@ fn close_paragraph(para: &mut [string], out: &mut [string]):
     if para.len() > 0:
         let joined = string.join(para, " ")
         let body = inline.render(&joined)
-        out.push("<p>{body}</p>")
+        out.push(f"<p>{body}</p>")
         para = []
 
 fn close_block(open: i64, out: &mut [string]):
@@ -129,10 +129,10 @@ fn heading_level(text: &string) -> i64:
     let size = string.byte_len(text)
     let mut level = 0
 
-    while level < size and level < 6 and string.byte_at(text, level) == '#':
+    while level < size and level < 6 and string.byte_at(text, level) == ord('#'):
         level = level + 1
 
-    if level > 0 and level < size and string.byte_at(text, level) == ' ':
+    if level > 0 and level < size and string.byte_at(text, level) == ord(' '):
         return level
 
     0
@@ -142,10 +142,10 @@ fn ordered_marker(text: &string) -> i64:
     let size = string.byte_len(text)
     let mut i = 0
 
-    while i < size and string.byte_at(text, i) >= '0' and string.byte_at(text, i) <= '9':
+    while i < size and string.byte_at(text, i) >= ord('0') and string.byte_at(text, i) <= ord('9'):
         i = i + 1
 
-    if i > 0 and i + 1 < size and string.byte_at(text, i) == '.' and string.byte_at(text, i + 1) == ' ':
+    if i > 0 and i + 1 < size and string.byte_at(text, i) == ord('.') and string.byte_at(text, i + 1) == ord(' '):
         return i + 2
 
     0

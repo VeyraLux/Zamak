@@ -17,11 +17,11 @@ fn longest(words: &[string]) -> (string, i64):
 
 fn main():
     let (q, r) = divmod(17, 5)
-    println("{q} {r}")
+    println(f"{q} {r}")
 
     let words = string.words("tea coffee cocoa")
     let (word, size) = longest(&words)
-    println("{word} has {size} letters")
+    println(f"{word} has {size} letters")
 
     let point = (3, 4.5)
     println(point.0)
@@ -33,7 +33,7 @@ fn main():
     scores[1].1 += 10
 
     for entry in &scores:
-        println("{entry.0}: {entry.1}")
+        println(f"{entry.0}: {entry.1}")
 
     println(scores)
     println(scores[0] == ("amy", 90))

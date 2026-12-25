@@ -14,7 +14,7 @@ fn main() -> !string:
             continue
 
         let value = string.parse_i64(&text) catch e:
-            fail "invalid line {number}"
+            fail f"invalid line {number}"
         total = total + value
 
     println(total)

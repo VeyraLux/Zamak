@@ -60,9 +60,9 @@ fn main():
     let names: [string] = ["bob", "al"]
     println(names[0] < names[1])
     println(names[1])
-    println("n={a + b} max={max} len={string.byte_len(&joined)} first={names[0]} up={string.upper(&first)}")
-    println("{xs[2]} {a * b - 1}")
+    println(f"n={a + b} max={max} len={string.byte_len(&joined)} first={names[0]} up={string.upper(&first)}")
+    println(f"{xs[2]} {a * b - 1}")
     io.print("no newline ")
     io.print("here\n")
-    io.eprintln("to stderr {a}")
+    io.eprintln(f"to stderr {a}")
     println(p.name + "!")

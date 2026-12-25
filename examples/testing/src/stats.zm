@@ -33,7 +33,7 @@ fn test_mean_of_empty_list_fails():
         assert e == "mean of an empty list"
         return
 
-    assert false, "mean should have failed, got {value}"
+    assert false, f"mean should have failed, got {value}"
 
 fn test_largest():
     let xs: [i64] = [3, 9, 4]

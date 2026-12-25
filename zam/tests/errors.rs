@@ -165,7 +165,7 @@ fn catch_blocks() {
     for (source, because) in [
         (
             format!(
-                "{declarations}fn main():\n    let text = \"42\"\n    let value = parse(&text) catch e:\n        println(\"failed: {{e}}\")\n    println(value)"
+                "{declarations}fn main():\n    let text = \"42\"\n    let value = parse(&text) catch e:\n        println(f\"failed: {{e}}\")\n    println(value)"
             ),
             "catch block without return",
         ),
@@ -176,7 +176,7 @@ fn catch_blocks() {
         ),
         (
             format!(
-                "{declarations}fn main():\n    let e = \"taken\"\n    let text = \"42\"\n    let value = parse(&text) catch e:\n        println(\"failed: {{e}}\")\n        return\n    println(value)"
+                "{declarations}fn main():\n    let e = \"taken\"\n    let text = \"42\"\n    let value = parse(&text) catch e:\n        println(f\"failed: {{e}}\")\n        return\n    println(value)"
             ),
             "catch binding shadows a live local",
         ),
@@ -219,7 +219,7 @@ fn custom_error_types() {
         .ends_with("\nConfigError.Missing(\"port\")\n"));
     let output = run(
         "struct.zm",
-        "struct Fault:\n    code: i64\n    text: string\nfn risky(n: i64) -> i64!Fault:\n    if n > 2: fail Fault(code: n, text: \"too big\")\n    n * 10\nfn main():\n    for i in 1..5:\n        let v = risky(i) catch e:\n            println(\"{e.code}: {e.text}\")\n            break\n        println(v)\n",
+        "struct Fault:\n    code: i64\n    text: string\nfn risky(n: i64) -> i64!Fault:\n    if n > 2: fail Fault(code: n, text: \"too big\")\n    n * 10\nfn main():\n    for i in 1..5:\n        let v = risky(i) catch e:\n            println(f\"{e.code}: {e.text}\")\n            break\n        println(v)\n",
     );
     assert!(
         output.status.success(),

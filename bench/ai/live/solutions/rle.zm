@@ -14,7 +14,7 @@ fn encode(line: &string) -> string:
 
         let piece = string.byte_slice(line, start, start + 1)
         let count = end - start
-        parts.push("{piece}{count}")
+        parts.push(f"{piece}{count}")
         start = end
 
     string.join(&parts, "")

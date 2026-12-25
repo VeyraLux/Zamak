@@ -12,38 +12,18 @@ fn stdout(output: &std::process::Output) -> String {
 }
 
 #[test]
-fn character_literals_are_code_points() {
+fn ord_of_a_literal_is_a_constant() {
     let case = Case::new("text", "chars");
-    let output = case.run("use std/string\nfn main():\n    println('a')\n    println('{')\n    println('\\n')\n    println('\\'')\n    println('\\\\')\n    println('中')\n    let text = \"#title\"\n    println(string.byte_at(&text, 0) == '#')\n    let digit = '7' - '0'\n    println(digit)\n");
-    assert_eq!(stdout(&output), "97\n123\n10\n39\n92\n20013\ntrue\n7\n");
-    for (source, message) in [
-        (
-            "fn main():\n    println('ab')\n",
-            "character literal must contain exactly one character",
-        ),
-        (
-            "fn main():\n    println('')\n",
-            "character literal must contain exactly one character",
-        ),
-        (
-            "fn main():\n    println('\\q')\n",
-            "unsupported character escape",
-        ),
-        (
-            "fn main():\n    println('a\n",
-            "character literal must contain exactly one character",
-        ),
-    ] {
-        let output = case.run(source);
-        assert!(!output.status.success(), "accepted {source}");
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        assert!(stderr.contains(message), "{source}: {stderr}");
-    }
+    let output = case.run("use std/string\nconst HASH = ord(\"#\")\nfn kind(byte: i64) -> string:\n    match byte:\n        ord('a') | ord('e'): \"vowel\"\n        ord(\"{\"): \"brace\"\n        _: \"other\"\nfn main():\n    println(ord('\\n'), ord('\\''), ord('\\\\'), ord('中'))\n    let text = \"#title\"\n    println(string.byte_at(&text, 0) == HASH)\n    println(ord('7') - ord('0'))\n    println(kind(101), kind(123), kind(98))\n");
+    assert_eq!(
+        stdout(&output),
+        "10 39 92 20013\ntrue\n7\nvowel brace other\n"
+    );
 }
 
 #[test]
 fn chr_and_ord_match_python() {
-    // 期望值是 Python 3 对同样输入的输出；`ord('a')` 的实参是码点 97，原样返回。
+    // 期望值是 Python 3 对同样输入的输出。
     let case = Case::new("text", "chr-ord");
     let output = case.run("fn main():\n    println(chr(65))\n    println(chr(0x674E))\n    println(chr(0x1F600))\n    println(ord(\"A\"))\n    println(ord(\"李\"))\n    println(ord('a'))\n    let s = \"hi\"\n    println(ord(s[1]))\n    println(chr(ord(\"a\") + 1))\n    let mut text = \"\"\n    for b in [72, 105]:\n        text += chr(b)\n    println(text)\n");
     assert_eq!(stdout(&output), "A\n李\n😀\n65\n26446\n97\n105\nb\nHi\n");
@@ -55,7 +35,6 @@ fn chr_and_ord_match_python() {
         ("println(chr(-1))", format!("chr() {range}")),
         ("println(chr(0x110000))", format!("chr() {range}")),
         ("println(chr(0xD800))", format!("chr() {range}")),
-        ("println(ord(-1))", format!("ord() {range}")),
         (
             "println(ord(\"\"))",
             "ord() needs a string of exactly one character".to_owned(),

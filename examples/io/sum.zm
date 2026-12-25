@@ -18,4 +18,4 @@ fn main() -> !string:
         total = total + value
         count = count + 1
 
-    println("count={count} total={total}")
+    println(f"count={count} total={total}")

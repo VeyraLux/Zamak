@@ -17,30 +17,30 @@ fn main() -> !string:
 
     let bad: [string] = ["4", "x"]
     each_number(&bad, parse) catch e:
-        println("caught: {e}")
+        println(f"caught: {e}")
 
     let limit = 10
     fn checked(s: &string) -> i64!string:
         let n = string.parse_i64(s)?
 
         if n > limit:
-            fail "too big: {n}"
+            fail f"too big: {n}"
 
         n
 
     println(each_number(&good, checked)?)
     let big: [string] = ["50"]
     each_number(&big, checked) catch e:
-        println("caught: {e}")
+        println(f"caught: {e}")
 
     let steps: [fn(&string) -> i64!string] = [parse, fn(s): string.parse_i64(s)?]
     println(steps[1]("7")?)
     steps[0]("q") catch e:
-        println("caught: {e}")
+        println(f"caught: {e}")
 
     let f = parse
     let n = f("40")?
     println(n + 2)
-    let saver: fn(&string) -> !string = fn(s): fail "cannot save {s}"
+    let saver: fn(&string) -> !string = fn(s): fail f"cannot save {s}"
     saver("x") catch e:
         println(e)

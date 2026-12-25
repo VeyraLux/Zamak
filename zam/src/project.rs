@@ -12,7 +12,7 @@ use std::time::Instant;
 
 pub type Result<T> = std::result::Result<T, String>;
 static TEMP_ID: AtomicU64 = AtomicU64::new(0);
-const VERSION: &str = concat!("zam-", env!("CARGO_PKG_VERSION"), "-native-c-91");
+const VERSION: &str = concat!("zam-", env!("CARGO_PKG_VERSION"), "-native-c-92");
 
 pub fn hash(parts: &[&[u8]]) -> String {
     let mut digest = Sha256::new();
@@ -703,7 +703,7 @@ fn scan(
                 return Err(format!("invalid module path {id}"));
             }
             let source = read_source(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-            let module = parse(&source).map_err(|e| format!("{}: {e}", path.display()))?;
+            let module = parse(&source).map_err(|e| compiler::located(path.display(), &e))?;
             if modules
                 .insert(
                     id.clone(),
@@ -807,7 +807,7 @@ impl Project {
     fn load_with(input: &Path, parse: Parse, dependencies: Option<bool>) -> Result<Self> {
         if is_source(input) {
             let source = read_source(input).map_err(|e| e.to_string())?;
-            let module = parse(&source).map_err(|e| format!("{}: {e}", input.display()))?;
+            let module = parse(&source).map_err(|e| compiler::located(input.display(), &e))?;
             let mut modules = BTreeMap::from([(
                 "main".into(),
                 Input {
@@ -2005,6 +2005,13 @@ impl Project {
                         | "$pow"
                 ) && self.resolve(module, name).is_err() =>
             {
+                // `ord("a")`：编译期就能算出来，在循环里和写 97 一样快。
+                if name.as_str() == "ord" {
+                    if let Some(value) = compiler::code_point(args) {
+                        *expr = value;
+                        return Ok(());
+                    }
+                }
                 // `input()` 和 Python 一样可以不带提示。
                 if name.as_str() == "input" && args.is_empty() {
                     args.push(Expr::Text(String::new()));
@@ -2849,7 +2856,7 @@ fn native_cached(
 
 /// 函数里声明过的所有局部名（`let`、循环变量、`catch` 绑定），不论作用域；方法调用的
 /// 接收者只能是其中之一，作用域与有效性由检查器负责。
-fn declared(body: &Block, names: &mut BTreeSet<String>) {
+pub fn declared(body: &Block, names: &mut BTreeSet<String>) {
     fn expr(value: &Expr, names: &mut BTreeSet<String>) {
         match value {
             Expr::Lambda(params, _, body) => {

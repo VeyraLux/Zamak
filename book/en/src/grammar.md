@@ -10,10 +10,10 @@ Blocks are delimited by indentation, not braces. A block header (`fn`, `struct`,
 fn greet(name: string) -> string:
     if name == "":
         return "hello"
-    return "hello, {name}"
+    return f"hello, {name}"
 ```
 
-A header may be followed by one statement on the same line (`if n < 1: return n`). Tabs in indentation are an error; `zam fmt` fixes them. Braces appear only in dictionary literals and interpolation.
+A header may be followed by one statement on the same line (`if n < 1: return n`). Tabs in indentation are an error; `zam fmt` fixes them. Braces appear only in dictionaries, sets, and f-strings.
 
 See [Variables and types](variables.md) and [Control flow](control-flow.md).
 
@@ -150,8 +150,8 @@ See [Enums, Option and match](enums.md).
 
 ```zamak,ignore
 let name = "world"
-println("hello, {name}")          # interpolation
-println("x = {count + 1}")        # an expression may go in the braces
+println(f"hello, {name}")          # interpolation
+println(f"x = {count + 1}")        # an expression may go in the braces
 
 let parts = "a,b,c".split(",")
 println(parts.len())               # 3

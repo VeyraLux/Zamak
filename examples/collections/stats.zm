@@ -46,4 +46,4 @@ fn main() -> !string:
     let max = numbers[count - 1]
     let median = numbers[count // 2]
     let sum = total(&numbers)
-    println("count={count} min={min} max={max} median={median} total={sum}")
+    println(f"count={count} min={min} max={max} median={median} total={sum}")

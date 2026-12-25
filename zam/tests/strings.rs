@@ -86,7 +86,7 @@ fn borrowed_byte_length() {
     assert!(!invoke("check").status.success());
     fs::write(
         &path,
-        "fn show(s: &string): println(\"value={s}\")\nfn edit(s: &mut string): println(\"value={s}\")\nfn main():\n    let mut name = \"before\"\n    show(&name)\n    edit(&mut name)\n    name = \"after\"\n    println(name)\n",
+        "fn show(s: &string): println(f\"value={s}\")\nfn edit(s: &mut string): println(f\"value={s}\")\nfn main():\n    let mut name = \"before\"\n    show(&name)\n    edit(&mut name)\n    name = \"after\"\n    println(name)\n",
     )
     .unwrap();
     let output = invoke("run");
@@ -220,6 +220,99 @@ fn split_without_a_separator_splits_on_whitespace() {
 }
 
 #[test]
+fn string_literals_follow_python() {
+    // 期望值是 Python 3.13 对同样字面量的输出。
+    let out = run_source(
+        "literals",
+        r####"fn kind(s: string) -> string:
+    match s:
+        "{": "open"
+        '}': "close"
+        "{{": "double"
+        _: "other"
+
+fn main():
+    let name = "Ada"
+    let d = {'a': 3}
+    println('it\'s "ok"', "it's")
+    println("{", "{}", "{{}}", "{other}", '{"a": 1}')
+    println(f"{{{name}}}", f'{name}!', f"{d['a']}{d["a"]}")
+    println(kind("{"), kind("}"), kind("{{"))
+    println(r"\d{3}", rf"\d{name}", r"{name}")
+    println("""tri "quoted" {x}""", '''single 'quoted' ''')
+    println("""one \
+line""")
+    println("\a\b\f\v\x41\u4e2d" == chr(7) + chr(8) + chr(12) + chr(11) + "A中")
+"####,
+    );
+    assert_eq!(
+        out,
+        "it's \"ok\" it's\n{ {} {{}} {other} {\"a\": 1}\n{Ada} Ada! 33\nopen close double\n\\d{3} \\dAda {name}\ntri \"quoted\" {x} single 'quoted' \none line\ntrue\n"
+    );
+}
+
+/// `zam check` 的标准错误；程序必须通不过。
+fn rejected(name: &str, source: &str) -> String {
+    let case = common::Case::new("strings", name);
+    let path = case.path("bad.zm");
+    fs::write(&path, source).unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_zam"))
+        .arg("check")
+        .arg(&path)
+        .env("ZAMAK_LANG", "en")
+        .output()
+        .unwrap();
+    assert!(!output.status.success(), "accepted {source}");
+    String::from_utf8_lossy(&output.stderr).into_owned()
+}
+
+#[test]
+fn a_string_that_misses_its_f_prefix_is_reported() {
+    // 旧代码里不带 f 的插值不能悄悄变成普通文字：每一处都要报，位置指到字符串开头。
+    let stderr = rejected(
+        "missing-f",
+        "const LIMIT = 3\nfn main():\n    let name = \"Ada\"\n    println(\"hello, {name}\")\n    for i in range(2):\n        println(\"{i + 1} of {LIMIT}\")\n",
+    );
+    for expected in [
+        "this string has no f prefix, so {name} is plain text",
+        ":4:13",
+        "this string has no f prefix, so {i + 1} is plain text",
+        ":6:17",
+        "put f right before the opening quote",
+    ] {
+        assert!(stderr.contains(expected), "{expected}: {stderr}");
+    }
+    // 花括号里不是作用域内的名字、或者写了 r，就是普通文字。
+    let out = run_source(
+        "plain-braces",
+        "fn main():\n    let name = \"Ada\"\n    println(\"{nobody} {} {1}\", r\"{name}\", name)\n",
+    );
+    assert_eq!(out, "{nobody} {} {1} {name} Ada\n");
+}
+
+#[test]
+fn broken_string_literals_say_how_to_fix_them() {
+    for (index, (body, message)) in [
+        ("println(\"a\\qb\")", "unknown escape \\q in a string"),
+        ("println(\"\\012\")", "octal escapes such as \\012"),
+        ("println(f\"{\")", "string has a { that is never closed"),
+        ("println(f\"a}\")", "string has a } without a {"),
+        ("println(f\"{}\")", "string has an empty {}"),
+        ("println('open)", "no closing quote on its line"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let stderr = rejected(
+            &format!("broken-{index}"),
+            &format!("fn main():\n    {body}\n"),
+        );
+        assert!(stderr.contains(message), "{body}: {stderr}");
+        assert!(stderr.starts_with("error[ZM1"), "{body}: {stderr}");
+    }
+}
+
+#[test]
 fn interpolation_takes_strings_slices_and_formats() {
     let out = run_source(
         "interpolation",
@@ -274,7 +367,7 @@ fn multiline_triple_quoted_strings_and_formatting() {
     let out = run_source(
         "multiline-triple",
         r####"fn main():
-    let plain = """line 1
+    let plain = f"""line 1
   line 2
 
 say "hi" {1 + 2}"""

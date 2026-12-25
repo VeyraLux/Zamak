@@ -59,7 +59,7 @@ fn main():
     let names: [string] = ["amy", "bob"]
 
     match find(&names, "bob"):
-        Some(i): println("bob is at {i}")
+        Some(i): println(f"bob is at {i}")
         None: println("no bob")
 
     let missing: Option[i64] = find(&names, "cat")

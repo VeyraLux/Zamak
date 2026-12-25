@@ -36,7 +36,7 @@ fn main() -> !string:
             j = j - 1
 
     let unique = counts.len()
-    println("{unique} distinct words")
+    println(f"{unique} distinct words")
     let mut shown = 0
 
     for word in &order:
@@ -44,5 +44,5 @@ fn main() -> !string:
             break
 
         let n = counts[word]
-        println("{n} {word}")
+        println(f"{n} {word}")
         shown = shown + 1

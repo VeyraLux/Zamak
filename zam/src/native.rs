@@ -3703,16 +3703,6 @@ return own(text, n);"#,
 if (!n || n != p0->len) { zam_panic_one("ord() needs a string of exactly one character"); exit(1); }
 return c;"#,
     },
-    // `ord('a')`：Zamak 的 'a' 已经是码点 97（i64），原样返回；不是合法码点时同 chr() 停下。
-    Builtin {
-        name: "std/core:ord_int",
-        params: &[Type::Int],
-        result: Type::Int,
-        fallible: false,
-        body: r#"unsigned char text[4];
-if (!zam_utf8_put(p0, text)) { zam_panic_one("ord() needs a code point from 0 to 0x10FFFF outside 0xD800 to 0xDFFF"); exit(1); }
-return p0;"#,
-    },
     Builtin {
         name: "std/core:min",
         params: &[Type::Int, Type::Int],

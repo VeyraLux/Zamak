@@ -2,7 +2,7 @@
 (function () {
     "use strict";
 
-    // Zamak 的语法高亮：注释用 #，字符串里的 {表达式} 是插值，@wrapping 是装饰器。
+    // Zamak 的语法高亮：注释用 #，f 字符串里的 {表达式} 是插值，@wrapping 是装饰器。
     if (window.hljs) {
         hljs.registerLanguage("zamak", function (hljs) {
             const interpolation = { className: "subst", begin: /\{(?!\{)/, end: /\}/ };
@@ -18,13 +18,15 @@
                 },
                 contains: [
                     hljs.HASH_COMMENT_MODE,
-                    {
-                        className: "string",
-                        begin: /f?"/,
-                        end: /"/,
-                        contains: [hljs.BACKSLASH_ESCAPE, { begin: /\{\{|\}\}/ }, interpolation],
-                    },
-                    { className: "string", begin: /'(\\.|[^'\\])'/ },
+                    ...[/"/, /'/].flatMap((quote) => [
+                        {
+                            className: "string",
+                            begin: new RegExp("\\b(?:f|rf|fr)" + quote.source),
+                            end: quote,
+                            contains: [hljs.BACKSLASH_ESCAPE, { begin: /\{\{|\}\}/ }, interpolation],
+                        },
+                        { className: "string", begin: quote, end: quote, contains: [hljs.BACKSLASH_ESCAPE] },
+                    ]),
                     { className: "meta", begin: /@[a-z]+/ },
                     { className: "number", begin: /\b(0x[0-9a-fA-F_]+|0b[01_]+|0o[0-7_]+|\d[\d_]*(\.\d[\d_]*)?(e[+-]?\d+)?)\b/ },
                     { className: "title", begin: /(?<=\bfn\s+)[a-z_][a-zA-Z0-9_]*/ },

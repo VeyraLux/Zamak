@@ -214,19 +214,19 @@ fn parse_age(text: &string) -> i64!string:
 fn main() -> !string:
     let mut names: [string] = []
     for i in 0..3:
-        names.push("user{i}")
+        names.push(f"user{i}")
 
     let age = parse_age("42") catch e:
-        println("bad input: {e}")
+        println(f"bad input: {e}")
         return
 
     let p = Person(name: "Ada", age: age)
     for name in &names:
-        println("{name} is {string.byte_len(name)} bytes")
-    println("{p.name} is {p.age}")
+        println(f"{name} is {string.byte_len(name)} bytes")
+    println(f"{p.name} is {p.age}")
 ```
 
-Blocks are indentation, `T!E` is an error value, `catch` handles it in place, `&names` borrows for the loop, and `{...}` interpolates.
+Blocks are indentation, `T!E` is an error value, `catch` handles it in place, `&names` borrows for the loop, and `f"{...}"` interpolates.
 
 - [Grammar at a glance](book/en/src/grammar.md) has every construct, one section per topic with a runnable example.
 - [The Book](book/en/src/introduction.md) goes deeper per chapter.

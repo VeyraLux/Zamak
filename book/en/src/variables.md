@@ -123,7 +123,7 @@ fn main():
     println(0xFF)
     println(0b1010)
     println(0o17)
-    println('A')
+    println(ord('A'))
 ```
 
 ```text
@@ -136,7 +136,7 @@ fn main():
 
 - An underscore between digits makes long numbers easier to read.
 - `0x`, `0b`, and `0o` start hexadecimal, binary, and octal numbers.
-- A character in single quotes, such as `'A'`, is the integer code point of that character. It's handy when you work with bytes.
+- `ord("A")` is the integer code point of a character, computed when the program compiles. It's handy when you work with bytes.
 
 A floating-point literal needs a digit on both sides of the point, or an exponent: write `0.5`, not `.5`.
 

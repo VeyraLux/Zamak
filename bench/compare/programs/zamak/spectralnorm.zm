@@ -45,5 +45,5 @@ fn main() -> !string:
     for i in range(n):
         vbv += u[i] * v[i]
         vv += v[i] * v[i]
-    io.eprintln("TIME {fmt.fixed((time.monotonic() - t0) * 1000.0, 3)}")
+    io.eprintln(f"TIME {fmt.fixed((time.monotonic() - t0) * 1000.0, 3)}")
     print(fmt.fixed(math.sqrt(vbv / vv), 9))

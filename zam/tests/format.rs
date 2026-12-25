@@ -24,16 +24,16 @@ fn string_interpolation_reads_without_moving() {
         "你好，Zamak！x=7 true 原点\n字面大括号 {x} 与 {}\nZamak\nZamak\nZamak\n比值 0.667\n[007] [   Zamak] [  42  ]\n"
     );
     for source in [
-        "fn main(): println(\"{}\")",
-        "fn main(): println(\"{1 +}\")",
-        "fn main():\n    let n = 1\n    println(\"{n.y}\")",
-        "fn main(): println(\"a={name}\")",
-        "fn main(): println(\"{name\")",
-        "fn main(): println(\"a}b\")",
-        "fn main(): println(\"{a{b}}\")",
-        "use std/fmt\nfn main():\n    let s = \"x\"\n    let t = s\n    fmt.println(\"{s}\")",
-        "fn main():\n    let a: [i64; 2] = [1, 2]\n    println(\"{a}\")",
-        "fn main():\n    let s = \"x\"\n    let n: i64 = \"v={s}\"",
+        "fn main(): println(f\"{}\")",
+        "fn main(): println(f\"{1 +}\")",
+        "fn main():\n    let n = 1\n    println(f\"{n.y}\")",
+        "fn main(): println(f\"a={name}\")",
+        "fn main(): println(f\"{name\")",
+        "fn main(): println(f\"a}b\")",
+        "fn main(): println(f\"{a{b}}\")",
+        "use std/fmt\nfn main():\n    let s = \"x\"\n    let t = s\n    fmt.println(f\"{s}\")",
+        "fn main():\n    let a: [i64; 2] = [1, 2]\n    println(f\"{a}\")",
+        "fn main():\n    let s = \"x\"\n    let n: i64 = f\"v={s}\"",
     ] {
         fs::write(&path, source).unwrap();
         assert!(!invoke("check").status.success(), "accepted {source}");

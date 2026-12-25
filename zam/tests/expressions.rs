@@ -294,7 +294,7 @@ fn constants_fold_and_inline() {
             .output()
             .unwrap()
     };
-    let output = run_project("use config\nuse std/string\nconst N = 3\nfn main():\n    println(config.LIMIT + N)\n    println(string.byte_len(&config.NAME))\n    println(config.twice())\n    println(\"{config.NAME}!\")\n");
+    let output = run_project("use config\nuse std/string\nconst N = 3\nfn main():\n    println(config.LIMIT + N)\n    println(string.byte_len(&config.NAME))\n    println(config.twice())\n    println(f\"{config.NAME}!\")\n");
     assert_eq!(stdout(&output), "13\n5\n20\nzamak!\n");
     // 列表与字典常量：用到的地方得到一份新的（for、下标、方法、借给 & 参数、跨模块）。
     let output = case.run("const NAMES = [\"Food\", \"Home\", \"Fun\"]\nconst PRIMES = [2, 3, 5, 7]\nconst LIMITS = {\"low\": 1, \"high\": 10}\nconst SCALE = 2.5\nconst RATES = [SCALE, SCALE * 2.0]\nconst GRID = [[1, 2], [3, 4]]\n\nfn total(xs: &[i64]) -> i64:\n    let mut t = 0\n    for x in xs:\n        t += x\n    t\n\nfn main():\n    for n in NAMES:\n        println(n)\n    println(len(NAMES))\n    println(NAMES[1])\n    println(total(PRIMES))\n    println(PRIMES[3])\n    println(PRIMES.index_of(5))\n    println(LIMITS[\"high\"])\n    println(RATES)\n    let mut mine = NAMES\n    mine.append(\"Work\")\n    println(mine)\n    println(NAMES)\n    for row in GRID:\n        println(row[0])\n    println(\"Home\" in NAMES)\n");
@@ -390,7 +390,7 @@ fn tuples_and_multiple_returns() {
     .unwrap();
     std::fs::write(
         project.join("src/main.zm"),
-        "use geo\nfn show(t: &(i64, string)): println(\"{t.0}={t.1}\")\nfn main():\n    let t: (i64, string) = geo.pair()\n    show(&t)\n    let (n, s) = geo.pair()\n    println(\"{n} {s}\")\n    let pt: (geo.P, i64) = geo.make()\n    println(pt.0.x + pt.1)\n    let (p, k) = geo.make()\n    println(p.x * k)\n",
+        "use geo\nfn show(t: &(i64, string)): println(f\"{t.0}={t.1}\")\nfn main():\n    let t: (i64, string) = geo.pair()\n    show(&t)\n    let (n, s) = geo.pair()\n    println(f\"{n} {s}\")\n    let pt: (geo.P, i64) = geo.make()\n    println(pt.0.x + pt.1)\n    let (p, k) = geo.make()\n    println(p.x * k)\n",
     )
     .unwrap();
     let output = std::process::Command::new(env!("CARGO_BIN_EXE_zam"))
@@ -875,7 +875,7 @@ fn local_functions_and_writable_captures() {
 #[test]
 fn lists_and_maps_of_functions() {
     let case = Case::new("expressions", "function-lists");
-    let source = "fn double(x: i64) -> i64: x * 2\n\nfn square(x: i64) -> i64: x * x\n\nfn main():\n    let mut steps: [fn(i64) -> i64] = [double, square]\n    steps.push(fn(x): x + 1)\n    let mut value = 3\n    for step in steps:\n        value = step(value)\n    println(value)\n    let f = steps[1]\n    println(f(5))\n    let mut commands: {string: fn(i64) -> i64} = {}\n    commands[\"double\"] = double\n    commands[\"square\"] = square\n    for name in commands:\n        let run = commands[name]\n        println(\"{name} {run(4)}\")\n    let picked = commands.get(\"cube\", double)\n    println(picked(9))\n    println(commands.values().len())\n    let copied = copy(&steps)\n    println(copied == steps)\n    println(steps)\n";
+    let source = "fn double(x: i64) -> i64: x * 2\n\nfn square(x: i64) -> i64: x * x\n\nfn main():\n    let mut steps: [fn(i64) -> i64] = [double, square]\n    steps.push(fn(x): x + 1)\n    let mut value = 3\n    for step in steps:\n        value = step(value)\n    println(value)\n    let f = steps[1]\n    println(f(5))\n    let mut commands: {string: fn(i64) -> i64} = {}\n    commands[\"double\"] = double\n    commands[\"square\"] = square\n    for name in commands:\n        let run = commands[name]\n        println(f\"{name} {run(4)}\")\n    let picked = commands.get(\"cube\", double)\n    println(picked(9))\n    println(commands.values().len())\n    let copied = copy(&steps)\n    println(copied == steps)\n    println(steps)\n";
     assert_eq!(
         stdout(&case.run(source)),
         "37\n25\ndouble 8\nsquare 16\n18\n2\ntrue\n[<fn>, <fn>, <fn>]\n"
@@ -920,13 +920,13 @@ fn calling_function_elements_directly() {
 #[test]
 fn fallible_function_values() {
     let case = Case::new("expressions", "fallible-values");
-    let source = "use std/string\n\nfn parse(s: &string) -> i64!string: string.parse_i64(s)?\n\nfn each_number(items: &[string], convert: fn(&string) -> i64!string) -> i64!string:\n    let mut total = 0\n    for item in items:\n        total += convert(item)?\n    total\n\nfn main() -> !string:\n    let good: [string] = [\"1\", \"2\", \"3\"]\n    println(each_number(&good, parse)?)\n    let bad: [string] = [\"4\", \"x\"]\n    each_number(&bad, parse) catch e:\n        println(\"caught: {e}\")\n    let limit = 10\n    fn checked(s: &string) -> i64!string:\n        let n = string.parse_i64(s)?\n        if n > limit:\n            fail \"too big: {n}\"\n        n\n    println(each_number(&good, checked)?)\n    let big: [string] = [\"50\"]\n    each_number(&big, checked) catch e:\n        println(\"caught: {e}\")\n    let steps: [fn(&string) -> i64!string] = [parse, fn(s): string.parse_i64(s)?]\n    println(steps[1](\"7\")?)\n    steps[0](\"q\") catch e:\n        println(\"caught: {e}\")\n    let f = parse\n    let n = f(\"40\")?\n    println(n + 2)\n    let saver: fn(&string) -> !string = fn(s): fail \"cannot save {s}\"\n    saver(\"x\") catch e:\n        println(e)\n";
+    let source = "use std/string\n\nfn parse(s: &string) -> i64!string: string.parse_i64(s)?\n\nfn each_number(items: &[string], convert: fn(&string) -> i64!string) -> i64!string:\n    let mut total = 0\n    for item in items:\n        total += convert(item)?\n    total\n\nfn main() -> !string:\n    let good: [string] = [\"1\", \"2\", \"3\"]\n    println(each_number(&good, parse)?)\n    let bad: [string] = [\"4\", \"x\"]\n    each_number(&bad, parse) catch e:\n        println(f\"caught: {e}\")\n    let limit = 10\n    fn checked(s: &string) -> i64!string:\n        let n = string.parse_i64(s)?\n        if n > limit:\n            fail f\"too big: {n}\"\n        n\n    println(each_number(&good, checked)?)\n    let big: [string] = [\"50\"]\n    each_number(&big, checked) catch e:\n        println(f\"caught: {e}\")\n    let steps: [fn(&string) -> i64!string] = [parse, fn(s): string.parse_i64(s)?]\n    println(steps[1](\"7\")?)\n    steps[0](\"q\") catch e:\n        println(f\"caught: {e}\")\n    let f = parse\n    let n = f(\"40\")?\n    println(n + 2)\n    let saver: fn(&string) -> !string = fn(s): fail f\"cannot save {s}\"\n    saver(\"x\") catch e:\n        println(e)\n";
     assert_eq!(
         stdout(&case.run(source)),
         "6\ncaught: invalid integer: x\n6\ncaught: too big: 50\n7\ncaught: invalid integer: q\n42\ncannot save x\n"
     );
     // 错误类型是枚举时照样 match。
-    let source = "enum ParseError:\n    Empty\n    Bad(text: string)\n\nfn parse(s: &string) -> i64!ParseError:\n    if s == \"\": fail ParseError.Empty\n    fail ParseError.Bad(copy(s))\n\nfn main():\n    let f: fn(&string) -> i64!ParseError = parse\n    f(\"\") catch e:\n        match e:\n            Empty: println(\"empty\")\n            Bad(t): println(\"bad {t}\")\n    f(\"z\") catch e:\n        println(e)\n";
+    let source = "enum ParseError:\n    Empty\n    Bad(text: string)\n\nfn parse(s: &string) -> i64!ParseError:\n    if s == \"\": fail ParseError.Empty\n    fail ParseError.Bad(copy(s))\n\nfn main():\n    let f: fn(&string) -> i64!ParseError = parse\n    f(\"\") catch e:\n        match e:\n            Empty: println(\"empty\")\n            Bad(t): println(f\"bad {t}\")\n    f(\"z\") catch e:\n        println(e)\n";
     assert_eq!(stdout(&case.run(source)), "empty\nParseError.Bad(\"z\")\n");
     let header = "use std/string\n\nfn parse(s: &string) -> i64!string: string.parse_i64(s)?\n\nfn double(x: i64) -> i64: x * 2\n\n";
     for (body, message) in [
@@ -948,7 +948,7 @@ fn python_style_conveniences() {
     let case = Case::new("expressions", "conveniences");
     // 直接遍历调用结果与列表字面量；print 同 println（模块自己定义了 print 时用自己的）；
     // 调用结果、拼接、if 的值可以直接借给只读借用参数，`&f(x)` 等于 `f(x)`。
-    let source = "use std/string\n\nstruct P:\n    name: string\n\nfn words() -> [string]: string.words(\"b a c\")\n\nfn total(xs: &[i64]) -> i64:\n    let mut sum = 0\n    for x in xs: sum += x\n    sum\n\nfn shout(s: &string) -> string: string.upper(s)\n\nfn label(p: &P) -> string: copy(&p.name)\n\nfn main() -> !string:\n    for w in words():\n        print(w)\n    for i, w in string.split(\"x,y\", \",\"):\n        print(\"{i} {w}\")\n    for n in [3, 1, 2]:\n        if n > 1:\n            for k in words():\n                print(\"{n}{k}\")\n    for name, count in {\"a\": 1, \"b\": 2}:\n        print(\"{name}={count}\")\n    print()\n    let line = \"  42 \"\n    print(string.parse_i64(string.trim(&line))?)\n    let xs: [i64] = [1, 2, 3, 4]\n    print(total(&xs.slice(0, 2)))\n    print(total(xs.slice(1, 4)))\n    print(shout(\"a\" + \"b\"))\n    print(shout(if true: \"yes\" else: \"no\"))\n    print(label(P(name: \"p\")))\n    print(string.byte_len(&string.repeat(\"ab\", 3)))\n";
+    let source = "use std/string\n\nstruct P:\n    name: string\n\nfn words() -> [string]: string.words(\"b a c\")\n\nfn total(xs: &[i64]) -> i64:\n    let mut sum = 0\n    for x in xs: sum += x\n    sum\n\nfn shout(s: &string) -> string: string.upper(s)\n\nfn label(p: &P) -> string: copy(&p.name)\n\nfn main() -> !string:\n    for w in words():\n        print(w)\n    for i, w in string.split(\"x,y\", \",\"):\n        print(f\"{i} {w}\")\n    for n in [3, 1, 2]:\n        if n > 1:\n            for k in words():\n                print(f\"{n}{k}\")\n    for name, count in {\"a\": 1, \"b\": 2}:\n        print(f\"{name}={count}\")\n    print()\n    let line = \"  42 \"\n    print(string.parse_i64(string.trim(&line))?)\n    let xs: [i64] = [1, 2, 3, 4]\n    print(total(&xs.slice(0, 2)))\n    print(total(xs.slice(1, 4)))\n    print(shout(\"a\" + \"b\"))\n    print(shout(if true: \"yes\" else: \"no\"))\n    print(label(P(name: \"p\")))\n    print(string.byte_len(&string.repeat(\"ab\", 3)))\n";
     assert_eq!(
         stdout(&case.run(source)),
         "b\na\nc\n0 x\n1 y\n3b\n3a\n3c\n2b\n2a\n2c\na=1\nb=2\n\n42\n3\n9\nAB\nYES\np\n6\n"
@@ -978,7 +978,7 @@ fn string_methods() {
 fn borrowed_locals() {
     let case = Case::new("expressions", "borrowed-locals");
     // `let x = &place` 把只读借用存进局部变量；到代码块结束，被借用的根不能改、不能移走。
-    let source = "struct Entry:\n    word: string\n    count: i64\n\nfn show(e: &Entry): println(\"{e.word}={e.count}\")\n\nfn main():\n    let mut entries: [Entry] = [Entry(word: \"a\", count: 2), Entry(word: \"b\", count: 5)]\n    for i in 0..entries.len():\n        let entry = &entries[i]\n        println(entry.word.upper())\n        show(entry)\n        println(entry.count * 10)\n    entries.push(Entry(word: \"c\", count: 1))\n    let name = &entries[2].word\n    println(name.len())\n    let all = &entries\n    println(all.len())\n";
+    let source = "struct Entry:\n    word: string\n    count: i64\n\nfn show(e: &Entry): println(f\"{e.word}={e.count}\")\n\nfn main():\n    let mut entries: [Entry] = [Entry(word: \"a\", count: 2), Entry(word: \"b\", count: 5)]\n    for i in 0..entries.len():\n        let entry = &entries[i]\n        println(entry.word.upper())\n        show(entry)\n        println(entry.count * 10)\n    entries.push(Entry(word: \"c\", count: 1))\n    let name = &entries[2].word\n    println(name.len())\n    let all = &entries\n    println(all.len())\n";
     assert_eq!(stdout(&case.run(source)), "A\na=2\n20\nB\nb=5\n50\n1\n3\n");
     let output = case.run("fn main():\n    let mut names: [string] = [\"a\"]\n    let n = &names[0]\n    names.push(\"b\")\n    println(n)\n");
     assert!(String::from_utf8_lossy(&output.stderr).contains("borrow conflict: names is borrowed"));
@@ -1014,7 +1014,7 @@ fn automatic_shared_borrows() {
     let case = Case::new("expressions", "auto-borrow");
     // 只读借用参数自动借用：变量、字段、元素直接传；copy(p) 同 copy(&p)；&mut 仍要显式写。
     assert_eq!(
-        stdout(&case.run("struct P:\n    name: string\n    tags: [string]\n\nfn show(s: &string): println(\"<{s}>\")\nfn count(xs: &[string]) -> i64: xs.len()\nfn first(p: &P) -> i64: p.tags.len()\nfn grow(xs: &mut [string]): xs.push(\"z\")\n\nfn main():\n    let name = \"ann\"\n    show(name)\n    show(name)\n    let mut names: [string] = [\"a\", \"b\"]\n    show(names[1])\n    println(count(names))\n    let p = P(name: \"pp\", tags: [\"t\"])\n    show(p.name)\n    println(first(p))\n    println(count(p.tags))\n    println(names.contains(name))\n    let s = \"a,b\"\n    println(s.contains(name))\n    grow(&mut names)\n    println(count(names))\n")),
+        stdout(&case.run("struct P:\n    name: string\n    tags: [string]\n\nfn show(s: &string): println(f\"<{s}>\")\nfn count(xs: &[string]) -> i64: xs.len()\nfn first(p: &P) -> i64: p.tags.len()\nfn grow(xs: &mut [string]): xs.push(\"z\")\n\nfn main():\n    let name = \"ann\"\n    show(name)\n    show(name)\n    let mut names: [string] = [\"a\", \"b\"]\n    show(names[1])\n    println(count(names))\n    let p = P(name: \"pp\", tags: [\"t\"])\n    show(p.name)\n    println(first(p))\n    println(count(p.tags))\n    println(names.contains(name))\n    let s = \"a,b\"\n    println(s.contains(name))\n    grow(&mut names)\n    println(count(names))\n")),
         "<ann>\n<ann>\n<b>\n2\n<pp>\n1\n1\nfalse\nfalse\n3\n"
     );
     assert_eq!(
@@ -1062,7 +1062,7 @@ fn python_strings() {
         "9\n13\n你\nd\n你好\nworld\n4\n-1\n8\nworld\n5\né\ncdf\n1\n3\n中\n"
     );
     assert_eq!(
-        stdout(&case.run("fn first_vowel(s: &string) -> string:\n    for ch in s:\n        if ch in \"aeiou\": return copy(ch)\n    return \"-\"\n\nfn main():\n    let s = \"a中b\"\n    for ch in s:\n        print(ch)\n    for i, ch in s:\n        print(\"{i}{ch}\")\n    let mut n = 0\n    for ch in \"hello world\":\n        if ch == \" \": break\n        if ch == \"l\": continue\n        n += 1\n    println(n)\n    println(first_vowel(\"xyz\"))\n    println(first_vowel(\"strong\"))\n    let words: [string] = [\"ab\", \"c\"]\n    for w in words:\n        for ch in w:\n            print(ch.upper())\n")),
+        stdout(&case.run("fn first_vowel(s: &string) -> string:\n    for ch in s:\n        if ch in \"aeiou\": return copy(ch)\n    return \"-\"\n\nfn main():\n    let s = \"a中b\"\n    for ch in s:\n        print(ch)\n    for i, ch in s:\n        print(f\"{i}{ch}\")\n    let mut n = 0\n    for ch in \"hello world\":\n        if ch == \" \": break\n        if ch == \"l\": continue\n        n += 1\n    println(n)\n    println(first_vowel(\"xyz\"))\n    println(first_vowel(\"strong\"))\n    let words: [string] = [\"ab\", \"c\"]\n    for w in words:\n        for ch in w:\n            print(ch.upper())\n")),
         "a\n中\nb\n0a\n1中\n2b\n3\n-\no\nA\nB\nC\n"
     );
 }

@@ -15,13 +15,13 @@ fn main():
         flag: true,
         name: "原点",
     )
-    fmt.println("你好，{name}！x={point.x} {point.flag} {point.name}")
-    fmt.println("字面大括号 {{x}} 与 {{}}")
-    consume("{name}")
+    fmt.println(f"你好，{name}！x={point.x} {point.flag} {point.name}")
+    fmt.println("字面大括号 {x} 与 {}")
+    consume(f"{name}")
     println(name)
-    let copy = "{name}"
+    let copy = f"{name}"
     consume(copy)
     # 冒号后面是格式说明：宽度、对齐（< > ^）与小数位。
     let ratio = 2.0 / 3.0
-    println("比值 {ratio:.3f}")
-    println("[{7:03}] [{name:>8}] [{42:^6}]")
+    println(f"比值 {ratio:.3f}")
+    println(f"[{7:03}] [{name:>8}] [{42:^6}]")
