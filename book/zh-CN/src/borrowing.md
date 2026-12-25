@@ -80,7 +80,7 @@ fn main():
 
 ## 把借用存进局部变量
 
-要多次读取一个值的某一部分，可以把它借用到局部变量里：
+要多次读取一个值的某一部分，用 `let` 给它起个名字。局部变量借用这一部分，不复制也不移走：
 
 ```zamak
 struct User:
@@ -89,7 +89,7 @@ struct User:
 
 fn main():
     let users: [User] = [User(name: "Ada", email: "ada@example.com")]
-    let first = &users[0]
+    let first = users[0]
     println(first.name)
     println(first.email)
 ```
@@ -99,7 +99,9 @@ Ada
 ada@example.com
 ```
 
-这个借用持续到代码块结束。在那之前，被借用的值不能修改或移动，所以这个局部变量指向的数据始终有效。
+这个借用持续到代码块结束。在那之前，被借用的值不能修改或移动，所以这个局部变量指向的数据始终有效。写成 `let first = &users[0]` 意思相同。
+
+想改这一部分而不影响原来的值，就复制一份：`let mut first = copy(users[0])`。`let mut` 不写 `copy` 会报错，因为在 Python 里这样改会改到列表里的那一份，而这里不会。
 
 ## 被借用时不能修改
 

@@ -12342,7 +12342,11 @@ impl<'a> Checker<'a> {
                 elem_from(literal_list(self.ty(first)?, first))
                     .ok_or("unsupported list element type in for loop")?,
             )),
-            None => self.ty(expr),
+            // `let word = w`，w 是借来的字符串：复制一份。
+            None => self.ty(expr).map(|ty| match is_text(ty) {
+                true => Type::Owned,
+                false => ty,
+            }),
         }
     }
     /// `for` 走的容器：列表、字典、集合；字符串当成字符的列表。`m.items()` 里的 m 是用户自己的
@@ -12506,6 +12510,8 @@ impl<'a> Checker<'a> {
             if returned || terminated {
                 return Err("unreachable statement after return".into());
             }
+            let rewritten = crate::desugar::statement(self, instruction).transpose()?;
+            let instruction = rewritten.as_ref().unwrap_or(instruction);
             let mut loans = BTreeMap::new();
             match instruction {
                 Instruction::If(condition, yes, no) => {
@@ -12706,7 +12712,6 @@ impl<'a> Checker<'a> {
                     if self.locals.contains_key(local) {
                         return Err(format!("duplicate binding {local}"));
                     }
-                    let expr = &*self.placed(expr)?;
                     self.closures.remove(local);
                     // `let entry = &entries[i]`、`let name = &p.name`：只读借用存进局部变量。从这里到代码块
                     // 结束，被借用的根冻结（不能改、不能移走，与 for 遍历相同）；借用不能返回或存进别处。
@@ -12815,7 +12820,12 @@ impl<'a> Checker<'a> {
                         ));
                     }
                     if ty.is_reference() {
-                        return Err("borrow escape: locals require an owned value".into());
+                        return Err(match expr {
+                            Expr::Variable(name) => format!(
+                                "borrow escape: {name} is borrowed, so a mutable local needs its own copy; write let mut {local} = copy({name})"
+                            ),
+                            _ => "borrow escape: locals require an owned value".into(),
+                        });
                     }
                     self.expr(expr, ty, &mut loans)?;
                     self.locals.insert(

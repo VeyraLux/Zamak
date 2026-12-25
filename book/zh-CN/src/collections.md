@@ -252,7 +252,7 @@ True
 [0, 0, 7]
 ```
 
-和 Python 一样，`len(grid[0])`、`sum(grid[1])`、`7 in grid[1]` 直接读内层的列表。`let row = grid[0]` 会报错，因为它要把这一行从 `grid` 里移走；改成借用：`let row = &grid[0]`。
+和 Python 一样，`len(grid[0])`、`sum(grid[1])`、`7 in grid[1]` 直接读内层的列表。`let row = grid[0]` 给这一行起个名字，不复制；用着 `row` 的时候 `grid` 不能改。想要一份自己能改的，写 `let mut row = copy(grid[0])`。
 
 ## 字典
 

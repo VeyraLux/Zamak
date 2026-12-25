@@ -262,8 +262,8 @@ fn nested_containers() {
     );
     for (body, message) in [
         (
-            "let g: [[i64]] = [[1]]\n    let r = g[0]",
-            "cannot move a list or map out of g[..]",
+            "let g: [[i64]] = [[1]]\n    let mut r = g[0]",
+            "write let mut r = copy(g[0])",
         ),
         (
             "let g: [[[i64]]] = []\n    println(g[0][0][0])",

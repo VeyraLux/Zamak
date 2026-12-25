@@ -80,7 +80,7 @@ Return an owned value instead, such as a copy of the string. Because borrows nev
 
 ## Keep a borrow in a local
 
-To read a part of a value several times, borrow it into a local:
+To read a part of a value several times, give it a name with `let`. The local borrows the part, so nothing is copied or moved:
 
 ```zamak
 struct User:
@@ -89,7 +89,7 @@ struct User:
 
 fn main():
     let users: [User] = [User(name: "Ada", email: "ada@example.com")]
-    let first = &users[0]
+    let first = users[0]
     println(first.name)
     println(first.email)
 ```
@@ -99,7 +99,9 @@ Ada
 ada@example.com
 ```
 
-The borrow lasts until the end of the block. Until then, the borrowed value can't be changed or moved, so the local always points at valid data.
+The borrow lasts until the end of the block. Until then, the borrowed value can't be changed or moved, so the local always points at valid data. Writing `let first = &users[0]` means the same.
+
+To change the part without changing the original, take a copy: `let mut first = copy(users[0])`. A `let mut` without `copy` is an error, because in Python the change would show up in the list, and here it wouldn't.
 
 ## While something is borrowed, it can't change
 

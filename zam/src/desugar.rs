@@ -1,7 +1,7 @@
 //! 要看类型才能改写的 Python 写法。解析器只看得到文字，`pair[0]` 是元组的一项还是列表的一个
 //! 元素，要等类型知道了才分得清。检查器与生成器都从 `rewrite` 拿改写结果，规则只写这一份。
 
-use crate::compiler::{tuple_fields, Expr, Type};
+use crate::compiler::{auto_borrow, copied, tuple_fields, Expr, Instruction, Type};
 
 /// 改写时要问的类型。检查器与生成器各自实现；答不上来（没有这个变量、类型不对）时是 None，
 /// 由后面的检查给出报错。
@@ -63,6 +63,94 @@ pub fn place(path: &str) -> Expr {
 /// 检查器与生成器在看一个表达式之前先问这里：要改写时返回新的写法，不用改时是 None。
 pub fn rewrite(scope: &dyn Scope, expr: &Expr) -> Rewritten {
     tuple_access(scope, expr)
+}
+
+/// 整条语句的改写。检查器与生成器处理每条语句之前都先问一遍。
+pub fn statement(
+    scope: &dyn Scope,
+    instruction: &Instruction,
+) -> Option<Result<Instruction, String>> {
+    match instruction {
+        Instruction::Let(name, mutable, ty, expr) => {
+            let value = let_value(scope, name, *mutable, ty.is_some(), expr)?;
+            Some(value.map(|value| Instruction::Let(name.clone(), *mutable, *ty, value)))
+        }
+        _ => None,
+    }
+}
+
+/// `let row = grid[0]`、`let items = self.items`：右边是列表、字典或结构体，搬不出来，又不是复制。
+/// 不可变的局部变量当成借用（`let row = &grid[0]`）：读到的一样，借用期间也改不了 `grid`，
+/// 所以和 Python 看不出区别。
+fn let_value(
+    scope: &dyn Scope,
+    name: &str,
+    mutable: bool,
+    annotated: bool,
+    expr: &Expr,
+) -> Rewritten {
+    if matches!(
+        expr,
+        Expr::Index(..) | Expr::IndexField(..) | Expr::BorrowIndex(..)
+    ) {
+        if let Some(place) = tuple_access(scope, expr) {
+            return Some(place.map(|place| {
+                match let_value(scope, name, mutable, annotated, &place) {
+                    Some(Ok(value)) => value,
+                    _ => place,
+                }
+            }));
+        }
+    }
+    if name.starts_with('$') {
+        return None;
+    }
+    let stays = |ty: Type| {
+        let owned = ty.borrowable().map_or(ty, |(owned, _)| owned);
+        matches!(owned, Type::Record(_) | Type::List(_) | Type::Map(..)) && !copied(owned)
+    };
+    let borrowed = match expr {
+        Expr::Variable(path) => scope
+            .place_type(path)
+            .is_some_and(|ty| ty.is_reference() && stays(ty)),
+        Expr::Field(root, field) => {
+            scope.place_type(root).is_some_and(Type::is_reference)
+                && scope
+                    .place_type(&format!("{root}.{field}"))
+                    .is_some_and(stays)
+        }
+        Expr::Index(path, _) => scope.element_type(path, "").is_some_and(stays),
+        Expr::IndexField(path, _, field) => scope.element_type(path, field).is_some_and(stays),
+        _ => false,
+    };
+    if !borrowed {
+        return None;
+    }
+    Some(if mutable || annotated {
+        let place = place_text(expr);
+        let mutable = if mutable { "mut " } else { "" };
+        Err(format!(
+            "borrow escape: {place} stays where it is, so {name} needs its own copy; write let {mutable}{name} = copy({place})"
+        ))
+    } else {
+        Ok(auto_borrow(expr).expect("a place"))
+    })
+}
+
+/// 位置在报错里的写法；下标不是数字或变量时写成 `[...]`。
+fn place_text(expr: &Expr) -> String {
+    let index = |index: &Expr| match index {
+        Expr::Int(i) => format!("[{i}]"),
+        Expr::Variable(name) => format!("[{name}]"),
+        _ => "[...]".into(),
+    };
+    match expr {
+        Expr::Variable(name) => name.clone(),
+        Expr::Field(root, field) => format!("{root}.{field}"),
+        Expr::Index(path, at) => format!("{path}{}", index(at)),
+        Expr::IndexField(path, at, field) => format!("{path}{}.{field}", index(at)),
+        _ => "it".into(),
+    }
 }
 
 /// `pair[0]` 就是 `pair.0`：读、借用、在上面调方法，以及 `pairs[i][0]`、`f()[0]`。

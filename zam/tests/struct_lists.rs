@@ -90,7 +90,8 @@ fn struct_lists_work_across_modules() {
 fn checker_rejects_struct_list_misuse() {
     let case = Case::new("struct-lists", "reject");
     for (body, message) in [
-        ("let p = items[0]", "cannot move a struct out of items[..]"),
+        ("let mut p = items[0]", "write let mut p = copy(items[0])"),
+        ("let p = items[0]\n    items.clear()", "borrow conflict"),
         (
             "for it in &items:\n        it.qty = 1",
             "cannot assign immutable value it; it is a shared borrow",

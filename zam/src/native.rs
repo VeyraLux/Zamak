@@ -6277,7 +6277,10 @@ impl<'a> Generator<'a> {
                 elem_from(crate::compiler::literal_list(self.ty(first), first))
                     .expect("checked loop list"),
             ),
-            _ => self.ty(expr),
+            _ => match self.ty(expr) {
+                ty if is_text(ty) => Type::Owned,
+                ty => ty,
+            },
         }
     }
     /// 字符串上的方法改写成 std/string 的调用（检查器已确认存在）。
@@ -8456,14 +8459,9 @@ impl<'a> Generator<'a> {
             if std::mem::take(&mut skip) {
                 continue;
             }
-            // `let x = &pair[0]`：借用的是元组的一项。
-            let borrowed = match instruction {
-                Instruction::Let(name, mutable, ty, expr @ Expr::BorrowIndex(..)) => Some(
-                    Instruction::Let(name.clone(), *mutable, *ty, self.placed(expr).into_owned()),
-                ),
-                _ => None,
-            };
-            let instruction = borrowed.as_ref().unwrap_or(instruction);
+            let rewritten = crate::desugar::statement(self, instruction)
+                .map(|rewritten| rewritten.expect("checked statement"));
+            let instruction = rewritten.as_ref().unwrap_or(instruction);
             if let Some((name, source, kind, nested)) = self.streamed(body, at) {
                 self.stream(name, &source, kind, nested, result_type);
                 skip = true;

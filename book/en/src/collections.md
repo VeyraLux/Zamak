@@ -252,7 +252,7 @@ True
 [0, 0, 7]
 ```
 
-As in Python, `len(grid[0])`, `sum(grid[1])`, and `7 in grid[1]` read an inner list where it is. `let row = grid[0]` is an error, because it would move the row out of `grid`; borrow it with `let row = &grid[0]` instead.
+As in Python, `len(grid[0])`, `sum(grid[1])`, and `7 in grid[1]` read an inner list where it is. `let row = grid[0]` gives the row a name without copying it, and `grid` can't change while `row` is in use. For a row of your own that you can change, write `let mut row = copy(grid[0])`.
 
 ## Maps
 

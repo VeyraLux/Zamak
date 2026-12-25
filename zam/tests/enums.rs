@@ -112,7 +112,6 @@ fn checker_rejects_enum_misuse() {
         ("let t = Point.Origin", "Point is a struct, not an enum"),
         ("match 5:\n        _: println(1)", "match requires an enum value"),
         ("match s:\n        _:\n            s = Shape.Empty", "borrowed by an enclosing for loop"),
-        ("match s:\n        Label(t):\n            let owned = t\n        _: println(1)", "borrow escape"),
         ("println(s.r)", "unknown field r"),
         ("println(s < s)", "only support == and !="),
         ("let a = s\n    match s:\n        _: println(1)", "use after move: s"),

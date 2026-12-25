@@ -928,10 +928,12 @@ fn classify(message: &str) -> (&'static str, &'static str, Option<&'static str>)
             Some("write the type arguments in an annotation, such as let x: Option[i64] = Option.None"),
         )
     } else if message.contains("type mismatch") {
+        // 报错自己写了改法（分号后面那句）时，不再加一句笼统的。
+        let own_advice = message.contains("; ");
         (
             "ZM200",
             "type",
-            Some("match the expression type to the declared type"),
+            (!own_advice).then_some("match the expression type to the declared type"),
         )
     } else if message.contains("would hold no value") {
         (
@@ -1480,7 +1482,8 @@ mod tests {
         ] {
             let d = diagnostic("entry.zm", message);
             assert_eq!(d.code, code, "{message}");
-            assert!(d.suggestion.is_some());
+            // 报错自己写了改法的，不用再加一句。
+            assert!(d.suggestion.is_some() || message.contains("; "), "{message}");
             assert_eq!(d.message, message);
         }
     }

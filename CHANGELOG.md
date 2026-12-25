@@ -24,6 +24,7 @@ and this file is the source for the text of each GitHub release.
 
 ### New
 
+- **`let row = grid[0]` borrows the row.** An immutable `let` of an element, a field of a borrowed struct, or a borrowed parameter used to be an error that asked for `&`. `let mut row = grid[0]` is still an error, and it now shows the `copy(grid[0])` to write.
 - **`t[0]` and `t[-1]` read an item of a tuple**, and so do `rows[i][0]` and `key=fn(p): p[1]`. The index is a plain number, because each item can have its own type. `x in (1, 2)` and `for x in (1, 2):` work too.
 - **A struct is built by position, as a Python dataclass is.** `Point(1, 2)` gives the values to the fields in the order they're declared, and `Point(1, y=2)` names the rest. An error for the wrong number of values lists the fields.
 - **Comprehensions.** `[f(x) for x in xs if x > 0]`, `{k: v for ...}`, and `{x for ...}`, with any number of `for` and `if` parts, build a list, map, or set as in Python. `?` works inside and leaves the function at the first error. As the only argument of a call, a comprehension needs no brackets: `sum(x * x for x in xs)`, `", ".join(str(x) for x in xs)`. They compile to plain loops, with no closure and no intermediate objects (#38).
@@ -477,6 +478,7 @@ this preview.
 
 ### 新增
 
+- **`let row = grid[0]` 借用这一行。** 用不可变的 `let` 接元素、借来的结构体的字段、借用参数，以前会报错让你加 `&`。`let mut row = grid[0]` 仍然报错，并且会写出该用的 `copy(grid[0])`。
 - **`t[0]`、`t[-1]` 取元组的一项**，`rows[i][0]`、`key=fn(p): p[1]` 也一样。下标要直接写数字，因为每一项的类型可以不同。`x in (1, 2)`、`for x in (1, 2):` 也能写了。
 - **结构体可以按位置构造，同 Python 的 dataclass。** `Point(1, 2)` 按声明的顺序把值给各个字段，`Point(1, y=2)` 可以给后面的写出名字。值的个数不对时，报错会列出字段名。
 - **推导式。** `[f(x) for x in xs if x > 0]`、`{k: v for ...}`、`{x for ...}` 同 Python 一样做出列表、字典、集合，`for` 和 `if` 可以有好几个。里面可以写 `?`，遇到第一个错误就离开所在的函数。推导式当唯一的实参时不用写方括号：`sum(x * x for x in xs)`、`", ".join(str(x) for x in xs)`。它们编译成普通循环，没有闭包，也没有中间对象（#38）。

@@ -1,3 +1,6 @@
+mod common;
+
+use common::Case;
 use std::{fs, process::Command};
 
 #[test]
@@ -339,4 +342,35 @@ fn main():
         "expected drop(&p1) when false branch does not move p1:\n{maybe_body}"
     );
     let _ = fs::remove_dir_all(&root);
+}
+
+/// `let row = grid[1]`、`let ys = xs`（借来的参数）、`let rows = self.rows`：搬不出来的值，不可变的
+/// 局部变量借用它，和 Python 看不出区别；要改就得有自己的一份，报错里写出 copy。
+#[test]
+fn an_immutable_let_borrows_what_it_cannot_move() {
+    let case = Case::new("ownership", "let-borrows");
+    let output = case.run("struct Table:\n    rows: [[i64]]\n    fn first(&self) -> i64:\n        let rows = self.rows\n        let row = rows[0]\n        row[0]\nstruct Item:\n    name: string\n    tags: [string]\nfn count(xs: &[i64], name: &string) -> i64:\n    let ys = xs\n    let who = name\n    print(who, ys)\n    len(ys)\nfn main():\n    let mut grid = [[1, 2], [3, 4]]\n    if True:\n        let row = grid[1]\n        print(row, row[0], len(row))\n    grid.append([5])\n    print(Table(grid).first(), count([7, 8], \"n\"))\n    let items = [Item(\"a\", [\"x\"])]\n    let item = items[0]\n    print(item.name, item.tags[0])\n    let pairs = [(\"k\", [1])]\n    let pair = pairs[0]\n    print(pair[0], pair[1])\n");
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout).replace("\r\n", "\n"),
+        "[3, 4] 3 2\nn [7, 8]\n1 2\na x\nk [1]\n"
+    );
+    for (body, message) in [
+        (
+            "let row = grid[1]\n    grid.append([5])\n    print(row)",
+            "borrow conflict",
+        ),
+        ("let mut row = grid[1]", "write let mut row = copy(grid[1])"),
+        ("let row: [i64] = grid[1]", "write let row = copy(grid[1])"),
+    ] {
+        let source = format!("fn main():\n    let mut grid = [[1], [2]]\n    {body}\n");
+        let output = case.run(&source);
+        assert!(!output.status.success(), "accepted {source}");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(stderr.contains(message), "{source}: {stderr}");
+    }
 }
