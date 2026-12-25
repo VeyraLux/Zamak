@@ -175,6 +175,48 @@ pub fn promote(expr: &Expr, left: Type, right: Type) -> Option<Expr> {
     };
     Some(Expr::Binary(op.clone(), Box::new(a), Box::new(b)))
 }
+/// 列表字面量，或者只由字面量拼成的列表（`[0] * n`、`[1] + [2]`）：元素的类型可以跟着另一边、
+/// 跟着标注走，例如 `let xs: [f64] = [0] * n`。
+pub fn literal_sequence(expr: &Expr) -> bool {
+    match expr {
+        Expr::Array(_) => true,
+        Expr::Binary(op, a, b) if op == "+" => literal_sequence(a) && literal_sequence(b),
+        Expr::Binary(op, a, b) if op == "*" => literal_sequence(a) || literal_sequence(b),
+        _ => false,
+    }
+}
+/// `xs + ys`、`xs * n`、`"-" * n` 的类型；两边都不是列表、也不是文本的 `*` 时是 None。两边的类型
+/// 由调用处给（定不出来时是 None），右边只在要用时才算。检查器与生成器共用。
+pub fn joined_type(
+    op: &str,
+    left: &Expr,
+    right: &Expr,
+    left_ty: Option<Type>,
+    right_ty: &dyn Fn() -> Option<Type>,
+) -> Option<Type> {
+    let owned = |ty: Type| ty.borrowable().map_or(ty, |(owned, _)| owned);
+    let list = |ty: Option<Type>| ty.map(owned).filter(|ty| matches!(ty, Type::List(_)));
+    let left_ty = left_ty.map(owned);
+    match op {
+        "+" => match list(left_ty) {
+            Some(ty) if !literal_sequence(left) => Some(ty),
+            None if !literal_sequence(left) => None,
+            // 左边是字面量：右边是现成的列表时以右边为准。
+            found => match list(right_ty()) {
+                Some(ty) if found.is_none() || !literal_sequence(right) => Some(ty),
+                _ => found,
+            },
+        },
+        "*" => match left_ty {
+            Some(Type::Owned | Type::List(_)) => left_ty,
+            Some(Type::Int) | None => right_ty()
+                .map(owned)
+                .filter(|ty| matches!(ty, Type::Owned | Type::List(_))),
+            _ => None,
+        },
+        _ => None,
+    }
+}
 /// `s[i]` 改写成 `string.char_at(&s, i)`。检查器与生成器共用。
 pub fn char_at(path: &str, index: &Expr) -> Expr {
     Expr::Call(
@@ -1303,6 +1345,9 @@ pub fn method_signature(receiver: Type, method: &str) -> Option<(bool, Vec<Type>
             (true, vec![Type::FuncRef(sort_by_type(elem))], Type::Unit)
         }
         (Type::List(elem), "extend") => (true, vec![Type::List(elem)], Type::Unit),
+        (Type::List(elem), crate::desugar::EXTEND) => {
+            (true, vec![Type::ListRef(elem, false)], Type::Unit)
+        }
         // 排序、查找与切片要比较或复制元素，结构体还不行。
         (Type::List(elem), "sort") if elem.comparable() => (true, Vec::new(), Type::Unit),
         (Type::List(elem), "contains") if elem.comparable() => {
@@ -1812,6 +1857,9 @@ impl crate::desugar::Scope for Checker<'_> {
     fn has_method(&self, ty: Type, method: &str) -> bool {
         record_method_with(self.structs, self.functions, ty, method, &[])
             .is_ok_and(|found| found.is_some())
+    }
+    fn immutable(&self, ty: Type) -> bool {
+        immutable(ty, self.structs)
     }
     fn type_name(&self, ty: Type) -> String {
         type_text(ty, self.structs)
@@ -4333,6 +4381,31 @@ pub fn holds_interface(ty: Type, structs: &BTreeMap<String, Struct>) -> bool {
             Type::Map(key, value) | Type::MapRef(key, value, _) => {
                 walk(key.ty(), structs, seen) || walk(value.ty(), structs, seen)
             }
+            _ => false,
+        }
+    }
+    walk(ty, structs, &mut BTreeSet::new())
+}
+
+/// Python 里改不了的值。`[x] * n` 的各项在 Python 里是同一个对象，只有 x 改不了时，才和 Zamak
+/// 各复制一份没有区别。
+pub fn immutable(ty: Type, structs: &BTreeMap<String, Struct>) -> bool {
+    fn walk(ty: Type, structs: &BTreeMap<String, Struct>, seen: &mut BTreeSet<u64>) -> bool {
+        match ty {
+            Type::Int | Type::Float | Type::Bool | Type::Owned | Type::Func(_) => true,
+            Type::Record(id) => match tuple_fields(id) {
+                Some(items) => items.into_iter().all(|item| walk(item, structs, seen)),
+                None => {
+                    !seen.insert(id)
+                        || struct_of(id, structs).is_some_and(|(_, found)| {
+                            !found.variants.is_empty()
+                                && found
+                                    .fields
+                                    .iter()
+                                    .all(|(_, field)| walk(*field, structs, seen))
+                        })
+                }
+            },
             _ => false,
         }
     }
@@ -9564,7 +9637,7 @@ pub fn encode(module: &Module) -> Vec<u8> {
         .map(|(name, constant)| (name, constant.public, &constant.value))
         .collect();
     format!(
-        "ZAM-IR-44\n{declarations:?}\n{constants:?}\n{:?}\n{:?}\n{:?}\n",
+        "ZAM-IR-45\n{declarations:?}\n{constants:?}\n{:?}\n{:?}\n{:?}\n",
         module.type_names, module.imports, module.functions
     )
     .into_bytes()
@@ -11055,6 +11128,130 @@ impl<'a> Checker<'a> {
             Expr::If(_, yes, _) => self.ty(yes),
         }
     }
+    /// 列表的 `xs + ys` 和 `xs * n`：两边只读，得到新的列表。不是列表运算时是 None。
+    fn sequence(
+        &mut self,
+        op: &str,
+        left: &Expr,
+        right: &Expr,
+        expected: Type,
+        loans: &mut BTreeMap<String, Type>,
+    ) -> Result<Option<()>, String> {
+        if op != "+" && op != "*" {
+            return Ok(None);
+        }
+        let types = (self.value_type(left).ok(), self.value_type(right).ok());
+        let is_list = |ty: Option<Type>| matches!(ty, Some(Type::List(_)));
+        if [types.0, types.1]
+            .into_iter()
+            .flatten()
+            .any(|ty| tuple_id(ty).is_some())
+            && !is_list(types.0)
+            && !is_list(types.1)
+        {
+            return Err(format!(
+                "type mismatch: a tuple has a fixed length, so {op} does not work on it; write every item, such as (t[0], t[1], 3), or use a list"
+            ));
+        }
+        let ty = match joined_type(op, left, right, types.0, &|| types.1) {
+            // `1 + xs`：左边不是列表，在下面报错。
+            None if op == "+" && is_list(types.1) => types.1.expect("checked list"),
+            // 只有字面量时跟着标注走：`let xs: [f64] = [0] * n`、`[None] * n`。
+            found if literal_sequence(left) || literal_sequence(right) => match (expected, found) {
+                (Type::List(_), _) => expected,
+                (_, Some(ty)) => ty,
+                _ => return Ok(None),
+            },
+            Some(ty @ Type::List(_)) => ty,
+            _ => return Ok(None),
+        };
+        let Type::List(elem) = ty else {
+            return Ok(None);
+        };
+        self.copyable(ty)?;
+        // 左边借着的时候算右边：右边不能移走或改动它。
+        let mut frame = loans.clone();
+        let sides = [(left, types.0), (right, types.1)];
+        if op == "*" {
+            if is_list(types.0) && is_list(types.1) {
+                return Err("type mismatch: * repeats a list a number of times, but both sides are lists; use a loop to multiply them item by item".into());
+            }
+            if !immutable(elem.ty(), self.structs) {
+                return Err(format!(
+                    "type mismatch: * would put the same {} in the list several times, and in Python changing one would change them all; build each one, such as [[0] * 3 for _ in range(2)]",
+                    type_text(elem.ty(), self.structs)
+                ));
+            }
+        }
+        for (side, found) in sides {
+            if literal_sequence(side) {
+                self.expr(side, ty, &mut frame)?;
+                continue;
+            }
+            let found = match found {
+                Some(found) => found,
+                None => self.value_type(side)?,
+            };
+            if op == "*" && !matches!(found, Type::List(_)) {
+                if found != Type::Int {
+                    return Err(format!(
+                        "type mismatch: * repeats a list a whole number of times, but the other side is {}",
+                        type_text(found, self.structs)
+                    ));
+                }
+                self.expr(side, Type::Int, &mut frame)?;
+                continue;
+            }
+            if !matches!(found, Type::List(_)) {
+                return Err(format!(
+                    "type mismatch: + joins two lists, but one side is {}; to add one item, write xs + [x] or xs.append(x)",
+                    type_text(found, self.structs)
+                ));
+            }
+            if found != ty {
+                return Err(
+                    if is_list(types.0) && is_list(types.1) && op == "+" && types.0 != types.1 {
+                        format!(
+                        "type mismatch: + joins two lists of the same type; the left is {} and the right is {}",
+                        type_text(types.0.expect("checked list"), self.structs),
+                        type_text(types.1.expect("checked list"), self.structs)
+                    )
+                    } else {
+                        self.mismatch(found, ty)
+                    },
+                );
+            }
+            let shared = borrow_of(ty, false).unwrap_or(ty);
+            let place = self.placed(side)?.into_owned();
+            match auto_borrow(&place) {
+                Some(borrow) => self.expr(&borrow, shared, &mut frame)?,
+                None if matches!(place, Expr::Borrow(..) | Expr::BorrowIndex(..)) => {
+                    self.expr(&place, shared, &mut frame)?;
+                }
+                None => self.expr(side, ty, &mut frame)?,
+            }
+        }
+        if expected != ty {
+            return Err(self.mismatch(ty, expected));
+        }
+        Ok(Some(()))
+    }
+    /// 复制得了吗：接口值里装的可能复制不了，C 句柄复制了会关两次。
+    fn copyable(&self, ty: Type) -> Result<(), String> {
+        if holds_interface(ty, self.structs) {
+            return Err(
+                "an interface value cannot be copied: the value inside may not be copyable; pass it as &value to share it"
+                    .into(),
+            );
+        }
+        if holds_handle(ty, self.structs) {
+            return Err(
+                "a C handle cannot be copied: two copies would close it twice; pass it as &value to share it"
+                    .into(),
+            );
+        }
+        Ok(())
+    }
     /// 二元运算两边一个是 i64、一个是 f64 时的报错：没有隐式转换。
     fn mixed(&self, op: &str, left: &Expr, right: &Expr) -> Option<String> {
         let types = (self.ty(left).ok()?, self.ty(right).ok()?);
@@ -11694,6 +11891,9 @@ impl<'a> Checker<'a> {
                 if let Some(call) = self.overloaded(op, left, right) {
                     return self.expr(&call, expected, loans);
                 }
+                if self.sequence(op, left, right, expected, loans)?.is_some() {
+                    return Ok(());
+                }
                 // 左边自己看不出类型时（`Option.None == x`）不在这里报错，后面按另一边的类型检查。
                 let left_ty = self.value_type(left).ok();
                 // 结构体可以自己定义运算符：报错里说出要定义的方法名。
@@ -11779,6 +11979,17 @@ impl<'a> Checker<'a> {
                 }
                 if let Some(error) = self.mixed(op, left, right) {
                     return Err(error);
+                }
+                if matches!(op.as_str(), "-" | "/" | "//" | "%") {
+                    for side in [left, right] {
+                        let found = self.value_type(side)?;
+                        if matches!(found, Type::Owned | Type::List(_) | Type::Map(..)) {
+                            return Err(format!(
+                                "type mismatch: {op} needs numbers, but one side is {}",
+                                type_text(found, self.structs)
+                            ));
+                        }
+                    }
                 }
                 let ty = self.ty(expr)?;
                 if expected != ty {
@@ -12040,18 +12251,7 @@ impl<'a> Checker<'a> {
                     );
                 };
                 let ty = self.value_type(arg)?;
-                if holds_interface(ty, self.structs) {
-                    return Err(
-                        "an interface value cannot be copied: the value inside may not be copyable; pass it as &value to share it"
-                            .into(),
-                    );
-                }
-                if holds_handle(ty, self.structs) {
-                    return Err(
-                        "a C handle cannot be copied: two copies would close it twice; pass it as &value to share it"
-                            .into(),
-                    );
-                }
+                self.copyable(ty)?;
                 match ty {
                     Type::Owned | Type::Record(_) | Type::List(_) | Type::Map(_, _) => {}
                     Type::Int | Type::Float | Type::Bool
@@ -12335,6 +12535,10 @@ impl<'a> Checker<'a> {
         }
         if !matches!(op, "+" | "-" | "*" | "/" | "//" | "%") {
             return Ok(Type::Bool);
+        }
+        let known = left_ty.clone().ok();
+        if let Some(ty) = joined_type(op, left, right, known, &|| right_ty().ok()) {
+            return Ok(ty);
         }
         let left_ty = left_ty?;
         if op == "+" && is_text(left_ty) {

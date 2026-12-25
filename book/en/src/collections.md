@@ -70,9 +70,38 @@ fn main():
 | `xs.insert(i, v)` | Inserts `v` at position `i`. |
 | `xs.pop()`, `xs.pop(i)` | Removes and returns the last element, or the element at `i`. |
 | `xs.remove(x)` | Removes the first element equal to `x`. It's an error if there's none. |
-| `xs.extend(ys)` | Moves all of `ys` to the end. |
+| `xs.extend(ys)`, `xs += ys` | Adds all of `ys` at the end. |
 | `xs.reverse()`, `xs.clear()`, `xs.swap(i, j)` | Reverse, empty, and swap in place. |
 | `xs.copy()` | Returns a copy. Changing the copy leaves `xs` as it was. |
+
+### Join and repeat
+
+`+` joins two lists into a new one, and `*` repeats a list, as in Python:
+
+```zamak
+fn main():
+    let first = [1, 2]
+    let second = [3]
+    println(first + second + [4])
+    println([0] * 5)
+    let mut all = ["a"]
+    let more = ["b", "c"]
+    all += more
+    println(all, more)
+    let grid = [[0] * 3 for _ in range(2)]
+    println(grid)
+```
+
+```text
+[1, 2, 3, 4]
+[0, 0, 0, 0, 0]
+['a', 'b', 'c'] ['b', 'c']
+[[0, 0, 0], [0, 0, 0]]
+```
+
+- The new list has its own elements. Changing one leaves the original lists as they were.
+- `all += more` makes `all` longer in place, and so does `all.extend(more)`. When the elements are numbers, strings, or tuples of them, you can keep using `more`. Elements that can change, such as structs and lists, move out of `more`; to keep it, write `all += copy(more)`.
+- `[[0] * 3] * 2` is an error. In Python it puts the same row in the list twice, so changing one row changes both.
 
 ### Search, sort, and summarize
 

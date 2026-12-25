@@ -70,9 +70,38 @@ fn main():
 | `xs.insert(i, v)` | 在位置 `i` 插入 `v`。 |
 | `xs.pop()`、`xs.pop(i)` | 移除并返回最后一个元素，或位置 `i` 的元素。 |
 | `xs.remove(x)` | 删掉第一个等于 `x` 的元素；没有时是运行时错误。 |
-| `xs.extend(ys)` | 把 `ys` 全部移到末尾。 |
+| `xs.extend(ys)`、`xs += ys` | 把 `ys` 的元素全部加到末尾。 |
 | `xs.reverse()`、`xs.clear()`、`xs.swap(i, j)` | 就地反转、清空、交换。 |
 | `xs.copy()` | 返回一份副本。改副本不影响 `xs`。 |
+
+### 拼接与重复
+
+`+` 把两个列表接成一个新列表，`*` 把列表重复几次，同 Python：
+
+```zamak
+fn main():
+    let first = [1, 2]
+    let second = [3]
+    println(first + second + [4])
+    println([0] * 5)
+    let mut all = ["a"]
+    let more = ["b", "c"]
+    all += more
+    println(all, more)
+    let grid = [[0] * 3 for _ in range(2)]
+    println(grid)
+```
+
+```text
+[1, 2, 3, 4]
+[0, 0, 0, 0, 0]
+['a', 'b', 'c'] ['b', 'c']
+[[0, 0, 0], [0, 0, 0]]
+```
+
+- 新列表的元素是自己的一份，改它不影响原来的列表。
+- `all += more` 原地加长 `all`，`all.extend(more)` 也一样。元素是数字、字符串或由它们组成的元组时，`more` 照样能用；元素改得了时（结构体、列表），它们会从 `more` 里移走，要留着就写 `all += copy(more)`。
+- `[[0] * 3] * 2` 会报错：在 Python 里它把同一行放进列表两次，改一行两行都变。
 
 ### 查找、排序与统计
 

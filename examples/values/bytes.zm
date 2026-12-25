@@ -44,7 +44,7 @@ fn main() -> !string:
     let mut joined: bytes = []
 
     for chunk in chunks:
-        joined.extend(copy(chunk))
+        joined += chunk
 
     println(joined)
     println(sum(b"\x01\x02\x03"))

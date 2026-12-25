@@ -11,7 +11,7 @@ struct Totals:
     bytes: i64
 
 fn walk(dir: &string, depth: i64, totals: &mut Totals) -> !string:
-    let indent = string.repeat("  ", depth)
+    let indent = "  " * depth
     let names = fs.list(dir)?
 
     for name in names:

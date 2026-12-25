@@ -24,6 +24,7 @@ and this file is the source for the text of each GitHub release.
 
 ### New
 
+- **`+` joins lists, and `*` repeats lists and strings:** `xs + ys`, `[0] * n`, `"-" * 20`, `qsort(left) + [pivot] + qsort(right)`. `xs += ys` makes `xs` longer in place, and it and `xs.extend(ys)` leave `ys` usable when the elements are numbers, strings, or tuples of them; `extend` used to move `ys` every time. `[[0] * w] * h` is an error that asks for `[[0] * w for _ in range(h)]`, because in Python every row would be the same list.
 - **Slices take a step:** `xs[::2]`, `s[::-1]`, `xs[8:2:-2]`, with Python's rules for negative steps and out-of-range bounds. Slices also work on an element, such as `grid[0][1:]`, and on literals: `"abc"[::-1]`, `["no", "yes"][n]`. A step of 0 stops the program.
 - **`let row = grid[0]` borrows the row.** An immutable `let` of an element, a field of a borrowed struct, or a borrowed parameter used to be an error that asked for `&`. `let mut row = grid[0]` is still an error, and it now shows the `copy(grid[0])` to write.
 - **`None`, `x is None`, and `x is not None`**, as in Python, for `Option` values. `return None` and `let mut best: Option[i64] = None` work.
@@ -483,6 +484,7 @@ this preview.
 
 ### 新增
 
+- **`+` 拼接列表，`*` 重复列表和字符串：** `xs + ys`、`[0] * n`、`"-" * 20`、`qsort(left) + [pivot] + qsort(right)`。`xs += ys` 原地加长 `xs`；元素是数字、字符串或由它们组成的元组时，它和 `xs.extend(ys)` 之后 `ys` 照样能用，以前 `extend` 一律把 `ys` 移走。`[[0] * w] * h` 会报错，让你写 `[[0] * w for _ in range(h)]`，因为在 Python 里每一行都是同一个列表。
 - **切片可以写步长：** `xs[::2]`、`s[::-1]`、`xs[8:2:-2]`，负步长和越界的规则同 Python。元素也能切，例如 `grid[0][1:]`；字面量后面可以直接写下标：`"abc"[::-1]`、`["no", "yes"][n]`。步长为 0 时程序停下。
 - **`let row = grid[0]` 借用这一行。** 用不可变的 `let` 接元素、借来的结构体的字段、借用参数，以前会报错让你加 `&`。`let mut row = grid[0]` 仍然报错，并且会写出该用的 `copy(grid[0])`。
 - **`None`、`x is None`、`x is not None`**，同 Python，用于 `Option`。`return None`、`let mut best: Option[i64] = None` 都可以写。

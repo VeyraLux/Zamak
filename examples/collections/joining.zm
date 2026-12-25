@@ -1,0 +1,34 @@
+# 列表和字符串的 +、*，同 Python：+ 接起来，* 重复几次。原来的列表不变，+= 是原地加长。
+fn quicksort(xs: &[i64]) -> [i64]:
+    if len(xs) <= 1:
+        return xs[:]
+
+    let pivot = xs[0]
+    let small = [x for x in xs[1:] if x < pivot]
+    let large = [x for x in xs[1:] if x >= pivot]
+    quicksort(small) + [pivot] + quicksort(large)
+
+fn main():
+    print(quicksort([3, 6, 1, 8, 2, 9, 2]))
+
+    let n = 5
+    let mut ways = [0] * (n + 1)
+    ways[0] = 1
+
+    for coin in [1, 2]:
+        for i in range(coin, n + 1):
+            ways[i] += ways[i - coin]
+
+    print(ways)
+
+    let mut names = ["Ada"]
+    let more = ["Bob", "Cy"]
+    names += more
+    names += ["Di"]
+    print(names, more)
+
+    let title = "Report"
+    print(title + "\n" + "=" * len(title))
+
+    for i in range(1, 4):
+        print(" " * (3 - i) + "*" * (2 * i - 1))

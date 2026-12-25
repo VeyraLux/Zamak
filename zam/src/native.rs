@@ -5818,6 +5818,32 @@ fn list_extra(elem: Elem, name: &str) -> String {
 ",
             copy("x")
         ),
+        // `xs + ys`、`xs += ys`：把另一个列表的元素各复制一份接在后面。先记下长度，自己接自己也对；
+        // 容量按倍数长，循环里反复 `+=` 不会每次都重新分配。
+        "extendby" => format!(
+            "static void extendby{l}({l} *l, {l} *o) {{
+    size_t i, n = o->len;
+    if (n > SIZE_MAX - l->len) list_alloc_failed();
+    if (l->len + n > l->cap) reserve{l}(l, l->len + n < l->cap * 2 ? l->cap * 2 : l->len + n);
+    for (i = 0; i < n; i++) {{ {t} *x = &o->data[i]; l->data[l->len++] = {}; }}
+}}
+",
+            copy("x")
+        ),
+        // `xs * n`：次数小于 1 得到空列表。
+        "repeat" => format!(
+            "static {l} repeat{l}({l} *l, int64_t times) {{
+    {l} out = {{0}};
+    int64_t k; size_t i;
+    if (times <= 0 || !l->len) return out;
+    if ((uint64_t)times > SIZE_MAX / l->len) list_alloc_failed();
+    reserve{l}(&out, l->len * (size_t)times);
+    for (k = 0; k < times; k++) for (i = 0; i < l->len; i++) {{ {t} *x = &l->data[i]; out.data[out.len++] = {}; }}
+    return out;
+}}
+",
+            copy("x")
+        ),
         _ => unreachable!("list function"),
     }
 }
@@ -5924,6 +5950,9 @@ impl crate::desugar::Scope for Generator<'_> {
             &[],
         )
         .is_ok_and(|found| found.is_some())
+    }
+    fn immutable(&self, ty: Type) -> bool {
+        crate::compiler::immutable(ty, &self.module.structs)
     }
     fn type_name(&self, _: Type) -> String {
         String::new()
@@ -6581,17 +6610,11 @@ impl<'a> Generator<'a> {
         }
         if let Expr::Binary(op, item, other) = expr {
             if op != "in" && op != "not in" {
-                // 构造（`Option.None`）要按另一边定类型，不是数字运算。
-                let constructor = |e: &Expr| matches!(e, Expr::Record(..) | Expr::Variant(..));
-                if op == "&&"
-                    || op == "||"
-                    || bitwise(op)
-                    || constructor(item)
-                    || constructor(other)
-                {
+                if op == "&&" || op == "||" || bitwise(op) {
                     return None;
                 }
-                return promote(expr, self.ty(item), self.ty(other));
+                // 自己看不出类型的（`Option.None`、`[None] * 2`）按另一边定类型，不是数字运算。
+                return promote(expr, self.known_type(item)?, self.known_type(other)?);
             }
             return membership(expr, is_text(self.ty(item)));
         }
@@ -7007,8 +7030,74 @@ impl<'a> Generator<'a> {
             _ => self.expr(index),
         }
     }
+    /// 列表的 `xs + ys`、`xs * n`，见检查器的 `sequence`。`ty` 是结果的类型：字面量的元素按它生成。
+    fn sequence(&mut self, expr: &Expr, ty: Type) -> Option<String> {
+        let (Expr::Binary(op, left, right), Type::List(elem)) = (expr, ty) else {
+            return None;
+        };
+        if op != "+" && op != "*" {
+            return None;
+        }
+        // 结构体的 `__add__`、`__rmul__` 也可以返回列表。
+        let record = |side: &Expr| {
+            !crate::compiler::literal_sequence(side)
+                && matches!(self.known_type(side), Some(Type::Record(_)))
+        };
+        if record(left) || record(right) {
+            return None;
+        }
+        let l = list_suffix(elem);
+        if op == "*" {
+            // 两边按写的先后求值。
+            let count = |g: &Self, side: &Expr| {
+                !crate::compiler::literal_sequence(side) && g.known_type(side) == Some(Type::Int)
+            };
+            let (list, times) = if count(self, left) {
+                let times = self.expr(left);
+                (self.list_operand(right, ty).0, times)
+            } else {
+                let list = self.list_operand(left, ty).0;
+                (list, self.expr(right))
+            };
+            self.extra(elem, "repeat");
+            let value = self.scalar(&format!("repeat{l}({list}, {times})"), ty);
+            self.owners.push((value.clone(), ty));
+            return Some(value);
+        }
+        let (a, reuse) = self.list_operand(left, ty);
+        let (b, _) = self.list_operand(right, ty);
+        self.extra(elem, "extendby");
+        // 左边是刚算出来的列表：接在它后面，`a + b + c` 不用把前面的再复制一遍。
+        if reuse {
+            self.code.push_str(&format!("extendby{l}({a}, {b});\n"));
+            return Some(a.trim_start_matches('&').to_owned());
+        }
+        let value = self.scalar("{0}", ty);
+        self.owners.push((value.clone(), ty));
+        self.code.push_str(&format!(
+            "reserve{l}(&{value}, ({a})->len + ({b})->len);\nextendby{l}(&{value}, {a});\nextendby{l}(&{value}, {b});\n"
+        ));
+        Some(value)
+    }
+    /// 列表运算的一边：（指针, 是不是刚算出来、可以直接改的临时列表）。
+    fn list_operand(&mut self, side: &Expr, ty: Type) -> (String, bool) {
+        let place = {
+            let placed = self.placed(side);
+            auto_borrow(&placed).is_some()
+                || matches!(&*placed, Expr::Borrow(..) | Expr::BorrowIndex(..))
+        };
+        if place {
+            return (self.operand(side), false);
+        }
+        let value = self.expr_as(side, ty);
+        let temporary = self.owners.iter().any(|(name, _)| *name == value);
+        (format!("&{value}"), temporary)
+    }
     /// 按目标类型生成值：列表字面量只有知道目标类型才能和定长数组区分开。
     fn expr_as(&mut self, expr: &Expr, ty: Type) -> String {
+        if let Some(value) = self.sequence(expr, ty) {
+            return value;
+        }
         // 要的是纯数据的值、给的是它的借用（`&Date` 参数）：复制一份，和数字一样。
         if let (Type::Record(id), Expr::Variable(name)) = (ty, expr) {
             if by_value(ty)
@@ -7258,6 +7347,14 @@ impl<'a> Generator<'a> {
         if let Expr::Unary('b', value) = expr {
             if self.known_type(value) == Some(Type::Bool) {
                 return self.expr(value);
+            }
+        }
+        if let Expr::Binary(op, _, _) = expr {
+            if op == "+" || op == "*" {
+                let ty = self.ty(expr);
+                if let Some(value) = self.sequence(expr, ty) {
+                    return value;
+                }
             }
         }
         if let Some(call) = self.string_call(expr) {
@@ -8180,6 +8277,9 @@ impl<'a> Generator<'a> {
         if let (Type::List(elem), "$stride") = (container, method) {
             self.extra(elem, "stride");
         }
+        if let (Type::List(elem), crate::desugar::EXTEND) = (container, method) {
+            self.extra(elem, "extendby");
+        }
         // 元组列表的 sort、sorted、min、max 按项比较（tuple_list_helpers）。
         if let (Type::List(Elem::Record(id)), "sort" | "sorted" | "min" | "max") =
             (container, method)
@@ -8202,6 +8302,7 @@ impl<'a> Generator<'a> {
             "$at" => "valat",
             "$put" => "put",
             "$stride" => "stride",
+            crate::desugar::EXTEND => "extendby",
             crate::compiler::SWAP => "swap",
             other => other,
         };
@@ -8245,6 +8346,19 @@ impl<'a> Generator<'a> {
     fn known_type(&self, expr: &Expr) -> Option<Type> {
         match expr {
             Expr::Record(..) | Expr::Variant(..) => self.constructed(expr).map(Type::Record),
+            // `[None]`、`[None] * 3`：元素自己看不出类型，列表也看不出。
+            Expr::Array(items) if !items.is_empty() => {
+                self.known_type(&items[0])?;
+                Some(self.value_type(expr))
+            }
+            Expr::Binary(_, left, right) if crate::compiler::literal_sequence(expr) => {
+                for side in [left, right] {
+                    if crate::compiler::literal_sequence(side) {
+                        self.known_type(side)?;
+                    }
+                }
+                Some(self.value_type(expr))
+            }
             _ => Some(self.value_type(expr)),
         }
     }
@@ -8436,6 +8550,9 @@ impl<'a> Generator<'a> {
         }
         if !matches!(op, "+" | "-" | "*" | "/" | "//" | "%") {
             return Type::Bool;
+        }
+        if let Some(ty) = crate::compiler::joined_type(op, left, right, left_ty, &right_ty) {
+            return ty;
         }
         let left_ty = left_ty.unwrap_or_else(|| self.ty(left));
         if op == "+" && is_text(left_ty) {

@@ -39,8 +39,8 @@ From the loosest to the tightest binding. Operators on the same row group from l
 | `^` | Bitwise exclusive or |
 | `&` | Bitwise and |
 | `<<`, `>>` | Shifts |
-| `+`, `-` | Addition and subtraction |
-| `*`, `/`, `//`, `%` | Multiplication and division |
+| `+`, `-` | Addition and subtraction; `+` also joins strings and lists |
+| `*`, `/`, `//`, `%` | Multiplication and division; `*` also repeats strings and lists |
 | `-x`, `~x` | Negation and bitwise not |
 | `**` | Power |
 | `x[i]`, `x[a:b]`, `x[a:b:step]`, `x.f`, `f(...)`, `x?` | Index, slice, field, call, error propagation |

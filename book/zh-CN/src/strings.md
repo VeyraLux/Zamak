@@ -242,7 +242,7 @@ fn main():
     println(text.contains("World"))
     println(text.strip().startswith("Hello"))
     println(text.find("World"))
-    println("ab".repeat(3))
+    println("ab" * 3)
 ```
 
 ```text

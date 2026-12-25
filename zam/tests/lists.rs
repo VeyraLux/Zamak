@@ -984,8 +984,8 @@ fn main():
     );
 }
 
-/// `xs[a:b:step]`、`s[::-1]`、`grid[i][a:b]` 和字面量后面的下标，结果同 Python（期望值用 CPython 3.11 跑
-/// 出来核对过）。步长为 0 时停下程序。
+/// `xs[a:b:step]`、`s[::-1]`、`grid[i][a:b]` 和字面量后面的下标，输出和 CPython 逐字核对过。只有最后
+/// 一行不同：切片里的列表是各自一份，在 Python 里和原来的共用。步长为 0 时停下程序。
 #[test]
 fn slices_take_a_step() {
     let case = Case::new("lists", "stride");
@@ -1035,6 +1035,130 @@ fn main():
         ("print([1][])", "expected an index or a slice inside [ ]"),
     ] {
         let source = format!("fn main():\n    {body}\n");
+        rejected(&case.run(&source), message, &source);
+    }
+}
+
+/// `xs + ys`、`xs * n`、`"-" * n` 和 `+=`，输出和 CPython 逐字核对过。只有 `zeros` 不同：标注成 `[f64]`，
+/// 所以是 `[0.0, 0.0]`。
+#[test]
+fn lists_join_and_repeat() {
+    let case = Case::new("lists", "join");
+    let output = case.run(include_str!("../../examples/collections/joining.zm"));
+    assert_eq!(
+        stdout(&output),
+        "[1, 2, 2, 3, 6, 8, 9]\n[1, 1, 2, 2, 3, 3]\n['Ada', 'Bob', 'Cy', 'Di'] ['Bob', 'Cy']\nReport\n======\n  *\n ***\n*****\n"
+    );
+    let output = case.run(
+        r#"
+struct Bag:
+    items: [string]
+    n: i64
+
+struct V:
+    x: i64
+    fn __rmul__(&self, k: i64) -> V: V(self.x * k)
+
+fn note(n: i64) -> [i64]:
+    print("note", n)
+    [n]
+
+fn grow(xs: &mut [i64], ys: &[i64]):
+    xs += ys
+    xs.extend(ys)
+
+fn main():
+    let a = [1, 2]
+    let b = [3]
+    print(a + b + a, [0] + a, a + [], [] + a, len(a + b), (a + b)[0], a + [3] == [1, 2, 3])
+    print([[1]] + [[2], [3]], [(1, "x")] * 2, 2 * a, a * 0, [1] * -1, [True] * 2, b"ab" + b"c" * 2)
+    let n = 2
+    let zeros: [f64] = [0] * n
+    let mut slots: [Option[i64]] = [None] * n
+    slots[1] = 5
+    print(zeros, slots[0] is None, slots[1] is None, slots == [None] * 2)
+    print(note(1) + note(2))
+    print(3 * V(2), 2 * "ab", "x" * -1 + "|", f"{'-' * 3}>")
+    let mut bag = Bag(["p"], 2)
+    let other = Bag(["q"], 1)
+    bag.items += other.items * bag.n
+    bag.items += bag.items
+    print(bag, other)
+    let mut rows = [[1], [2]]
+    rows[0] += rows[1]
+    rows[1] += rows[1]
+    rows[0].extend(rows[1])
+    rows += [[9]]
+    print(rows)
+    let mut xs = [1]
+    grow(&mut xs, [2, 3])
+    xs += xs[:2]
+    xs *= 2
+    print(xs, sum(x for x in xs + a))
+"#,
+    );
+    assert_eq!(
+        stdout(&output),
+        "[1, 2, 3, 1, 2] [0, 1, 2] [1, 2] [1, 2] 3 1 True\n[[1], [2], [3]] [(1, 'x'), (1, 'x')] [1, 2, 1, 2] [] [] [True, True] b'abcc'\n[0.0, 0.0] True False False\nnote 1\nnote 2\n[1, 2]\nV(x=6) abab | --->\nBag(items=['p', 'q', 'q', 'p', 'q', 'q'], n=2) Bag(items=['q'], n=1)\n[[1, 2, 2, 2], [2, 2], [9]]\n[1, 2, 3, 2, 3, 1, 2, 1, 2, 3, 2, 3, 1, 2] 31\n"
+    );
+    for (body, message) in [
+        (
+            "print([1] + 2)",
+            "to add one item, write xs + [x] or xs.append(x)",
+        ),
+        ("print(2 + [1])", "+ joins two lists, but one side is i64"),
+        (
+            "let a = [1]\n    let b = [\"x\"]\n    print(a + b)",
+            "the left is [i64] and the right is [string]",
+        ),
+        (
+            "print([0] * 1.5)",
+            "* repeats a list a whole number of times, but the other side is f64",
+        ),
+        (
+            "print(\"a\" * 1.5)",
+            "* repeats a string a whole number of times, but the other side is f64",
+        ),
+        ("print([1] - [1])", "- needs numbers, but one side is [i64]"),
+        (
+            "print((1, 2) + (3,))",
+            "a tuple has a fixed length, so + does not work on it",
+        ),
+        // 在 Python 里每一行是同一个列表，改一行就全变：不能悄悄变成各自一份。
+        (
+            "let grid = [[0] * 3] * 2\n    print(grid)",
+            "build each one, such as [[0] * 3 for _ in range(2)]",
+        ),
+        // 元素改得了时 `+=` 把右边移走，不悄悄复制。
+        (
+            "let mut a = [[1]]\n    let b = [[2]]\n    a += b\n    print(b)",
+            "use after move: b",
+        ),
+        (
+            "let a = [1]\n    a += [2]\n    print(a)",
+            "cannot mutably borrow immutable value a",
+        ),
+    ] {
+        let source = format!("fn main():\n    {body}\n");
+        rejected(&case.run(&source), message, &source);
+    }
+}
+
+/// 左边还借着的时候，右边的调用不能移走或加长它：否则拼接时读的是已经释放的内存。
+#[test]
+fn joining_keeps_the_left_side_borrowed() {
+    let case = Case::new("lists", "join-borrow");
+    for (body, message) in [
+        (
+            "let xs = [1]\n    print(xs + eat(xs))",
+            "cannot move xs during a borrow",
+        ),
+        (
+            "let mut g = [[1]]\n    print(g[0] + grow(&mut g))",
+            "borrow conflict: g",
+        ),
+    ] {
+        let source = format!("fn eat(xs: [i64]) -> [i64]: xs\n\nfn grow(g: &mut [[i64]]) -> [i64]:\n    g.append([0])\n    [1]\n\nfn main():\n    {body}\n");
         rejected(&case.run(&source), message, &source);
     }
 }

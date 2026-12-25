@@ -2,8 +2,8 @@
 //! 元素，要等类型知道了才分得清。检查器与生成器都从 `rewrite` 拿改写结果，规则只写这一份。
 
 use crate::compiler::{
-    auto_borrow, copied, copy_of, option_inner, tuple_fields, Collect, Expr, Instruction, Type,
-    EMIT, NO_POSITION, SWAP,
+    auto_borrow, copied, copy_of, literal_sequence, option_inner, tuple_fields, Collect, Expr,
+    Instruction, Type, EMIT, NO_POSITION, SWAP,
 };
 
 /// 改写时要问的类型。检查器与生成器各自实现；答不上来（没有这个变量、类型不对）时是 None，
@@ -19,9 +19,14 @@ pub trait Scope {
     fn bound(&self, name: &str) -> bool;
     /// 结构体有没有这个不带参数的方法。
     fn has_method(&self, ty: Type, method: &str) -> bool;
+    /// Python 里改不了的值：数字、字符串、由它们组成的元组和枚举。
+    fn immutable(&self, ty: Type) -> bool;
     /// 类型在报错里的写法。
     fn type_name(&self, ty: Type) -> String;
 }
+
+/// `xs.extend(ys)`、`xs += ys`，ys 是现成的列表：复制它的元素，ys 照样能用，同 Python。
+pub const EXTEND: &str = "$extend";
 
 type Rewritten = Option<Result<Expr, String>>;
 
@@ -76,12 +81,22 @@ pub fn rewrite(scope: &dyn Scope, expr: &Expr) -> Rewritten {
         Expr::Binary(op, left, right) if op == "&&" || op == "||" => {
             choice(scope, op == "||", left, right)
         }
+        Expr::Binary(op, left, right)
+            if op == "*" && !literal_sequence(left) && !literal_sequence(right) =>
+        {
+            repeated(scope, left, right)
+        }
         Expr::Method(_, method, _)
         | Expr::ElementMethod(_, _, _, method, _)
         | Expr::Chain(_, method, _)
             if method == IS_NONE || method == IS_SOME =>
         {
             compared_to_none(scope, expr)
+        }
+        Expr::Method(_, method, _) | Expr::ElementMethod(_, _, _, method, _)
+            if method == "extend" =>
+        {
+            tuple_access(scope, expr).or_else(|| extend_call(scope, expr))
         }
         Expr::Method(_, method, _)
         | Expr::ElementMethod(_, _, _, method, _)
@@ -91,6 +106,130 @@ pub fn rewrite(scope: &dyn Scope, expr: &Expr) -> Rewritten {
             tuple_access(scope, expr).or_else(|| unsliced(scope, expr, method).map(Err))
         }
         _ => tuple_access(scope, expr),
+    }
+}
+
+/// 变量、字段、元素写成只读借用；别的表达式是 None。
+fn borrowed_place(scope: &dyn Scope, expr: &Expr) -> Option<Expr> {
+    let placed = match tuple_access(scope, expr) {
+        Some(place) => place.ok()?,
+        None => expr.clone(),
+    };
+    match placed {
+        Expr::Borrow(_, false) | Expr::BorrowIndex(_, _, _, false) => Some(placed),
+        placed => auto_borrow(&placed),
+    }
+}
+
+/// `xs.extend(ys)`、`xs += ys` 的 ys 是同类型的现成列表，元素又都是改不了的值（数字、字符串、
+/// 由它们组成的元组）：返回 ys 的借用，复制元素，看不出和 Python 的区别。元素改得了（结构体、列表）
+/// 时是 None：Python 里两个列表会共用这些元素，所以照原样按值移动，之后再用 ys 会报错。
+fn shared_items(scope: &dyn Scope, list: Type, added: &Expr) -> Option<Expr> {
+    let owned = list.borrowable().map_or(list, |(owned, _)| owned);
+    let Type::List(elem) = owned else {
+        return None;
+    };
+    let place = borrowed_place(scope, added)?;
+    (scope.owned_type(added) == Some(owned) && scope.immutable(elem.ty())).then_some(place)
+}
+
+/// `xs += ys`（和 `xs = xs + ys`，两种写法解析出来一样）：原地加长，不重新做一个列表。
+fn added_in_place(scope: &dyn Scope, instruction: &Instruction) -> Option<Instruction> {
+    let (Instruction::Assign(_, value)
+    | Instruction::AssignField(_, _, value)
+    | Instruction::AssignIndex(_, _, value)
+    | Instruction::AssignIndexField(_, _, _, value)) = instruction
+    else {
+        return None;
+    };
+    let Expr::Binary(op, left, added) = value else {
+        return None;
+    };
+    if op != "+" {
+        return None;
+    }
+    let same = |a: &Expr, b: &Expr| format!("{a:?}") == format!("{b:?}");
+    let list = match (instruction, &**left) {
+        (Instruction::Assign(name, _), Expr::Variable(other)) if name == other => {
+            scope.place_type(name)?
+        }
+        (Instruction::AssignField(local, field, _), Expr::Field(other, inner))
+            if local == other && field == inner =>
+        {
+            scope.place_type(&join(local, field))?
+        }
+        (Instruction::AssignIndex(path, index, _), Expr::Index(other, inner))
+            if path == other && same(index, inner) =>
+        {
+            scope.element_type(path, "")?
+        }
+        (
+            Instruction::AssignIndexField(path, index, field, _),
+            Expr::IndexField(other, inner, name),
+        ) if path == other && field == name && same(index, inner) => {
+            scope.element_type(path, field)?
+        }
+        _ => return None,
+    };
+    let owned = list.borrowable().map_or(list, |(owned, _)| owned);
+    if !matches!(owned, Type::List(_)) {
+        return None;
+    }
+    let (method, arg) = match &**added {
+        Expr::Array(items) if items.len() == 1 => ("push", items[0].clone()),
+        added if literal_sequence(added) => ("extend", added.clone()),
+        added => match shared_items(scope, list, added) {
+            Some(place) => (EXTEND, place),
+            None if scope.owned_type(added) == Some(owned) => ("extend", added.clone()),
+            None => return None,
+        },
+    };
+    Some(Instruction::Call(call_on(left, method, vec![arg])))
+}
+
+/// `xs.extend(ys)`、`rows[0].extend(ys)`：见 `shared_items`。
+fn extend_call(scope: &dyn Scope, expr: &Expr) -> Rewritten {
+    let (list, args) = match expr {
+        Expr::Method(path, _, args) => (scope.place_type(path)?, args),
+        Expr::ElementMethod(path, _, field, _, args) => (scope.element_type(path, field)?, args),
+        _ => return None,
+    };
+    let [added] = args.as_slice() else {
+        return None;
+    };
+    let args = vec![shared_items(scope, list, added)?];
+    Some(Ok(match expr {
+        Expr::ElementMethod(path, index, field, ..) => Expr::ElementMethod(
+            path.clone(),
+            index.clone(),
+            field.clone(),
+            EXTEND.into(),
+            args,
+        ),
+        Expr::Method(path, ..) => Expr::Method(path.clone(), EXTEND.into(), args),
+        _ => unreachable!("checked above"),
+    }))
+}
+
+/// `"-" * 20`、`3 * s`：重复字符串，同 Python，次数小于 1 得到空串。
+fn repeated(scope: &dyn Scope, left: &Expr, right: &Expr) -> Rewritten {
+    let types = (scope.owned_type(left)?, scope.owned_type(right)?);
+    let (text, count, times) = match types {
+        (Type::Owned, times) => (left, right, times),
+        (times, Type::Owned) => (right, left, times),
+        _ => return None,
+    };
+    match times {
+        Type::Int => Some(Ok(Expr::Call(
+            "std/string:repeat".into(),
+            vec![text.clone(), count.clone()],
+        ))),
+        // 结构体可以自己定义 `__mul__`、`__rmul__`。
+        Type::Record(_) => None,
+        times => Some(Err(format!(
+            "type mismatch: * repeats a string a whole number of times, but the other side is {}",
+            scope.type_name(times)
+        ))),
     }
 }
 
@@ -349,7 +488,7 @@ pub fn statement(
                 Vec::new(),
             )))
         }
-        _ => None,
+        _ => added_in_place(scope, instruction).map(Ok),
     }
 }
 
