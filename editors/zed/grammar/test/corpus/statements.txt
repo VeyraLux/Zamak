@@ -139,7 +139,7 @@ Return, fail, assert
 
 fn f() -> !string:
     assert n > 0, "n must be positive"
-    fail "bad {n}"
+    fail f"bad {n}"
     return
 
 ---
@@ -231,7 +231,7 @@ Catch inline and with a block
 let port = int(text) catch e: 8080
 let conn = listener.accept() catch e: continue
 let v = f() catch e:
-    fail "invalid: {e}"
+    fail f"invalid: {e}"
 
 ---
 
