@@ -31,7 +31,7 @@ fn main():
 | `/` | Divide. The result is always an `f64`, so `7 / 2` is `3.5`. |
 | `//` | Floor division: divide and round down. |
 | `%` | Remainder. The result has the same sign as the divisor. |
-| `**` | Power. It groups from the right: `2 ** 3 ** 2` is `2 ** 9`. |
+| `**` | Power. It groups from the right: `2 ** 3 ** 2` is `2 ** 9`. The program stops when the result doesn't fit, as in `(-8.0) ** 0.5`. |
 
 Floor division and the remainder round toward negative infinity, as in Python, so they stay consistent for negative numbers:
 

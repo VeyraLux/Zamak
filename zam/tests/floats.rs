@@ -366,3 +366,26 @@ fn main():
         "9.0 0.09999999999999995 (9.0, 0.09999999999999995)\n69.0 0.09999999999999962 (69.0, 0.09999999999999962)\n9.0 9.999999999999992e+21 (9.0, 9.999999999999992e+21)\n-11.0 0.0 (-11.0, 0.0)\n-3.0 -2.7755575615628914e-17 (-3.0, -2.7755575615628914e-17)\n-1.0 inf (-1.0, inf)\n1.3698630136986302e+299 0.7299664879653811 (1.3698630136986302e+299, 0.7299664879653811)\n3002399751580331.0 1023.9999999999999\n-6.588122883467697e+17 -0.0009765625 -0.0\n1.2345678901234568e+17 3.5\nFalse True False False True True False True True False False\nFalse True True True False False False False False True True\nFalse True False False False False False False False False False\nFalse True True True\n1.0 1.0 1.1 3.6\ninf inf nan\nnan nan 2.0 2.0\n"
     );
 }
+
+/// `**` 的结果放不进 f64 时停下；Python 在这几处报错，或者给出复数。
+#[test]
+fn a_power_without_an_f64_result_stops_the_program() {
+    let case = Case::new("floats", "power");
+    for (x, y, message) in [
+        ("-8.0", "0.5", "x is negative and y is not a whole number"),
+        ("0.0", "-1.0", "x is 0 and y is negative"),
+        ("1e200", "2.0", "the result does not fit in f64"),
+    ] {
+        let output = case.run(&format!(
+            "fn power(x: f64, y: f64) -> f64: x ** y\nfn main(): print(power({x}, {y}))\n"
+        ));
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(!output.status.success(), "accepted {x} ** {y}");
+        assert!(
+            stderr.contains(&format!("zam: x ** y: {message}")),
+            "{stderr}"
+        );
+    }
+    let output = case.run("fn main():\n    let big = float(\"-Infinity\") catch e: 0.0\n    print(big ** 2, 2.0 ** big, (-2.0) ** 3, (-2.0) ** -2.0, math.nan ** 0)\n");
+    assert_eq!(stdout(&output), "inf 0.0 -8.0 0.25 1.0\n");
+}

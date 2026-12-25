@@ -130,6 +130,9 @@ static const char *zam_zh(const char *en) {
         {"math.acos(x): x must be from -1 to 1", "math.acos(x)：x 必须在 -1 到 1 之间"},
         {"math.acosh(x): x must be at least 1", "math.acosh(x)：x 不能小于 1"},
         {"math.atanh(x): x must be between -1 and 1", "math.atanh(x)：x 必须大于 -1 且小于 1"},
+        {"x ** y: x is negative and y is not a whole number", "x ** y：x 是负数时，y 必须是整数"},
+        {"x ** y: x is 0 and y is negative", "x ** y：x 是 0 时，y 不能是负数"},
+        {"x ** y: the result does not fit in f64", "x ** y 的结果超出 f64 的范围"},
         {"math.pow(x, y): x is negative and y is not a whole number", "math.pow(x, y)：x 是负数时，y 必须是整数"},
         {"math.pow(x, y): x is 0 and y is negative", "math.pow(x, y)：x 是 0 时，y 不能是负数"},
         {"math.pow(x, y): the result does not fit in f64", "math.pow(x, y) 的结果超出 f64 的范围"},
@@ -234,7 +237,7 @@ static int64_t zam_mod(int64_t a, int64_t b) {
 static int64_t zam_floordiv_k(int64_t a, int64_t k) { int64_t q = a / k; return (a - q * k < 0) ? q - 1 : q; }
 static int64_t zam_mod_k(int64_t a, int64_t k) { int64_t r = a % k; return r < 0 ? r + k : r; }
 static double zam_fdiv(double a, double b) { if (b == 0.0) zam_zero_division(); return a / b; }
-static double zam_ffloordiv(double a, double b) { if (b == 0.0) zam_zero_division(); return floor(a / b); }
+// 小数的 `//` 与 `%` 同 CPython：先用 fmod 求出精确的余数，再由它得出商，所以 1.0 // 0.1 是 9.0。
 static double zam_fmod_ieee(double a, double b) {
     double r = fmod(a, b);
     if (r == 0.0) return copysign(0.0, b);
@@ -4081,7 +4084,14 @@ return r;"#,
         params: &[Type::Float, Type::Float],
         result: Type::Float,
         fallible: false,
-        body: "return pow(p0, p1);",
+        // Python 在这几处报错，或者给出复数，不会得到 inf 或 NaN。
+        body: r#"double r = pow(p0, p1);
+if (isfinite(p0) && isfinite(p1) && !isfinite(r)) {
+    if (r != r) { zam_panic_one("x ** y: x is negative and y is not a whole number"); exit(1); }
+    if (p0 == 0) { zam_panic_one("x ** y: x is 0 and y is negative"); exit(1); }
+    zam_panic_one("x ** y: the result does not fit in f64"); exit(1);
+}
+return r;"#,
     },
     Builtin {
         name: "std/time:time",
