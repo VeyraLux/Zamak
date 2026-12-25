@@ -150,7 +150,7 @@ fn main():
     );
     assert_eq!(
         String::from_utf8_lossy(&output.stdout).replace("\r\n", "\n"),
-        "P(x: 1, y: 2.5)\nP(x: 1, y: 2.5)\nP(x: 1, y: 2.5)\nDir.Step(3)\nHolder(p: P(x: 1, y: 2.5), d: Dir.Step(3))\n[P(x: 1, y: 2.5), P(x: 1, y: 2.5)]\n2\ntrue\n"
+        "P(x=1, y=2.5)\nP(x=1, y=2.5)\nP(x=1, y=2.5)\nDir.Step(3)\nHolder(p=P(x=1, y=2.5), d=Dir.Step(3))\n[P(x=1, y=2.5), P(x=1, y=2.5)]\n2\nTrue\n"
     );
     fs::remove_dir_all(&root).unwrap();
 }
@@ -174,7 +174,7 @@ fn matching_a_call_result_owns_the_payload() {
     let output = run(include_str!("../../examples/values/match_owned.zm"));
     assert_eq!(
         String::from_utf8_lossy(&output.stdout).replace("\r\n", "\n"),
-        "[\"a\", \"b\"]\n2\n[Job(id: 4, tags: [\"x\"])]\n[\"a\"]\nOption.Some(Job(id: 5, tags: [\"a\"]))\n",
+        "['a', 'b']\n2\n[Job(id=4, tags=['x'])]\n['a']\nOption.Some(Job(id=5, tags=['a']))\n",
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );
@@ -207,7 +207,7 @@ fn moving_a_field_uses_up_the_struct() {
     );
     assert_eq!(
         String::from_utf8_lossy(&output.stdout).replace("\r\n", "\n"),
-        "[\"x\", \"y\"]\n[\"z\"]\n"
+        "['x', 'y']\n['z']\n"
     );
     let output = run("struct S:\n    xs: [i64]\n\nfn main():\n    let s = S(xs: [1])\n    let a = s.xs\n    println(s.xs)\n");
     assert!(String::from_utf8_lossy(&output.stderr).contains("use after move: s"));
@@ -289,7 +289,7 @@ fn main():
     );
     assert_eq!(
         String::from_utf8_lossy(&output.stdout).replace("\r\n", "\n"),
-        "abc\nBoxed(items: [\"p\", \"q\"])\nleft:right\nm1\nfallback\nstart-0-1-2\nboom:keep\n"
+        "abc\nBoxed(items=['p', 'q'])\nleft:right\nm1\nfallback\nstart-0-1-2\nboom:keep\n"
     );
     let c = fs::read_to_string(dump.join("main.c")).unwrap();
     let fn_body = |name: &str| -> String {

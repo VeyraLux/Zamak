@@ -47,7 +47,7 @@ fn lists_grow_borrow_iterate_and_move() {
     let output = case.run("use std/string\nstruct Bag:\n    name: string\n    items: [string]\nfn total(xs: &[i64]) -> i64:\n    let mut sum = 0\n    for x in &xs:\n        sum = sum + x\n    sum\nfn double(xs: &mut [i64]):\n    for i in 0..xs.len():\n        xs[i] = xs[i] * 2\n    xs.push(100)\nfn make(n: i64) -> [i64]:\n    let mut out: [i64] = []\n    for i in 0..n:\n        out.push(i * i)\n    out\nfn shout(text: &string):\n    println(f\"<{text}>\")\nfn main():\n    let mut nums = make(5)\n    println(nums.len())\n    println(total(&nums))\n    double(&mut nums)\n    println(total(&nums))\n    println(nums[5])\n    println(nums.pop())\n    let mut words: [string] = [\"alpha\", \"beta\"]\n    let w = \"gamma\"\n    words.push(w)\n    for word in &words:\n        shout(word)\n    words[0] = \"ALPHA\"\n    shout(&words[0])\n    println(string.char_len(&words[2]))\n    let last = words.pop()\n    println(last)\n    println(words.len())\n    let mut bag = Bag(name: \"box\", items: [])\n    bag.items.push(\"pen\")\n    bag.items.push(\"cup\")\n    for item in &bag.items:\n        println(item)\n    let flags: [bool] = [true, false]\n    println(flags[1])\n    let moved = nums\n    println(moved.len())\n    words = [\"reset\"]\n    println(words.len())\n");
     assert_eq!(
         stdout(&output),
-        "5\n30\n160\n100\n100\n<alpha>\n<beta>\n<gamma>\n<ALPHA>\n5\ngamma\n2\npen\ncup\nfalse\n5\n1\n"
+        "5\n30\n160\n100\n100\n<alpha>\n<beta>\n<gamma>\n<ALPHA>\n5\ngamma\n2\npen\ncup\nFalse\n5\n1\n"
     );
 }
 
@@ -252,7 +252,7 @@ fn list_and_map_methods() {
     let source = include_str!("../../examples/collections/listops.zm");
     assert_eq!(
         stdout(&case.run(source)),
-        "sorted: 1 2 3 5 8 9\ntrue\n5\n-1\n5\nremoved 2\nedited: 0 1 3 5 8 9 10\nreversed: 10 9 8 5 3 1 0\nmiddle: 9 8 5\n9\n0\nbackup: 1 2 3 5 8 9\nBob;amy;bob;mia;\ntrue\n1\nfirst Bob\n-1.0 0.5 2.5\nages: 30 25\n0\n"
+        "sorted: 1 2 3 5 8 9\nTrue\n5\n-1\n5\nremoved 2\nedited: 0 1 3 5 8 9 10\nreversed: 10 9 8 5 3 1 0\nmiddle: 9 8 5\n9\n0\nbackup: 1 2 3 5 8 9\nBob;amy;bob;mia;\nTrue\n1\nfirst Bob\n-1.0 0.5 2.5\nages: 30 25\n0\n"
     );
     // 排序稳定：-0.0 与 0.0 保持原顺序；NaN 排在最后；字符串元素移出与清空都不泄漏。
     let output = case.run(
@@ -263,12 +263,12 @@ fn list_and_map_methods() {
     let output = case.run(
         "struct Bag:\n    items: [string]\nfn main():\n    let mut xs: [i64] = []\n    xs.append(1)\n    xs.append(2)\n    let mut bag = Bag(items: [])\n    bag.items.append(\"pen\")\n    println(xs)\n    println(bag.items)\n",
     );
-    assert_eq!(stdout(&output), "[1, 2]\n[\"pen\"]\n");
+    assert_eq!(stdout(&output), "[1, 2]\n['pen']\n");
     // 同 Python：remove(x) 按值删第一个，pop(i) 按下标取走；结构体自己的 pop(i) 不受影响。
     let output = case.run(
         "struct Stack:\n    n: i64\n\n    fn pop(&mut self, k: i64) -> i64:\n        self.n -= k\n        self.n\n\nfn main():\n    let mut xs: [i64] = [3, 1, 3, 2]\n    xs.remove(3)\n    println(xs)\n    println(xs.pop(-1))\n    println(xs.pop(0))\n    println(xs)\n    let mut words: [string] = [\"a\", \"b\", \"a\"]\n    words.remove(\"a\")\n    println(words)\n    let mut s = Stack(n: 10)\n    println(s.pop(3))\n",
     );
-    assert_eq!(stdout(&output), "[1, 3, 2]\n2\n1\n[3]\n[\"b\", \"a\"]\n7\n");
+    assert_eq!(stdout(&output), "[1, 3, 2]\n2\n1\n[3]\n['b', 'a']\n7\n");
     for (body, message) in [
         (
             "let mut xs: [i64] = [1, 2]\n    xs.remove(5)",
@@ -383,7 +383,7 @@ fn main():
     );
     assert_eq!(
         stdout(&output),
-        "0\n3\n2\n0\n0\n1\n2\n2\n1\n-1\n[3, 1, 3, 2]\n[3, 1, 3, 2, 7]\n[3, 1, 3, 2]\n1\n2\n2\n3\n[[1, 2], [3]]\n[1, 2, 9]\n[\"x\"]\n[\"x\", \"y\"]\n42\n2\n2\n"
+        "0\n3\n2\n0\n0\n1\n2\n2\n1\n-1\n[3, 1, 3, 2]\n[3, 1, 3, 2, 7]\n[3, 1, 3, 2]\n1\n2\n2\n3\n[[1, 2], [3]]\n[1, 2, 9]\n['x']\n['x', 'y']\n42\n2\n2\n"
     );
     for (body, message) in [
         (
@@ -414,7 +414,7 @@ fn indexed_pair_and_mutable_loops() {
     let case = Case::new("lists", "loops");
     assert_eq!(
         stdout(&case.run(include_str!("../../examples/collections/loops.zm"))),
-        "0: zero\n1: one\n2: two\ntea costs 3.5\ncake costs 4.0\n{\"tea\": 7.0, \"cake\": 8.0}\n[10, 20, 30]\n[\"0-amy\", \"1-bob\"]\n[Item(name: \"pen\", qty: 2), Item(name: \"cup\", qty: 6)]\n"
+        "0: zero\n1: one\n2: two\ntea costs 3.5\ncake costs 4.0\n{'tea': 7.0, 'cake': 8.0}\n[10, 20, 30]\n['0-amy', '1-bob']\n[Item(name='pen', qty=2), Item(name='cup', qty=6)]\n"
     );
     // 删除过的字典项被跳过；break/continue 与 &mut 一起用；整数键的字典。
     let output = case.run("fn main():\n    let mut m = {1: 10, 2: 20, 3: 30}\n    m.remove(2)\n    for k, v in &mut m:\n        if k == 3: continue\n        v += 1\n    for k, v in &m: println(f\"{k}={v}\")\n    let mut xs: [i64] = [5, 6, 7]\n    for i, x in &mut xs:\n        if i == 2: break\n        x = -x\n    println(xs)\n");
@@ -472,7 +472,7 @@ fn reused_list_buffers_keep_contents_separate() {
     }
     assert_eq!(
         stdout(&output),
-        format!("[\"a\", \"b\", \"w0\"]\n[199, 200, 201, 398]\n{total}\n")
+        format!("['a', 'b', 'w0']\n[199, 200, 201, 398]\n{total}\n")
     );
 }
 
@@ -488,7 +488,7 @@ fn membership_in_a_literal_list_compares_each_item() {
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );
-    assert_eq!(stdout(&output), "true\ntrue\ntrue\nfalse\ntrue\n");
+    assert_eq!(stdout(&output), "True\nTrue\nTrue\nFalse\nTrue\n");
 }
 
 #[test]
@@ -505,7 +505,7 @@ fn struct_and_nested_lists_slice_with_deep_copies() {
     );
     assert_eq!(
         stdout(&output),
-        "[P(name: \"b\", tags: [\"new\"]), P(name: \"c\", tags: [\"y\", \"z\"])]\n[P(name: \"a\", tags: [\"x\"])]\n[P(name: \"c\", tags: [\"y\", \"z\"])]\n[]\n[[2, 3]]\n"
+        "[P(name='b', tags=['new']), P(name='c', tags=['y', 'z'])]\n[P(name='a', tags=['x'])]\n[P(name='c', tags=['y', 'z'])]\n[]\n[[2, 3]]\n"
     );
 }
 
@@ -534,7 +534,7 @@ fn main():
     );
     assert_eq!(
         stdout(&output),
-        "0 a\n1 b\n[1.5, 2.5, 3.0]\n[P(x: 1), P(x: 2)]\n[[1, 2], [3, 4]]\n[true, false]\n"
+        "0 a\n1 b\n[1.5, 2.5, 3.0]\n[P(x=1), P(x=2)]\n[[1, 2], [3, 4]]\n[True, False]\n"
     );
 }
 
@@ -586,7 +586,7 @@ fn sort_min_max_take_key_and_reverse() {
     let case = Case::new("lists", "keyed");
     assert_eq!(
         stdout(&case.run(include_str!("../../examples/collections/sorting.zm"))),
-        "shortest first: ship, test, plan, write\nlongest first: write, test, plan, ship\nbiggest: write\nopen first: write, ship, test, plan\nby name, z to a: write, test, ship, plan\nlongest, then by name: write, plan, test, ship\n[\"fig\", \"pear\", \"kiwi\", \"banana\"]\n[\"pear\", \"kiwi\", \"fig\", \"banana\"]\nfig banana\n[-1, 2, 3, -5]\n[(2, \"ann\"), (2, \"bo\"), (3, \"al\")] (3, \"al\")\ntrue\n"
+        "shortest first: ship, test, plan, write\nlongest first: write, test, plan, ship\nbiggest: write\nopen first: write, ship, test, plan\nby name, z to a: write, test, ship, plan\nlongest, then by name: write, plan, test, ship\n['fig', 'pear', 'kiwi', 'banana']\n['pear', 'kiwi', 'fig', 'banana']\nfig banana\n[-1, 2, 3, -5]\n[(2, 'ann'), (2, 'bo'), (3, 'al')] (3, 'al')\nTrue\n"
     );
     // 结构体的键可以自己定义 __lt__（不用 pub）；接收者是 &mut 参数、字段或元素；局部 fn 当 key 时
     // 只调用 5 次。
@@ -645,7 +645,7 @@ fn main():
     );
     assert_eq!(
         stdout(&output),
-        "a c b\nb a c\nb a\nc b a\na b c\n[-1.0, -0.0, 0.0, 1.0, nan]\n[nan, 1.0, -0.0, 0.0, -1.0]\nnan -1.0\n[2, 1, 3, 4, 5]\n[3, 2, 1]\nfalse true true\n[5, 4, 3, 2, 1] 5\n"
+        "a c b\nb a c\nb a\nc b a\na b c\n[-1.0, -0.0, 0.0, 1.0, nan]\n[nan, 1.0, -0.0, 0.0, -1.0]\nnan -1.0\n[2, 1, 3, 4, 5]\n[3, 2, 1]\nFalse True True\n[5, 4, 3, 2, 1] 5\n"
     );
     let head = "struct Pos:\n    x: i64\nstruct P:\n    name: string\n    pos: Pos\nfn make() -> [i64]:\n    return [2, 1]\nfn main():\n    let xs = [3, 1, 2]\n    let mut ps = [P(name=\"a\", pos=Pos(x=1))]\n";
     for (body, message) in [
@@ -781,7 +781,7 @@ fn main():
     );
     assert_eq!(
         stdout(&output),
-        "true true false false false true\ntrue true\nfalse false false true\ntrue false\ntrue false true\nfalse true\nAl Bo Cy\nBo Al Cy\nBo Cy\n[(1, \"z\"), (2, \"a\"), (2, \"b\")] (2, \"b\") (1, \"z\")\n[(2, \"b\"), (2, \"a\"), (1, \"z\")]\n[((0, 9), \"z\"), ((1, 2), \"a\"), ((1, 2), \"b\")]\n1\n[(1, \"y\"), (2, \"x\")]\n"
+        "True True False False False True\nTrue True\nFalse False False True\nTrue False\nTrue False True\nFalse True\nAl Bo Cy\nBo Al Cy\nBo Cy\n[(1, 'z'), (2, 'a'), (2, 'b')] (2, 'b') (1, 'z')\n[(2, 'b'), (2, 'a'), (1, 'z')]\n[((0, 9), 'z'), ((1, 2), 'a'), ((1, 2), 'b')]\n1\n[(1, 'y'), (2, 'x')]\n"
     );
     let head = "struct P:\n    name: string\n    tags: [string]\nfn main():\n    let p = P(name=\"a\", tags=[])\n    let ps = [P(name=\"a\", tags=[])]\n";
     for (body, message) in [

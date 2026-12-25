@@ -19,10 +19,10 @@ fn main():
 
 ```text
 3.0
-Point(x: 3.0, y: 4.0)
+Point(x=3.0, y=4.0)
 ```
 
-`println` 会显示结构体的名字和各个字段，调试时很方便。两个结构体用 `==` 比较时逐个字段比较。
+`println` 会显示结构体的名字和各个字段，样子与 Python 的 dataclass 相同。两个结构体用 `==` 比较时逐个字段比较。
 
 ## 修改字段
 
@@ -78,7 +78,7 @@ fn main():
 
 ```text
 5.0
-Point(x: 4.0, y: 3.0)
+Point(x=4.0, y=3.0)
 ```
 
 - `Point.origin()` 没有 `self`，所以在类型上调用。这样的函数常用作构造函数，例如 `Point.new(...)`。
@@ -107,7 +107,7 @@ fn main():
 ```
 
 ```text
-core has 2 members: ["Ada", "Grace"]
+core has 2 members: ['Ada', 'Grace']
 ```
 
 ## 结构体列表
@@ -160,9 +160,9 @@ fn main():
 ```
 
 ```text
-Vec2(x: 4.0, y: 6.0)
-Vec2(x: 8.0, y: 12.0)
-true
+Vec2(x=4.0, y=6.0)
+Vec2(x=8.0, y=12.0)
+True
 ```
 
 | 运算符 | 方法 |
@@ -201,9 +201,9 @@ fn main():
 ```
 
 ```text
-Vec2(x: 2.0, y: 4.0)
+Vec2(x=2.0, y=4.0)
 5.0
-Vec2(x: 3.0, y: 6.0)
+Vec2(x=3.0, y=6.0)
 ```
 
 两个版本接受同一种类型会报错。只有运算符方法可以重名。

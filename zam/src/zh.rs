@@ -1013,6 +1013,10 @@ static TABLE: &[(&str, &str)] = &[
         "# 会加上 0x、0o 或 0b 前缀，所以要和 x、X、o 或 b 一起用，例如 {n:#x}",
     ),
     (
+        "Python shows a bool as 1 or 0 when it has a format; write str(x) around it to align True or False, such as {str(x):>5}",
+        "Python 里给布尔值写格式会显示成 1 或 0；要对齐 True 或 False，在外面套上 str(x)，例如 {str(x):>5}",
+    ),
+    (
         "the format type % needs a number; drop it for this value",
         "格式类型 {0} 要用在数字上；这个值不要写它",
     ),

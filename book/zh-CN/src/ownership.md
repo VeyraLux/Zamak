@@ -122,8 +122,8 @@ fn main():
 ```
 
 ```text
-Point(x: 1.0, y: 2.0)
-Point(x: 1.0, y: 2.0)
+Point(x=1.0, y=2.0)
+Point(x=1.0, y=2.0)
 ```
 
 只要结构体里有字符串、列表、字典或别的拥有内存的字段，赋值就又是移动。
@@ -164,7 +164,7 @@ fn main():
 ```
 
 ```text
-["milk", "rent"]
+['milk', 'rent']
 ```
 
 `let tasks = store.tasks` 之后再用 `store` 是编译错误。想保留结构体，就借用这个字段，或者用 `copy(&store.tasks)` 复制一份。
@@ -190,7 +190,7 @@ fn main():
 
 ```text
 Ada ordered 2 items
-Order(customer: "Ada", items: ["notebook", "pen"])
+Order(customer='Ada', items=['notebook', 'pen'])
 ```
 
 ## 移动时内部发生了什么

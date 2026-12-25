@@ -51,7 +51,7 @@ fn borrowed_byte_length() {
         String::from_utf8_lossy(&output.stderr)
     );
     assert!(
-        String::from_utf8_lossy(&output.stdout).ends_with("true\nfalse\nfalse\ntrue\ntrue\n你好\n")
+        String::from_utf8_lossy(&output.stdout).ends_with("True\nFalse\nFalse\nTrue\nTrue\n你好\n")
     );
     for source in [
         "use std/string\nfn main():\n    let s = \"x\"\n    string.equal(&s)",
@@ -70,7 +70,7 @@ fn borrowed_byte_length() {
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );
-    assert!(String::from_utf8_lossy(&output.stdout).ends_with("6\ntrue\nupdated\nupdated\n"));
+    assert!(String::from_utf8_lossy(&output.stdout).ends_with("6\nTrue\nupdated\nupdated\n"));
     for body in [
         "hold(&r.leaf.name, consume(r))",
         "pair(&mut r.leaf.name, &r.leaf.name)",
@@ -149,7 +149,7 @@ fn main():
     println(first_upper(p.name))
 "#,
     );
-    assert_eq!(out, "i\n7\n1\nI\ntrue\ntrue\ntrue\n1\nZ\n");
+    assert_eq!(out, "i\n7\n1\nI\nTrue\nTrue\nTrue\n1\nZ\n");
 }
 
 fn run_source(name: &str, source: &str) -> String {
@@ -188,7 +188,7 @@ fn python_string_methods_match_python() {
     );
     assert_eq!(
         out,
-        "19\n21\n-1\nexample.com/a/b.html\nhttps://example.com/a/b\nhttps://example.com/a/b.html\nHello world\nHello Big-World 2X\n[  ab  ] [ a  ] [abc]\n00042\n-0042\ntrue\ntrue\nfalse\n"
+        "19\n21\n-1\nexample.com/a/b.html\nhttps://example.com/a/b\nhttps://example.com/a/b.html\nHello world\nHello Big-World 2X\n[  ab  ] [ a  ] [abc]\n00042\n-0042\nTrue\nTrue\nFalse\n"
     );
 }
 
@@ -215,7 +215,7 @@ fn split_without_a_separator_splits_on_whitespace() {
     );
     assert_eq!(
         out,
-        "[\"a\", \"b\", \"c\"]\n[]\n[]\n[\"a\", \"\", \"b\"]\n[\"x\", \"y\"]\n12\n"
+        "['a', 'b', 'c']\n[]\n[]\n['a', '', 'b']\n['x', 'y']\n12\n"
     );
 }
 
@@ -247,7 +247,7 @@ line""")
     );
     assert_eq!(
         out,
-        "it's \"ok\" it's\n{ {} {{}} {other} {\"a\": 1}\n{Ada} Ada! 33\nopen close double\n\\d{3} \\dAda {name}\ntri \"quoted\" {x} single 'quoted' \none line\ntrue\n"
+        "it's \"ok\" it's\n{ {} {{}} {other} {\"a\": 1}\n{Ada} Ada! 33\nopen close double\n\\d{3} \\dAda {name}\ntri \"quoted\" {x} single 'quoted' \none line\nTrue\n"
     );
 }
 
@@ -328,7 +328,7 @@ fn interpolation_takes_strings_slices_and_formats() {
     );
     assert_eq!(
         out,
-        "7 [\"hello\", \"world\"] {x} hell0 w0rld\n[hello] [world] [2, 3]    5 3.14\n"
+        "7 ['hello', 'world'] {x} hell0 w0rld\n[hello] [world] [2, 3]    5 3.14\n"
     );
 }
 
@@ -359,7 +359,7 @@ fn main():
     println(f"{e} {cs[0].error}")
 "#,
     );
-    assert_eq!(out, "a\n--b\n[\"a\", \"--b\"]\nstatus 3 u u\ne e\n");
+    assert_eq!(out, "a\n--b\n['a', '--b']\nstatus 3 u u\ne e\n");
 }
 
 #[test]

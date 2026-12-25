@@ -367,7 +367,7 @@ fn main() -> !string:
     assert_eq!(
         stdout(&output),
         format!(
-            "one\ntwo\n\n[\"a.md\", \"b.txt\", \"深层\"]\n8\ntrue\ntrue\nfalse\nx\ncannot remove directory (is it empty?) {base}/笔记\n[]\nsize: not a file: {base}/笔记\nlist: cannot list {base}/nope\n"
+            "one\ntwo\n\n['a.md', 'b.txt', '深层']\n8\nTrue\nTrue\nFalse\nx\ncannot remove directory (is it empty?) {base}/笔记\n[]\nsize: not a file: {base}/笔记\nlist: cannot list {base}/nope\n"
         )
     );
 
@@ -410,7 +410,7 @@ fn main():
 "#;
     assert_eq!(
         stdout(&sandbox.run(paths, &[] as &[&str], None)),
-        "a/b/c.txt\na/b/c.txt\n/abs\nx\na/b\ntrue\n/\na\nc.txt\nb\narchive.tar\n.gz\ntrue\n.bashrc\ntrue\n"
+        "a/b/c.txt\na/b/c.txt\n/abs\nx\na/b\nTrue\n/\na\nc.txt\nb\narchive.tar\n.gz\nTrue\n.bashrc\nTrue\n"
     );
 
     // 没有成功值的调用，catch 块处理完可以接着往下走；有成功值时仍要离开。
@@ -489,7 +489,7 @@ fn main() -> !string:
     assert_eq!(
         stdout(&output),
         format!(
-            "missing: folder does not exist: {base}/missing\nfalse\ngarbled: folder does not exist: {base}/\u{FFFD}\u{FFFD}\u{FFFD}Ŀ\u{FFFD}/output\nfalse\nfile: not a directory: {base}/note.txt\nempty: folder does not exist: \n"
+            "missing: folder does not exist: {base}/missing\nFalse\ngarbled: folder does not exist: {base}/\u{FFFD}\u{FFFD}\u{FFFD}Ŀ\u{FFFD}/output\nFalse\nfile: not a directory: {base}/note.txt\nempty: folder does not exist: \n"
         )
     );
 }

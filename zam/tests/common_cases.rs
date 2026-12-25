@@ -63,7 +63,7 @@ fn tutorial_algorithms_and_native_output() {
     );
     assert_eq!(
         String::from_utf8_lossy(&output.stdout),
-        "1\n1\n3628800\n0\n1\n55\n6\n6\n9\n42\nfalse\ntrue\ntrue\nfalse\n0\n8\n3\n6\n2\n问候：世界\n世界\n"
+        "1\n1\n3628800\n0\n1\n55\n6\n6\n9\n42\nFalse\nTrue\nTrue\nFalse\n0\n8\n3\n6\n2\n问候：世界\n世界\n"
     );
 }
 

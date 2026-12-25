@@ -18,7 +18,7 @@ fn floats_example_runs() {
     let output = case.run(include_str!("../../examples/values/floats.zm"));
     assert_eq!(
         stdout(&output),
-        "0.30000000000000004\n3.5\n1e+16\n2.5e-07\n-1.5\n3.5\ntrue\narea 12.566\nmean 5.0 stddev 2.0 min 2.0\ntotal 8.00\n9\n10\n0.75\n1024.0\n-2.0\n6.02e+23\ninvalid float: 1.2.3\n"
+        "0.30000000000000004\n3.5\n1e+16\n2.5e-07\n-1.5\n3.5\nTrue\narea 12.566\nmean 5.0 stddev 2.0 min 2.0\ntotal 8.00\n9\n10\n0.75\n1024.0\n-2.0\n6.02e+23\ninvalid float: 1.2.3\n"
     );
 }
 
@@ -73,7 +73,7 @@ fn float_operators_follow_ieee() {
     );
     assert_eq!(
         stdout(&output),
-        "false\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\n-2.5\n1.5\n5.0\n1.0\n3.0\n-2.0\n3.0\n3.141592653589793\n1.0\n3.0\n1.0\n"
+        "False\nTrue\nTrue\nTrue\nTrue\nTrue\nTrue\n-2.5\n1.5\n5.0\n1.0\n3.0\n-2.0\n3.0\n3.141592653589793\n1.0\n3.0\n1.0\n"
     );
 }
 
@@ -160,7 +160,7 @@ fn integers_where_floats_are_expected() {
     // 期望 f64 的位置给整数（变量标注、参数、返回值、字段、列表、字典、赋值、分支）时当小数用，与 Python 相同。
     assert_eq!(
         stdout(&case.run("struct Circle:\n    r: f64\n\nfn area(r: f64) -> f64: 3.0 * r * r\nfn half(n: i64) -> f64: n\n\nfn main():\n    let x: f64 = 1\n    println(x)\n    println(area(2))\n    println(half(3))\n    let c = Circle(r: 2)\n    println(c.r)\n    let mut xs: [f64] = [1, 2.5]\n    xs.push(3)\n    println(xs)\n    let mut m: {string: f64} = {}\n    m[\"a\"] = 4\n    println(m)\n    let mut y = 0.5\n    y = 7\n    println(y)\n    let n = 5\n    let z: f64 = n * 2\n    println(z)\n    println(max(1.5, 2))\n")),
-        "1.0\n12.0\n3.0\n2.0\n[1.0, 2.5, 3.0]\n{\"a\": 4.0}\n7.0\n10.0\n2.0\n"
+        "1.0\n12.0\n3.0\n2.0\n[1.0, 2.5, 3.0]\n{'a': 4.0}\n7.0\n10.0\n2.0\n"
     );
     assert_eq!(
         stdout(&case.run("enum Shape:\n    Circle(r: f64)\n    Empty\n\nfn main():\n    let s = Shape.Empty\n    let x = match s:\n        Circle(r): r\n        _: 1\n    println(x)\n    let y = if x > 5.0: 2.5 else: 3\n    println(y)\n    println(i64(2))\n")),

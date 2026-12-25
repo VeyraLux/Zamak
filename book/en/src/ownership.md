@@ -122,8 +122,8 @@ fn main():
 ```
 
 ```text
-Point(x: 1.0, y: 2.0)
-Point(x: 1.0, y: 2.0)
+Point(x=1.0, y=2.0)
+Point(x=1.0, y=2.0)
 ```
 
 As soon as a struct has a string, list, map, or another field that owns memory, assigning it moves it again.
@@ -164,7 +164,7 @@ fn main():
 ```
 
 ```text
-["milk", "rent"]
+['milk', 'rent']
 ```
 
 After `let tasks = store.tasks`, using `store` is an error. To keep the struct, borrow the field instead, or copy it with `copy(&store.tasks)`.
@@ -190,7 +190,7 @@ fn main():
 
 ```text
 Ada ordered 2 items
-Order(customer: "Ada", items: ["notebook", "pen"])
+Order(customer='Ada', items=['notebook', 'pen'])
 ```
 
 ## What a move does inside

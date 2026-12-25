@@ -12,7 +12,8 @@ Zamak keeps Python's names and rules wherever it can. This appendix lists what s
 - Tuples compare item by item, so `(1, "b") < (1, "c")`, `sorted(pairs)`, and `key=fn(p): (-p.age, p.name)` work as in Python.
 - Negative indexes and slices: `xs[-1]`, `xs[1:3]`, `s[:5]`.
 - `f"..."` strings, and string methods such as `strip`, `split`, `join`, `startswith`, `replace`, and `lower`.
-- `True` and `False` are accepted as well as `true` and `false`.
+- `True` and `False` are the boolean values; `true` and `false` work too.
+- Values print as they do in Python: `True`, `['a', 'b']`, `{'n': 1}`, `(1,)`, and `Point(x=1, y=2)` for a struct, as for a dataclass.
 
 ## Written differently
 

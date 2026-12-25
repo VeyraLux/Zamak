@@ -216,7 +216,7 @@ fn custom_error_types() {
     );
     assert!(String::from_utf8_lossy(&output.stderr)
         .replace("\r\n", "\n")
-        .ends_with("\nConfigError.Missing(\"port\")\n"));
+        .ends_with("\nConfigError.Missing('port')\n"));
     let output = run(
         "struct.zm",
         "struct Fault:\n    code: i64\n    text: string\nfn risky(n: i64) -> i64!Fault:\n    if n > 2: fail Fault(code: n, text: \"too big\")\n    n * 10\nfn main():\n    for i in 1..5:\n        let v = risky(i) catch e:\n            println(f\"{e.code}: {e.text}\")\n            break\n        println(v)\n",

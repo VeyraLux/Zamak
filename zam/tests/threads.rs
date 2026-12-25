@@ -81,7 +81,7 @@ fn main() -> !string:
     );
     assert_eq!(
         stdout(&output),
-        "too big: 5\n2\nthis thread was already joined\nsizes differ\n2\nthe queue is closed\nOption.Some([1, 2])\nOption.Some([3])\nOption.None\ntrue\n"
+        "too big: 5\n2\nthis thread was already joined\nsizes differ\n2\nthe queue is closed\nOption.Some([1, 2])\nOption.Some([3])\nOption.None\nTrue\n"
     );
 }
 
@@ -124,7 +124,7 @@ fn main() -> !string:
             "a line was split: {line:?}"
         );
     }
-    assert_eq!(lines[lines.len() - 1], "true");
+    assert_eq!(lines[lines.len() - 1], "True");
 }
 
 #[test]
@@ -160,7 +160,7 @@ fn generic_functions_infer_types_from_the_annotation() {
     let case = Case::new("threads", "annotation");
     let source = "struct Box[T]:\n    items: [T]\n\nfn empty[T]() -> Box[T]:\n    Box(items: [])\n\nfn main():\n    let mut b: Box[string] = empty()\n    b.items.push(\"x\")\n    println(b)\n    let c: Box[i64] = empty()\n    println(len(c.items))\n";
     let output = case.run(source);
-    assert_eq!(stdout(&output), "Box(items: [\"x\"])\n0\n");
+    assert_eq!(stdout(&output), "Box(items=['x'])\n0\n");
     let output = case.run(&format!("{source}    let d = empty()\n"));
     let text = stderr(&output);
     assert!(

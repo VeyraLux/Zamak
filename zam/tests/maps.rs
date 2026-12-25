@@ -101,7 +101,7 @@ fn main():
     );
     assert_eq!(
         stdout(&output),
-        "the=3\ncat=1\nand=2\ndog=1\nbird=1\n8\ntrue\n-1\ntrue\nfalse\n4\n100\n25\n2\nn4 none\n5\nfalse\n2\n4\n"
+        "the=3\ncat=1\nand=2\ndog=1\nbird=1\n8\nTrue\n-1\nTrue\nFalse\n4\n100\n25\n2\nn4 none\n5\nFalse\n2\n4\n"
     );
 }
 
@@ -142,7 +142,7 @@ fn wordfreq_example_sorts_by_count() {
 fn literals_lend_to_shared_string_parameters() {
     let case = Case::new("maps", "literals");
     let output = case.run("use std/string\nfn shout(s: &string):\n    println(f\"<{s}>\")\nfn main():\n    println(string.byte_len(\"中文\"))\n    let csv = \"a,b\"\n    let parts = string.split(&csv, \",\")\n    println(parts.len())\n    println(string.equal(&csv, \"a,b\"))\n    let n = 3\n    shout(f\"n={n}\")\n    for i in 0..2:\n        shout(\"loop\")\n");
-    assert_eq!(stdout(&output), "6\n2\ntrue\n<n=3>\n<loop>\n<loop>\n");
+    assert_eq!(stdout(&output), "6\n2\nTrue\n<n=3>\n<loop>\n<loop>\n");
 }
 
 #[test]
@@ -247,7 +247,7 @@ fn nested_containers() {
     );
     assert_eq!(
         String::from_utf8_lossy(&output.stdout).replace("\r\n", "\n"),
-        "[[11, 2, 3], [4, 5, 60], [7, 8]]\n60\n2\n100\na: apple,avocado\nb: banana,blueberry\nc: cherry\n[{\"a\": 1}, {\"b\": 2, \"c\": 3}]\n3\n[[\"amy\", \"bob\"], [\"solo\"]]\ntrue\n"
+        "[[11, 2, 3], [4, 5, 60], [7, 8]]\n60\n2\n100\na: apple,avocado\nb: banana,blueberry\nc: cherry\n[{'a': 1}, {'b': 2, 'c': 3}]\n3\n[['amy', 'bob'], ['solo']]\nTrue\n"
     );
     // 三层嵌套、&mut 遍历内层、字符串元素读出副本、弹出整行、结构体字段里的嵌套字典。
     let output = case.run("struct Index:\n    words: {string: [i64]}\nfn main():\n    let mut cube: [[[i64]]] = [[[1, 2], [3]], [[4]]]\n    for plane in &mut cube:\n        for row in &mut plane:\n            row.push(0)\n    println(cube)\n    let mut names: [[string]] = [[\"a\", \"b\"]]\n    let first = names[0][1]\n    names[0][1] = \"z\"\n    println(f\"{first} {names}\")\n    let row = names.pop()\n    println(row.len())\n    let mut ix = Index(words: {})\n    ix.words[\"x\"] = [1]\n    ix.words[\"x\"].push(2)\n    println(ix)\n");
@@ -258,7 +258,7 @@ fn nested_containers() {
     );
     assert_eq!(
         String::from_utf8_lossy(&output.stdout).replace("\r\n", "\n"),
-        "[[[1, 2, 0], [3, 0]], [[4, 0]]]\nb [[\"a\", \"z\"]]\n2\nIndex(words: {\"x\": [1, 2]})\n"
+        "[[[1, 2, 0], [3, 0]], [[4, 0]]]\nb [['a', 'z']]\n2\nIndex(words={'x': [1, 2]})\n"
     );
     for (body, message) in [
         (
@@ -340,7 +340,7 @@ fn main():
     );
     assert_eq!(
         stdout(&output),
-        "2 2 3 1\n2\n6 [1, 2, 3] 1 5 10\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\n[[1], [2, 3, 2]]\n[[\"a\", \"b\"], [\"c\"]]\n"
+        "2 2 3 1\n2\n6 [1, 2, 3] 1 5 10\nTrue\nTrue\nTrue\nTrue\nTrue\nTrue\nTrue\n[[1], [2, 3, 2]]\n[['a', 'b'], ['c']]\n"
     );
     let source = "fn take(xs: [i64]) -> i64:\n    len(xs)\nfn main():\n    let g: [[i64]] = [[1]]\n    println(take(g[0]))\n";
     rejected(

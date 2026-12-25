@@ -218,8 +218,8 @@ fn main():
 
 ```text
 Grace Hopper
-true
-true
+True
+True
 [0][1][2]
 ```
 
@@ -247,8 +247,8 @@ Hello, World
   hello, world  
 HELLO, WORLD
   Hello, Zamak  
-true
-true
+True
+True
 9
 ababab
 ```
@@ -269,11 +269,11 @@ fn main():
 ```
 
 ```text
-["red", "green", "", "blue"]
+['red', 'green', '', 'blue']
 4
-["one", "two", "three"]
+['one', 'two', 'three']
 red | green |  | blue
-["line 1", "line 2"]
+['line 1', 'line 2']
 ```
 
 - `split(sep)` keeps empty fields, as in Python.
@@ -319,10 +319,10 @@ fn main() -> !string:
 ```
 
 ```text
-b"GIF\x89"
+b'GIF\x89'
 137
 5
-b"\xe4\xbd\xa0\xe5\xa5\xbd"
+b'\xe4\xbd\xa0\xe5\xa5\xbd'
 你好
 ```
 

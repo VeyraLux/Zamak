@@ -18,7 +18,7 @@ fn interface_values_dispatch_and_bounds_specialize() {
     assert_eq!(
         stdout(&output),
         "circle: 3.0\nlabel hi: 4.0\ncircle: 0.75\nlabel hi\n24.0\n\
-[Circle(r: 1.0), Label(text: \"hi\", size: 12.0), Circle(r: 0.5)]\n15.0\n27.75\n"
+[Circle(r=1.0), Label(text='hi', size=12.0), Circle(r=0.5)]\n15.0\n27.75\n"
     );
 }
 
@@ -36,8 +36,8 @@ fn main() -> !string:\n    let mut p = Pipeline(name=\"demo\", input=pick(true))
     );
     assert_eq!(
         stdout(&output),
-        "a\nfixed\n[\"11\", \"12\", \"13\"]\ncounter at 13\n[\"x\", \"<empty>\"]\n\
-Pipeline(name: \"demo\", input: Fixed(items: [\"b\"]))\n"
+        "a\nfixed\n['11', '12', '13']\ncounter at 13\n['x', '<empty>']\n\
+Pipeline(name='demo', input=Fixed(items=['b']))\n"
     );
 }
 

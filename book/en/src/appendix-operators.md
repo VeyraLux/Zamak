@@ -22,7 +22,7 @@ These words are reserved and can't be used as names:
 | `and`, `or`, `not` | Logic. |
 | `pass` | An empty block. |
 | `self` | The value a method is called on. |
-| `true`, `false` (also `True`, `False`) | Boolean values. |
+| `True`, `False` (also `true`, `false`) | Boolean values. |
 
 ## Operator precedence
 
@@ -60,8 +60,8 @@ fn main():
 -4
 512
 7
-true
-true
+True
+True
 ```
 
 ## Assignment operators

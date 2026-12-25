@@ -21,7 +21,7 @@ fn string_interpolation_reads_without_moving() {
     // 前六行是插值读取语义，后面几行是格式说明（`{x:.3f}`、宽度与对齐）。
     assert_eq!(
         String::from_utf8_lossy(&output.stdout).replace("\r\n", "\n"),
-        "你好，Zamak！x=7 true 原点\n字面大括号 {x} 与 {}\nZamak\nZamak\nZamak\n比值 0.667\n[007] [   Zamak] [  42  ]\n"
+        "你好，Zamak！x=7 True 原点\n字面大括号 {x} 与 {}\nZamak\nZamak\nZamak\n比值 0.667\n[007] [   Zamak] [  42  ]\n"
     );
     for source in [
         "fn main(): println(f\"{}\")",
@@ -34,6 +34,7 @@ fn string_interpolation_reads_without_moving() {
         "use std/fmt\nfn main():\n    let s = \"x\"\n    let t = s\n    fmt.println(f\"{s}\")",
         "fn main():\n    let a: [i64; 2] = [1, 2]\n    println(f\"{a}\")",
         "fn main():\n    let s = \"x\"\n    let n: i64 = f\"v={s}\"",
+        "fn main():\n    let done = 1 > 0\n    println(f\"{done:>6}\")",
     ] {
         fs::write(&path, source).unwrap();
         assert!(!invoke("check").status.success(), "accepted {source}");
@@ -256,8 +257,6 @@ fn main():
     print(f"[{(1e-10):%}]")
     let s = "ab"
     print(f"[{s:5}] [{s:>5}] [{s:*^6}] [{s:s}]")
-    let b = true
-    print(f"[{b:6}]")
 "#),
         r#"[50000]
 [000-42]
@@ -300,7 +299,6 @@ fn main():
 [0.1]
 [0.000000%]
 [ab   ] [   ab] [**ab**] [ab]
-[  true]
 "#
     );
     assert_eq!(

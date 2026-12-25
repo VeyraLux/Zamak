@@ -64,7 +64,7 @@ fn main() -> !string:
     let output = case.run(source);
     assert_eq!(
         stdout(&output),
-        "4x3 10,20,30,200\n250,100,50,180\nfh=250,100,50,180\nfv=250,100,50,180\ncrop=2x2 250,100,50,180\nresize=3x3 100,100,0,255\nfill=1,2,3,4\nraw=5,6,7,8\ntrue\ntrue\ntrue\n"
+        "4x3 10,20,30,200\n250,100,50,180\nfh=250,100,50,180\nfv=250,100,50,180\ncrop=2x2 250,100,50,180\nresize=3x3 100,100,0,255\nfill=1,2,3,4\nraw=5,6,7,8\nTrue\nTrue\nTrue\n"
     );
 }
 
@@ -127,7 +127,7 @@ fn main() -> !string:
     let output = case.run(&source);
     assert_eq!(
         stdout(&output),
-        "true\ntrue\nadam7=5x4 150,140,150,255\npal=255,0 255,255 255,255\nbit1=255 0\ntrue\n"
+        "True\nTrue\nadam7=5x4 150,140,150,255\npal=255,0 255,255 255,255\nbit1=255 0\nTrue\n"
     );
 
     // CI runners have python3 but not Pillow. Always prove the IDAT stream
@@ -245,6 +245,6 @@ fn main() -> !string:
     let output = case.run(&source);
     assert_eq!(
         stdout(&output),
-        "rt=17x13\ntrue\ntrue\n420=17x11 true\ngray=16x8 true\ntrue\ntrue\n"
+        "rt=17x13\nTrue\nTrue\n420=17x11 True\ngray=16x8 True\nTrue\nTrue\n"
     );
 }

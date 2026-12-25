@@ -227,7 +227,7 @@ fn main() -> !string:
     };
     assert_eq!(
         stdout,
-        "true\ntrue\ntrue\n0.600 0.700 0.800 1.0\ntrue\nfalse\n90.0\n0.5\n1\n1\n1\n-1\n12.5\n0.5\n1.0\n0.25\n0.75\n0.5\n0.0\n"
+        "True\nTrue\nTrue\n0.600 0.700 0.800 1.0\nTrue\nFalse\n90.0\n0.5\n1\n1\n1\n-1\n12.5\n0.5\n1.0\n0.25\n0.75\n0.5\n0.0\n"
     );
 }
 
@@ -317,7 +317,7 @@ fn main():
     };
     assert_eq!(
         stdout,
-        "tick 3\n30\ntyped\ntrue\n0\n2\n1;2;3;\ndone\nrun returned after 3 ticks\n"
+        "tick 3\n30\ntyped\nTrue\n0\n2\n1;2;3;\ndone\nrun returned after 3 ticks\n"
     );
 }
 

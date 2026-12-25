@@ -24,7 +24,7 @@ fn structs_define_operators_as_python_does() {
     let output = case.run(include_str!("../../examples/structs/operators.zm"));
     assert_eq!(
         stdout(&output),
-        "Vec2(x: 4.0, y: 7.0)\nVec2(x: 2.0, y: 3.0)\nVec2(x: 8.0, y: 14.0)\nVec2(x: -1.0, y: -2.0)\nVec2(x: 4.0, y: 7.0)\n4150\ntrue\ntrue\ntrue\n¥41.50\ntaxi: ¥23.00\n[¥18.50, ¥23.00]\n"
+        "Vec2(x=4.0, y=7.0)\nVec2(x=2.0, y=3.0)\nVec2(x=8.0, y=14.0)\nVec2(x=-1.0, y=-2.0)\nVec2(x=4.0, y=7.0)\n4150\nTrue\nTrue\nTrue\n¥41.50\ntaxi: ¥23.00\n[¥18.50, ¥23.00]\n"
     );
 }
 
@@ -59,7 +59,7 @@ fn structs_without_operator_methods_say_what_to_define() {
     );
     // 没定义 __eq__ 的结构体照旧逐项比较。
     let output = case.run("struct P:\n    x: i64\nfn main():\n    println(P(x: 1) == P(x: 1))\n    println(P(x: 1) != P(x: 1))\n");
-    assert_eq!(stdout(&output), "true\nfalse\n");
+    assert_eq!(stdout(&output), "True\nFalse\n");
 }
 
 #[test]
@@ -101,7 +101,7 @@ fn main():
 "#;
     assert_eq!(
         stdout(&case.run(source)),
-        "V(x: 2.0, y: 4.0)\n5.0\nV(x: 3.0, y: 6.0)\nV(x: 2.0, y: 4.0)\nV(x: 2.0, y: 3.0)\ntrue\nfalse\n10.0\nV(x: 10.0, y: 0.0)\n"
+        "V(x=2.0, y=4.0)\n5.0\nV(x=3.0, y=6.0)\nV(x=2.0, y=4.0)\nV(x=2.0, y=3.0)\nTrue\nFalse\n10.0\nV(x=10.0, y=0.0)\n"
     );
     // Two overloads that take the same operand type are ambiguous.
     let source = "struct V:\n    x: f64\n\n    fn __mul__(&self, k: f64) -> V:\n        V(x: self.x * k)\n\n    fn __mul__(&self, k: f64) -> f64:\n        self.x * k\nfn main():\n    println(V(x: 1.0) * 2.0)\n";

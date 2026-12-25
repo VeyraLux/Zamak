@@ -27,7 +27,7 @@ fn defaults_and_keyword_arguments_fill_parameters_by_name() {
     assert_eq!(
         stdout(&output),
         "a:80 timeout=5.0 retries=3\nb:8080 timeout=5.0 retries=3\nc:80 timeout=1.5 retries=3\n\
-d:80 timeout=2.0 retries=0\nhello, Ada\nhello, Ada!\nPoint(x: 1, y: 7)\nPoint(x: 4, y: 2)\n"
+d:80 timeout=2.0 retries=0\nhello, Ada\nhello, Ada!\nPoint(x=1, y=7)\nPoint(x=4, y=2)\n"
     );
 }
 
@@ -120,7 +120,7 @@ fn list_and_map_defaults_are_fresh_each_call() {
     let output = case.run("fn show(name: &string, tags: &[string] = [], extra: &{string: i64} = {}, base: [i64] = [1, 2]):\n    let mut mine = base\n    mine.append(len(tags))\n    println(f\"{name} {tags} {len(extra)} {mine}\")\n\nfn main():\n    show(\"a\")\n    let t: [string] = [\"x\"]\n    let e: {string: i64} = {\"k\": 1}\n    show(\"b\", t, extra=e)\n    show(\"c\")\n");
     assert_eq!(
         stdout(&output),
-        "a [] 0 [1, 2, 0]\nb [\"x\"] 1 [1, 2, 1]\nc [] 0 [1, 2, 0]\n"
+        "a [] 0 [1, 2, 0]\nb ['x'] 1 [1, 2, 1]\nc [] 0 [1, 2, 0]\n"
     );
 }
 
@@ -130,13 +130,13 @@ fn sets_add_test_and_combine() {
     let output = case.run(include_str!("../../examples/collections/sets.zm"));
     assert_eq!(
         stdout(&output),
-        "5\ntrue\ntrue\ntrue\nfalse\n[3, 5, 7, 11]\n[1, 3, 5, 7, 9, 11]\n[3, 5, 7]\n[11]\ntrue\n\
-{\"ada\", \"grace\"}\nset()\ntrue\n3\n"
+        "5\nTrue\nTrue\nTrue\nFalse\n[3, 5, 7, 11]\n[1, 3, 5, 7, 9, 11]\n[3, 5, 7]\n[11]\nTrue\n\
+{'ada', 'grace'}\nset()\nTrue\n3\n"
     );
     let output = case.run(
         "fn total(s: &{i64}) -> i64:\n    let mut t = 0\n    for x in s:\n        t += x\n    t\n\nfn main():\n    let mut s = {1, 2, 3}\n    let c = copy(&s)\n    s.clear()\n    println(total(c))\n    println(s)\n    println(c == {3, 2, 1})\n",
     );
-    assert_eq!(stdout(&output), "6\nset()\ntrue\n");
+    assert_eq!(stdout(&output), "6\nset()\nTrue\n");
     rejects(
         &case,
         &[

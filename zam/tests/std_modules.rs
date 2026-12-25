@@ -46,7 +46,7 @@ fn json_reads_writes_and_reports_positions() {
     let output = case.run(include_str!("../../examples/values/json.zm"));
     assert_eq!(
         stdout(&output),
-        "Ada\n37\nZamak\n[\"name\", \"langs\", \"age\", \"admin\"]\n\
+        "Ada\n37\nZamak\n['name', 'langs', 'age', 'admin']\n\
 {\"ok\": true, \"count\": 3, \"tags\": [\"a\", null]}\n\
 {\n  \"ok\": true,\n  \"count\": 3,\n  \"tags\": [\n    \"a\",\n    null\n  ]\n}\n\
 invalid JSON at position 6: expected a value\n"
@@ -72,8 +72,8 @@ fn regular_expressions_follow_python_and_run_in_linear_time() {
     let output = case.run(include_str!("../../examples/values/regex.zm"));
     assert_eq!(
         stdout(&output),
-        "2026-10-23: disk full\n2026-10-25: fan\n[\"2026\", \"2026\", \"2026\"]\non 23/10/2026\n\
-[\"a\", \"b\", \"c\"]\nemail ada@example.com\n[\"Zamak\", \"reads\", \"Python\"]\n"
+        "2026-10-23: disk full\n2026-10-25: fan\n['2026', '2026', '2026']\non 23/10/2026\n\
+['a', 'b', 'c']\nemail ada@example.com\n['Zamak', 'reads', 'Python']\n"
     );
     // 期望值来自 Python 的 re。最后一个表达式在回溯引擎里要指数时间。
     let output = case.run(
@@ -81,7 +81,7 @@ fn regular_expressions_follow_python_and_run_in_linear_time() {
     );
     assert_eq!(
         stdout(&output),
-        "[\"\", \"aa\", \"\"]\n-a-b-c-\n[\"1\", \"-\", \"2\"]\n[\"Cat\", \"cat\"]\n[\"世界\"]\na\\.b\\*c\ntrue\n\
+        "['', 'aa', '']\n-a-b-c-\n['1', '-', '2']\n['Cat', 'cat']\n['世界']\na\\.b\\*c\nTrue\n\
 invalid regular expression at position 2: missing ) to close a group\n\
 invalid regular expression at position 3: backreferences such as \\1 are not supported; Zamak matches in linear time\n\
 invalid regular expression at position 3: lookahead, lookbehind and other (?...) groups are not supported\n\
@@ -112,7 +112,7 @@ fn processes_run_capture_and_fail_cleanly() {
     let output = case.run(&source);
     let text = stdout(&output);
     assert!(
-        text.starts_with("0\ntrue\nQUIET PLEASE\ntrue\ncannot run zamak-no-such-program: program not found\nprocess: the argument list is empty; put the program first\n"),
+        text.starts_with("0\nTrue\nQUIET PLEASE\nTrue\ncannot run zamak-no-such-program: program not found\nprocess: the argument list is empty; put the program first\n"),
         "{text}\n{}",
         stderr(&output)
     );
@@ -150,7 +150,7 @@ fn process_decodes_windows_ansi_and_preserves_utf8() {
     let output = case.run(&utf8_runner);
     assert_eq!(
         stdout(&output),
-        "0\nC:\\Users\\示例用户\\Desktop\\cut\\output\ntrue\n"
+        "0\nC:\\Users\\示例用户\\Desktop\\cut\\output\nTrue\n"
     );
 
     if cfg!(windows) {
@@ -239,10 +239,10 @@ void emit_ansi(void) {
         if text.contains("cp936\n") {
             assert_eq!(
                 text,
-                "0\ncp936\nC:\\Users\\示例用户\\Desktop\\cut\\output\n警告：中文路径\ntrue\n"
+                "0\ncp936\nC:\\Users\\示例用户\\Desktop\\cut\\output\n警告：中文路径\nTrue\n"
             );
         } else {
-            assert_eq!(text, "0\nother\ncafé\nerreur: café\ntrue\n");
+            assert_eq!(text, "0\nother\ncafé\nerreur: café\nTrue\n");
         }
     }
 }
@@ -265,7 +265,7 @@ fn raw_triple_quoted_and_unicode_strings() {
 
 #[test]
 fn bigint_matches_python() {
-    // 期望值是 Python 的 int 对同样输入的结果（布尔值按 Zamak 的写法）。
+    // 期望值是 Python 的 int 对同样输入的结果。
     let case = Case::new("std", "bigint");
     let output = case.run(include_str!("../../examples/values/bigint.zm"));
     assert_eq!(
@@ -281,13 +281,13 @@ fn bigint_matches_python() {
             "1606938044258990275541962092341162602522202993782792835301376\n",
             "265252859812191058636308480000000\n",
             "15511210043330985984000000 has 26 digits\n",
-            "false\n",
-            "true\n",
+            "False\n",
+            "True\n",
             "-9223372036854775808\n",
             "9223372036854775807\n",
             "9223372036854775808 does not fit in i64\n",
             "not an integer: 12x3\n",
-            "true\n",
+            "True\n",
             "1560\n",
         )
     );
@@ -311,12 +311,12 @@ fn bigint_matches_python() {
 
 #[test]
 fn datetime_matches_python() {
-    // 期望值是 Python 的 datetime 对同样输入的输出（布尔值按 Zamak 的写法）。
+    // 期望值是 Python 的 datetime 对同样输入的输出。
     let case = Case::new("std", "datetime");
     let output = case.run(include_str!("../../examples/values/dates.zm"));
     assert_eq!(
         stdout(&output),
-        "2026-11-01\n6\n305\n2026-12-31\n2025-09-27\n976\nThu Thursday Feb February 29/02/24 060\n1970-01-01\n1969-12-31\n-135080\n2026-11-01T08:05:09.250000+08:00\n1793491509.25\n2026-11-01T00:05:09.250000+00:00\n2026-11-01 08:05:09 08AM +0800 250000 %\n2023-11-14T22:13:20.500000+00:00\n2023-11-15T22:13:20.500000+00:00\n2026-11-01T23:59:00+00:00\nday is out of range for 2023-02: 29\nnot an ISO date (YYYY-MM-DD): 2026/11/01\n29\nfalse\n2 309 250000\n173109.25\n-3 86090 750000\n2026-10-30T09:30:00+08:00\n2026-10-30T08:00:00+08:00\ntrue true\ntrue\n54\n2026-10-30T08:00:00+08:00\n10800.0\n2026-02-28 2026-02-27\n2026-11-30\n2028-02-29\nday is out of range for 2026-02: 31\n2026-11-01T00:00:00+08:00\n2026-11-01T08:05:09.250000+00:00\n"
+        "2026-11-01\n6\n305\n2026-12-31\n2025-09-27\n976\nThu Thursday Feb February 29/02/24 060\n1970-01-01\n1969-12-31\n-135080\n2026-11-01T08:05:09.250000+08:00\n1793491509.25\n2026-11-01T00:05:09.250000+00:00\n2026-11-01 08:05:09 08AM +0800 250000 %\n2023-11-14T22:13:20.500000+00:00\n2023-11-15T22:13:20.500000+00:00\n2026-11-01T23:59:00+00:00\nday is out of range for 2023-02: 29\nnot an ISO date (YYYY-MM-DD): 2026/11/01\n29\nFalse\n2 309 250000\n173109.25\n-3 86090 750000\n2026-10-30T09:30:00+08:00\n2026-10-30T08:00:00+08:00\nTrue True\nTrue\n54\n2026-10-30T08:00:00+08:00\n10800.0\n2026-02-28 2026-02-27\n2026-11-30\n2028-02-29\nday is out of range for 2026-02: 31\n2026-11-01T00:00:00+08:00\n2026-11-01T08:05:09.250000+00:00\n"
     );
 }
 
@@ -435,8 +435,8 @@ fn sqlite_stores_and_reads_structs_exactly() {
         stdout(&output),
         concat!(
             "2\n",
-            "1 milk pinned=false body=Option.Some(\"2 L\")\n",
-            "2 rent pinned=true body=Option.None\n",
+            "1 milk pinned=False body=Option.Some('2 L')\n",
+            "2 rent pinned=True body=Option.None\n",
             "updated 1\n",
             "2\n",
             "9007199254740993\n",
@@ -466,8 +466,8 @@ fn cli_reads_options_from_struct_fields() {
     assert_eq!(
         stdout(&output),
         concat!(
-            "all=true dry=false due=Option.None tag=[\"a\", \"b\"] count=3 ratio=Option.None args=[\"x\", \"y\"]\n",
-            "all=false dry=true due=Option.Some(\"2026-11-01\") tag=[] count=7 ratio=Option.Some(0.5) args=[\"--not-an-option\"]\n",
+            "all=True dry=False due=Option.None tag=['a', 'b'] count=3 ratio=Option.None args=['x', 'y']\n",
+            "all=False dry=True due=Option.Some('2026-11-01') tag=[] count=7 ratio=Option.Some(0.5) args=['--not-an-option']\n",
             "error: --count needs a whole number, not abc\n",
             "error: --count is required\n",
             "error: --count is given more than once\n",
@@ -516,8 +516,8 @@ fn json_converts_structs_lists_maps_options_and_enums() {
         stdout(&output),
         concat!(
             "[{\"id\": 1, \"text\": \"write\", \"done\": false, \"tags\": [\"work\"], \"due\": \"2026-11-01\", \"shape\": {\"type\": \"Circle\", \"r\": 1.5}, \"scores\": {\"a\": 1}}, {\"id\": 2, \"text\": \"milk\", \"done\": true, \"tags\": [], \"due\": null, \"shape\": \"Empty\", \"scores\": {}}]\n",
-            "true\n",
-            "Task(id: 3, text: \"x\", done: false, tags: [\"a\", \"b\"], due: Option.None, shape: Shape.Rect(2.0, 3.0), scores: {})\n",
+            "True\n",
+            "Task(id=3, text='x', done=False, tags=['a', 'b'], due=Option.None, shape=Shape.Rect(2.0, 3.0), scores={})\n",
             "error: [0].tags[1]: the JSON value is not a string\n",
             "error: [0].id: the JSON number 1.5 is not an integer\n",
             "error: [0].shape.h: missing\n",
@@ -578,7 +578,7 @@ fn main() -> !string:
         format!(
             "1.5\nthe value is nan{tail}\nthe value is inf{tail}\nthe value is -inf{tail}\n\
              [1].due: the value is nan{tail}\nxs[1]: the value is -inf{tail}\n500\n\
-             true\ntrue\ntrue\nfalse\n"
+             True\nTrue\nTrue\nFalse\n"
         ),
         "{}",
         stderr(&output)
@@ -625,7 +625,7 @@ fn main() -> !string:
     let output = case.run(source);
     assert_eq!(
         stdout(&output),
-        "ada:30 lin:28\n1 1:first\n8080 true\n",
+        "ada:30 lin:28\n1 1:first\n8080 True\n",
         "{}",
         stderr(&output)
     );

@@ -19,10 +19,10 @@ fn main():
 
 ```text
 3.0
-Point(x: 3.0, y: 4.0)
+Point(x=3.0, y=4.0)
 ```
 
-`println` shows the struct's name and fields, which makes debugging easy. Two structs compare with `==` field by field.
+`println` shows the struct's name and fields, as Python does for a dataclass. Two structs compare with `==` field by field.
 
 ## Change fields
 
@@ -78,7 +78,7 @@ fn main():
 
 ```text
 5.0
-Point(x: 4.0, y: 3.0)
+Point(x=4.0, y=3.0)
 ```
 
 - `Point.origin()` has no `self`, so you call it on the type. Functions like this are often used as constructors, such as `Point.new(...)`.
@@ -107,7 +107,7 @@ fn main():
 ```
 
 ```text
-core has 2 members: ["Ada", "Grace"]
+core has 2 members: ['Ada', 'Grace']
 ```
 
 ## Lists of structs
@@ -160,9 +160,9 @@ fn main():
 ```
 
 ```text
-Vec2(x: 4.0, y: 6.0)
-Vec2(x: 8.0, y: 12.0)
-true
+Vec2(x=4.0, y=6.0)
+Vec2(x=8.0, y=12.0)
+True
 ```
 
 | Operator | Method |
@@ -201,9 +201,9 @@ fn main():
 ```
 
 ```text
-Vec2(x: 2.0, y: 4.0)
+Vec2(x=2.0, y=4.0)
 5.0
-Vec2(x: 3.0, y: 6.0)
+Vec2(x=3.0, y=6.0)
 ```
 
 Two versions that take the same type are an error. Only operator methods can share a name.

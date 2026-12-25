@@ -122,7 +122,7 @@ fn control_flow_and_path_ownership() {
         String::from_utf8_lossy(&result.stderr)
     );
     assert!(String::from_utf8_lossy(&result.stdout)
-        .ends_with("false\ntrue\n99\ntrue\n99\ntrue\ntrue\n"));
+        .ends_with("False\nTrue\n99\nTrue\n99\nTrue\nTrue\n"));
     fs::write(&file, "fn classify(n: i64) -> string:\n    if n < 0: return \"negative\"\n    elif n == 0: return \"zero\"\n    elif n == 1: return \"one\"\n    else: return \"many\"\nfn show(n: i64):\n    let s = \"live\"\n    if n < 0:\n        let moved = s\n        return\n    elif n == 0:\n        let moved = s\n        return\n    println(s)\nfn main():\n    println(classify(-1))\n    println(classify(0))\n    println(classify(1))\n    println(classify(2))\n    show(-1)\n    show(0)\n    show(2)\n").unwrap();
     let result = invoke("run");
     assert!(
@@ -246,7 +246,7 @@ fn literal_match_and_chained_methods() {
     );
     assert_eq!(
         String::from_utf8_lossy(&output.stdout).replace("\r\n", "\n"),
-        "-1 is minus one\n0 is zero\n1 is small\n2 is small\n3 is small\n4 is many\nred\nyellow\nunknown fruit kiwi\nvowel\nother\nyes\nstopping\n[\"y\", \"z\"]\n2\n"
+        "-1 is minus one\n0 is zero\n1 is small\n2 is small\n3 is small\n4 is many\nred\nyellow\nunknown fruit kiwi\nvowel\nother\nyes\nstopping\n['y', 'z']\n2\n"
     );
     let output = case.run("fn next(n: i64) -> i64:\n    println(\"called\")\n    n + 1\nfn main():\n    match next(1):\n        1: println(\"one\")\n        2: println(\"two\")\n        _: println(\"other\")\n    let s = match next(5):\n        6: 1.5\n        _: 0.0\n    println(s)\n");
     assert_eq!(

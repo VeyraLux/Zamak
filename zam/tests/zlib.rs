@@ -44,7 +44,7 @@ fn main() -> !string:
     let output = case.run(source);
     assert_eq!(
         stdout(&output),
-        "0\n3421780262\n1\n300286872\n200:hello hello hello world! \ntrue\nabcabcabcabcabc\ntrue\n1500:1141194536\n"
+        "0\n3421780262\n1\n300286872\n200:hello hello hello world! \nTrue\nabcabcabcabcabc\nTrue\n1500:1141194536\n"
     );
 }
 
@@ -132,7 +132,7 @@ fn main() -> !string:
     let output = case.run(source);
     assert_eq!(
         stdout(&output),
-        "empty ok\nrep ok\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\n"
+        "empty ok\nrep ok\nTrue\nTrue\nTrue\nTrue\nTrue\nTrue\nTrue\nTrue\nTrue\nTrue\nTrue\nTrue\n"
     );
 }
 
@@ -230,5 +230,5 @@ fn main() -> !string:
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );
-    assert_eq!(stdout(&output).trim(), "true");
+    assert_eq!(stdout(&output).trim(), "True");
 }

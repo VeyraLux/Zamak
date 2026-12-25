@@ -44,7 +44,7 @@ fn main():
     );
     assert_eq!(
         String::from_utf8_lossy(&result.stdout),
-        "0\n4\n3\n3\n-1\n6\nfalse\ntrue\n"
+        "0\n4\n3\n3\n-1\n6\nFalse\nTrue\n"
     );
 }
 

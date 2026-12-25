@@ -62,7 +62,7 @@ fn main():
 
 ```text
 10.0
-true
+True
 ```
 
 To convert explicitly, use `float(n)` or `int(x)`. `int` drops the fractional part, rounding toward zero:
@@ -173,8 +173,8 @@ fn main():
 ```
 
 ```text
-true
-false
+True
+False
 ```
 
 `and` and `or` stop as soon as the result is known, so the right side runs only when it's needed. Their precedence follows Python: `not` binds tighter than `and`, which binds tighter than `or`.
@@ -198,7 +198,7 @@ fn main():
 2
 11
 16
-true
+True
 ```
 
 A shift count must be from 0 to 63.

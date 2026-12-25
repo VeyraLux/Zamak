@@ -78,6 +78,6 @@ fn main() -> !string:
     let output = case.run(&source);
     assert_eq!(
         stdout(&output),
-        "4\nAda\nhello, \"world\"\nBob\nJr.\nline1\nline2\nempty_tail=true\n3 Ada=hello, \"world\"\ntrue\nscore,name\n95,Ada\n88,\"Bob\nJr.\"\n,Cara\n\n1|x\ty\ntrue\nCara\n0\n2:true\ntrue\ntrue\ntrue\ntrue\ntrue\n"
+        "4\nAda\nhello, \"world\"\nBob\nJr.\nline1\nline2\nempty_tail=True\n3 Ada=hello, \"world\"\nTrue\nscore,name\n95,Ada\n88,\"Bob\nJr.\"\n,Cara\n\n1|x\ty\nTrue\nCara\n0\n2:True\nTrue\nTrue\nTrue\nTrue\nTrue\n"
     );
 }

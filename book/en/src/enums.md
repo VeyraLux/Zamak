@@ -77,7 +77,7 @@ fn main():
 ```
 
 ```text
-[Task(title: "write", tags: ["today"])]
+[Task(title='write', tags=['today'])]
 ```
 
 ## Every case must be handled
@@ -185,7 +185,7 @@ fn main():
 ```
 
 ```text
-true true
+True True
 7
 0
 ```

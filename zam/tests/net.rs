@@ -22,7 +22,7 @@ fn tcp_connects_sends_and_receives_on_loopback() {
     );
     assert_eq!(
         stdout(&output),
-        "true\nping\nb\"pong\"\ntrue\ncannot listen on 127.0.0.1:70000: the port must be between 0 and 65535 (error 0)\n"
+        "True\nping\nb'pong'\nTrue\ncannot listen on 127.0.0.1:70000: the port must be between 0 and 65535 (error 0)\n"
     );
 }
 
@@ -221,7 +221,7 @@ fn tls_server_and_client_talk_over_loopback() {
     );
     assert_eq!(
         stdout(&client),
-        "200 secure /hi\nb\"ping\"\ncannot start TLS with example.com: the server's certificate is not trusted: The certificate Common Name (CN) does not match with the expected CN\n"
+        "200 secure /hi\nb'ping'\ncannot start TLS with example.com: the server's certificate is not trusted: The certificate Common Name (CN) does not match with the expected CN\n"
     );
     assert_eq!(stdout(&served), "refused\n");
 }

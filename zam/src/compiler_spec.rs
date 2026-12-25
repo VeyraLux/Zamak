@@ -227,6 +227,14 @@ pub fn check(text: &str, ty: Type) -> Result<Spec, String> {
                 );
             }
         }
+        // Python 的 `f"{True:>6}"` 是 `     1`：带说明时按整数显示。照做会让人意外，不照做又和
+        // Python 不同，所以不收。
+        Type::Bool => {
+            return Err(
+                "Python shows a bool as 1 or 0 when it has a format; write str(x) around it to align True or False, such as {str(x):>5}"
+                    .into(),
+            )
+        }
         _ => {
             if spec.precision.is_some() {
                 return Err(
@@ -340,7 +348,7 @@ mod tests {
         assert!(error.contains("0x, 0o or 0b prefix"), "{error}");
         let error = check("+", Type::Owned).unwrap_err();
         assert!(error.contains("need a number"), "{error}");
-        let error = check("s", Type::Bool).unwrap_err();
-        assert!(error.contains("needs a string"), "{error}");
+        let error = check(">5", Type::Bool).unwrap_err();
+        assert!(error.contains("write str(x) around it"), "{error}");
     }
 }

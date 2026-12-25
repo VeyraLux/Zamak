@@ -81,7 +81,7 @@ To change a value, declare it with `let mut` and assign to it. To hold a differe
 | --- | --- | --- |
 | `i64` | 64-bit signed integers | `42`, `-7`, `1_000_000`, `0xFF` |
 | `f64` | 64-bit floating-point numbers | `3.14`, `2.0`, `1e-9` |
-| `bool` | `true` and `false` | `true` |
+| `bool` | `True` and `False` | `True` |
 | `string` | UTF-8 text | `"hello"`, `"你好"` |
 
 Zamak infers the type from the value. To state it, add a type annotation after the name:
@@ -89,13 +89,13 @@ Zamak infers the type from the value. To state it, add a type annotation after t
 ```zamak
 fn main():
     let ratio: f64 = 1
-    let ready: bool = false
+    let ready: bool = False
     let label: string = "total"
     println(f"{label}: {ratio}, ready: {ready}")
 ```
 
 ```text
-total: 1.0, ready: false
+total: 1.0, ready: False
 ```
 
 An annotation is required when the value doesn't show the type, such as an empty list or map:

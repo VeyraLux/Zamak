@@ -93,13 +93,13 @@ fn main():
 ```
 
 ```text
-true
+True
 1
 2
 [1, 1, 3, 4]
 min 1, max 4, sum 9
 [1, 3]
-["Ada", "Grace", "Linus"]
+['Ada', 'Grace', 'Linus']
 ```
 
 - `xs.index(x)` 是第一个等于 `x` 的元素的位置。没有时程序停下，与 Python 相同。`xs.index_of(x)` 则返回 -1。
@@ -134,7 +134,7 @@ Paris
 Lyon
 Nice
 smallest: Nice
-["fig", "pear", "banana"]
+['fig', 'pear', 'banana']
 ```
 
 - key 函数对每个元素只调用一次，返回 `i64`、`f64`、`bool`、`string`、由它们组成的元组，或定义了 `__lt__` 的结构体。
@@ -167,7 +167,7 @@ Brest
 Nice
 ```
 
-找不到合适的键时，给 `sort_by` 一个函数，`a` 应该排在前面时返回 `true`：`towns.sort_by(fn(a, b): a.name.lower() < b.name.lower())`。
+找不到合适的键时，给 `sort_by` 一个函数，`a` 应该排在前面时返回 `True`：`towns.sort_by(fn(a, b): a.name.lower() < b.name.lower())`。
 
 ### 在循环里修改元素
 
@@ -202,7 +202,7 @@ fn main():
 
 ```text
 4
-true
+True
 [0, 0, 0, 1]
 [0, 0, 7]
 ```
@@ -228,12 +228,12 @@ fn main():
 ```
 
 ```text
-{"Ada": 37, "Grace": 85, "Linus": 21}
+{'Ada': 37, 'Grace': 85, 'Linus': 21}
 85
 0
-true
-true
-["Ada", "Linus"]
+True
+True
+['Ada', 'Linus']
 2
 ```
 
@@ -257,7 +257,7 @@ fn main():
 ```
 
 ```text
-{"m": 1, "i": 4, "s": 4, "p": 2}
+{'m': 1, 'i': 4, 's': 4, 'p': 2}
 ```
 
 ### 分组
@@ -277,7 +277,7 @@ fn main():
 ```
 
 ```text
-{"a": ["apple", "avocado"], "b": ["banana", "blueberry"], "c": ["cherry"]}
+{'a': ['apple', 'avocado'], 'b': ['banana', 'blueberry'], 'c': ['cherry']}
 ```
 
 ## 集合
@@ -300,9 +300,9 @@ fn main():
 
 ```text
 3
-true
-["apple", "kiwi", "plum"]
-["kiwi"]
+True
+['apple', 'kiwi', 'plum']
+['kiwi']
 set()
 ```
 
@@ -334,7 +334,7 @@ fn main():
 3
 three
 1..9
-[("Ada", 90)]
+[('Ada', 90)]
 ```
 
 同一种类型的元组可以用 `==`、`<`、`<=`、`>`、`>=` 逐项比较，规则同 Python：第一处不同的项决定结果。元组列表不用 key 也能排序：
@@ -348,13 +348,13 @@ fn main():
 ```
 
 ```text
-true
-[(2, "ann"), (2, "bo"), (3, "al")]
-(3, "al")
+True
+[(2, 'ann'), (2, 'bo'), (3, 'al')]
+(3, 'al')
 ```
 
 - 每一项都要有顺序：`i64`、`f64`、`bool`、`string`、另一个元组，或定义了相应运算符方法的结构体（`<` 对应 `__lt__`）。否则会报错并指出是哪一项，例如 `.1 这一项是 [i64]，没有顺序`。
-- NaN 与自己不相等，所以比较停在这一项：`(nan, 1) < (nan, 2)` 是 `false`。Python 里两个不同的 NaN 也是这个结果。
+- NaN 与自己不相等，所以比较停在这一项：`(nan, 1) < (nan, 2)` 是 `False`。Python 里两个不同的 NaN 也是这个结果。
 
 元组适合临时组合几个值，例如多个返回值。这组值有自己的含义时，用结构体给它起个名字。
 

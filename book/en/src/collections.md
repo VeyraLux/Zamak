@@ -93,13 +93,13 @@ fn main():
 ```
 
 ```text
-true
+True
 1
 2
 [1, 1, 3, 4]
 min 1, max 4, sum 9
 [1, 3]
-["Ada", "Grace", "Linus"]
+['Ada', 'Grace', 'Linus']
 ```
 
 - `xs.index(x)` is the position of the first element equal to `x`. When there's none, the program stops, as in Python. `xs.index_of(x)` returns -1 instead.
@@ -134,7 +134,7 @@ Paris
 Lyon
 Nice
 smallest: Nice
-["fig", "pear", "banana"]
+['fig', 'pear', 'banana']
 ```
 
 - The key function runs once for each element. It returns an `i64`, `f64`, `bool`, `string`, a tuple of these, or a struct that defines `__lt__`.
@@ -167,7 +167,7 @@ Brest
 Nice
 ```
 
-When no key fits, give `sort_by` a function that returns `true` when `a` goes first: `towns.sort_by(fn(a, b): a.name.lower() < b.name.lower())`.
+When no key fits, give `sort_by` a function that returns `True` when `a` goes first: `towns.sort_by(fn(a, b): a.name.lower() < b.name.lower())`.
 
 ### Change elements in a loop
 
@@ -202,7 +202,7 @@ fn main():
 
 ```text
 4
-true
+True
 [0, 0, 0, 1]
 [0, 0, 7]
 ```
@@ -228,12 +228,12 @@ fn main():
 ```
 
 ```text
-{"Ada": 37, "Grace": 85, "Linus": 21}
+{'Ada': 37, 'Grace': 85, 'Linus': 21}
 85
 0
-true
-true
-["Ada", "Linus"]
+True
+True
+['Ada', 'Linus']
 2
 ```
 
@@ -257,7 +257,7 @@ fn main():
 ```
 
 ```text
-{"m": 1, "i": 4, "s": 4, "p": 2}
+{'m': 1, 'i': 4, 's': 4, 'p': 2}
 ```
 
 ### Group values
@@ -277,7 +277,7 @@ fn main():
 ```
 
 ```text
-{"a": ["apple", "avocado"], "b": ["banana", "blueberry"], "c": ["cherry"]}
+{'a': ['apple', 'avocado'], 'b': ['banana', 'blueberry'], 'c': ['cherry']}
 ```
 
 ## Sets
@@ -300,9 +300,9 @@ fn main():
 
 ```text
 3
-true
-["apple", "kiwi", "plum"]
-["kiwi"]
+True
+['apple', 'kiwi', 'plum']
+['kiwi']
 set()
 ```
 
@@ -334,7 +334,7 @@ fn main():
 3
 three
 1..9
-[("Ada", 90)]
+[('Ada', 90)]
 ```
 
 Tuples of the same type compare with `==`, `<`, `<=`, `>`, and `>=` item by item, as in Python: the first item that differs decides, and a list of tuples sorts without a key:
@@ -348,13 +348,13 @@ fn main():
 ```
 
 ```text
-true
-[(2, "ann"), (2, "bo"), (3, "al")]
-(3, "al")
+True
+[(2, 'ann'), (2, 'bo'), (3, 'al')]
+(3, 'al')
 ```
 
 - Each item has to have an order: an `i64`, `f64`, `bool`, `string`, another tuple, or a struct that defines the operator, such as `__lt__` for `<`. Otherwise it's an error that names the item, such as `item .1 is [i64], which has no order`.
-- A NaN item isn't equal to itself, so the comparison stops there: `(nan, 1) < (nan, 2)` is `false`. Python gives the same answer for two different NaN values.
+- A NaN item isn't equal to itself, so the comparison stops there: `(nan, 1) < (nan, 2)` is `False`. Python gives the same answer for two different NaN values.
 
 Use a tuple for a short-lived group, such as several return values. When the group has a meaning of its own, give it a name with a struct.
 

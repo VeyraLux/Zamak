@@ -33,7 +33,7 @@ fn main() -> !string:
 
 If the input ends before `input` gets a line, the program stops with an error, as an uncaught `EOFError` does in Python. To read until the input ends, use `io.read_line` from `std/io`.
 
-`io.read_line` reads one line at a time and returns `false` at the end of the input. This program numbers the lines it reads:
+`io.read_line` reads one line at a time and returns `False` at the end of the input. This program numbers the lines it reads:
 
 ```zamak,check
 use std/io
@@ -103,11 +103,11 @@ fn main() -> !string:
 ```
 
 ```text
-["buy milk", "write tests"]
-true
-["todo.txt"]
+['buy milk', 'write tests']
+True
+['todo.txt']
 todo.txt todo .txt
-false
+False
 ```
 
 | Function | What it does |
@@ -163,10 +163,10 @@ fn main():
 ```
 
 ```text
-true
-true
+True
+True
 1970-01-01T00:00:00Z
-true
+True
 ```
 
 - `time.time()` is the current time in seconds since 1970, and `time.monotonic()` measures durations. `time.sleep(seconds)` pauses. `time.iso_utc(t)` and `time.iso_local(t)` format a time.
@@ -244,7 +244,7 @@ fn main() -> !string:
 5415.5
 1:30:15.500000
 2026-11-02T09:30:15.500000+08:00
-true
+True
 ```
 
 - A `Date` has `year`, `month`, and `day`. `datetime.today()` is today's date, and `datetime.date(y, m, d)` checks the values. Years go from 1 to 9999, as in Python. Arithmetic that goes past them stops the program with `date value out of range`.
@@ -278,9 +278,9 @@ fn main() -> !string:
 ```
 
 ```text
-b"\xde\xad\xbe\xef"
+b'\xde\xad\xbe\xef'
 deadbeef
-b"\x00\x00\x00\x00"
+b'\x00\x00\x00\x00'
 ```
 
 | Function | What it does |
@@ -409,8 +409,8 @@ fn main() -> !string:
 ```
 
 ```text
-1 milk false Option.Some("2 L")
-2 rent true Option.None
+1 milk False Option.Some('2 L')
+2 rent True Option.None
 ```
 
 | Method | What it does |
@@ -428,7 +428,7 @@ Write parameters with `sqlite.integer(n)`, `sqlite.real(x)`, `sqlite.text(s)`, a
 Values go in and come back exactly. Anything that doesn't fit is an error, never a silent change:
 
 - An integer keeps every digit of its `i64`.
-- A `bool` is stored as `0` or `1`, and a column declared `BOOLEAN` reads back as `true` or `false`.
+- A `bool` is stored as `0` or `1`, and a column declared `BOOLEAN` reads back as `True` or `False`.
 - `NULL` reads as `Option.None`. For a field that isn't an `Option`, it's an error.
 - A list or struct field can't go in one column. Store `json.encode(...)` in a string field, or use a second table.
 - `execute` and the query methods run exactly one statement. To run several, use `execute_script`.
@@ -459,13 +459,13 @@ fn main() -> !string:
 ```
 
 ```text
-true Option.None ["work", "home"] 3 ["report.txt"]
+True Option.None ['work', 'home'] 3 ['report.txt']
 --count needs a whole number, not three
 ```
 
 | Field type | On the command line |
 | --- | --- |
-| `bool` | `--all` is a switch: present means `true`. |
+| `bool` | `--all` is a switch: present means `True`. |
 | `i64`, `f64`, `string` | `--count 3` or `--count=3`. Required, and a value of the wrong type is an error. |
 | `Option[...]` | Optional; a missing option is `None`. |
 | `[...]` | Repeatable: `--tag a --tag b`. |
@@ -495,7 +495,7 @@ fn main() -> !string:
 ```
 
 ```text
-["12", "345"]
+['12', '345']
 #12, #345
 345
 ```
@@ -657,7 +657,7 @@ fn main() -> !string:
 
 ```text
 3421780262
-true
+True
 ```
 
 `std/zlib` is implemented in pure Zamak and provides `crc32`, `adler32`, `compress(data, level=6)`, `decompress`, `deflate(data, level=6)`, `inflate`, `gzip_compress`, and `gzip_decompress`. Compressed output uses complete Huffman tables so system zlib and Pillow can inflate it.

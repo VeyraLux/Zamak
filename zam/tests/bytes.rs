@@ -17,9 +17,9 @@ fn bytes_example_reads_writes_and_converts() {
     let output = case.run(include_str!("../../examples/values/bytes.zm"));
     assert_eq!(
         stdout(&output),
-        "b\"AB\\x00\\xff\\n\"\n5\n65\n10\nb\"Bb\\x00\\xff\\nC\"\nb\"b\\x00\"\n240\ntrue\n-1\n\
-b\"h\\xc3\\xa9llo\"\nhéllo\n68c3a96c6c6f\nb\"\\xde\\xad\\xbe\\xef\"\ntrue\n\
-Packet(kind: 1, body: b\"hi\")\n[b\"x\", b\"yz\", b\"hi\"]\nb\"xyzhi\"\n6\ninvalid UTF-8 at byte 0\n"
+        "b'AB\\x00\\xff\\n'\n5\n65\n10\nb'Bb\\x00\\xff\\nC'\nb'b\\x00'\n240\nTrue\n-1\n\
+b'h\\xc3\\xa9llo'\nhéllo\n68c3a96c6c6f\nb'\\xde\\xad\\xbe\\xef'\nTrue\n\
+Packet(kind=1, body=b'hi')\n[b'x', b'yz', b'hi']\nb'xyzhi'\n6\ninvalid UTF-8 at byte 0\n"
     );
 }
 
@@ -37,7 +37,7 @@ fn bytes_round_trip_through_files_and_containers() {
     let output = case.run(&source);
     assert_eq!(
         stdout(&output),
-        "b\"\\x00\\x01\\xfe!\"\n{\"a\": b\"\\x00\\x01\\xfe!\"}\nb\"\\x00\\x01!\\xfe\"\n254\nodd number of hex digits\ninvalid hex digit at position 0\nb\"AB\\x00!\"\n"
+        "b'\\x00\\x01\\xfe!'\n{'a': b'\\x00\\x01\\xfe!'}\nb'\\x00\\x01!\\xfe'\n254\nodd number of hex digits\ninvalid hex digit at position 0\nb'AB\\x00!'\n"
     );
 }
 

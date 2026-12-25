@@ -22,7 +22,7 @@
 | `and`、`or`、`not` | 逻辑运算。 |
 | `pass` | 空代码块。 |
 | `self` | 调用方法的那个值。 |
-| `true`、`false`（也可写 `True`、`False`） | 布尔值。 |
+| `True`、`False`（也可写 `true`、`false`） | 布尔值。 |
 
 ## 运算符优先级
 
@@ -60,8 +60,8 @@ fn main():
 -4
 512
 7
-true
-true
+True
+True
 ```
 
 ## 赋值运算符

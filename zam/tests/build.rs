@@ -195,7 +195,7 @@ fn project_cache_execution_and_failures() {
     assert_eq!(record.matches("OBJECT MISS").count(), 1);
     assert_eq!(
         successful(invoke(&artifact(&record), &cache, "run")),
-        "true\n"
+        "True\n"
     );
     fs::write(
         b.join("src/unused.zm"),

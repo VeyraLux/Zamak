@@ -12,7 +12,8 @@ Zamak 尽可能沿用 Python 的名字和规则。这篇附录列出哪些与 Py
 - 元组逐项比较，所以 `(1, "b") < (1, "c")`、`sorted(pairs)`、`key=fn(p): (-p.age, p.name)` 都和 Python 一样。
 - 负数下标和切片：`xs[-1]`、`xs[1:3]`、`s[:5]`。
 - `f"..."` 字符串，以及 `strip`、`split`、`join`、`startswith`、`replace`、`lower` 等字符串方法。
-- 除了 `true` 和 `false`，也接受 `True` 和 `False`。
+- 布尔值是 `True` 和 `False`，也可以写 `true` 和 `false`。
+- 值打印出来的样子与 Python 相同：`True`、`['a', 'b']`、`{'n': 1}`、`(1,)`；结构体像 dataclass 一样显示成 `Point(x=1, y=2)`。
 
 ## 写法不同
 

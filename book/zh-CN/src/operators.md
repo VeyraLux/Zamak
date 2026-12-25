@@ -62,7 +62,7 @@ fn main():
 
 ```text
 10.0
-true
+True
 ```
 
 要显式转换，用 `float(n)` 或 `int(x)`。`int` 丢掉小数部分，向零取整：
@@ -173,8 +173,8 @@ fn main():
 ```
 
 ```text
-true
-false
+True
+False
 ```
 
 `and` 和 `or` 一旦能确定结果就不再往下算，所以右边只在需要时才执行。优先级与 Python 相同：`not` 高于 `and`，`and` 高于 `or`。
@@ -198,7 +198,7 @@ fn main():
 2
 11
 16
-true
+True
 ```
 
 移位的位数必须在 0 到 63 之间。

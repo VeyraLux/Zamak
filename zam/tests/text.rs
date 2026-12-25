@@ -17,7 +17,7 @@ fn ord_of_a_literal_is_a_constant() {
     let output = case.run("use std/string\nconst HASH = ord(\"#\")\nfn kind(byte: i64) -> string:\n    match byte:\n        ord('a') | ord('e'): \"vowel\"\n        ord(\"{\"): \"brace\"\n        _: \"other\"\nfn main():\n    println(ord('\\n'), ord('\\''), ord('\\\\'), ord('中'))\n    let text = \"#title\"\n    println(string.byte_at(&text, 0) == HASH)\n    println(ord('7') - ord('0'))\n    println(kind(101), kind(123), kind(98))\n");
     assert_eq!(
         stdout(&output),
-        "10 39 92 20013\ntrue\n7\nvowel brace other\n"
+        "10 39 92 20013\nTrue\n7\nvowel brace other\n"
     );
 }
 
@@ -105,7 +105,7 @@ fn main() -> !string:
 invalid integer: _1\ninvalid integer: 1_\ninvalid integer: 1__0\ninvalid integer:  \n\
 invalid integer: 1 2\ninvalid integer: \u{200b}1\n\
 1.5\n10.25\n-1.0\ninvalid float: 1_.5\ninvalid float: 1._5\ninvalid float: 1e_1\ninvalid float: \u{3000}\n\
-[\"a\", \"b\", \"c\", \"d\"]\na\nb\nc\nd\n[x]\n[x\u{200a}]\n[é]\n[\u{200b}x]\ntrue\nfalse\nfalse\nfalse\n\
+['a', 'b', 'c', 'd']\na\nb\nc\nd\n[x]\n[x\u{200a}]\n[é]\n[\u{200b}x]\nTrue\nFalse\nFalse\nFalse\n\
 aa\nno group named 1_0\n"
     );
 }
@@ -118,7 +118,7 @@ fn string_search_replace_and_case() {
     );
     assert_eq!(
         stdout(&output),
-        "4\n4\n-1\n7\ntrue\nfalse\ntrue\nfalse\ntrue\nfalse\na + b + a + b\n-\na-b-a-b\n文文\nhello, 世界 abc\nHELLO, 世界 ABC\n"
+        "4\n4\n-1\n7\nTrue\nFalse\nTrue\nFalse\nTrue\nFalse\na + b + a + b\n-\na-b-a-b\n文文\nhello, 世界 abc\nHELLO, 世界 ABC\n"
     );
     // 与 Python 相同：起点超过末尾时找不到，不报错。
     let output = case.run("use std/string\nfn main():\n    let s = \"ab\"\n    println(string.find_from(&s, \"a\", 3))\n");
@@ -135,7 +135,7 @@ fn characters_bytes_and_padding() {
         "9\n!好你 kamaZ\n20320 97\n好!\nIBM 97 90\n195 169\né\nababab\n2\n|amy   |  30|\n|李雷    |  20|\n|bob   |  30|\n"
     );
     let output = case.run("use std/string\nfn main():\n    println(string.repeat(\"x\", -2) == \"\")\n    println(string.count(\"aaaa\", \"aa\"))\n    println(string.count(\"你好\", \"\"))\n    let empty = string.chars(\"\")\n    println(empty.len())\n    println(string.pad_left(\"long\", 2))\n");
-    assert_eq!(stdout(&output), "true\n2\n3\n0\nlong\n");
+    assert_eq!(stdout(&output), "True\n2\n3\n0\nlong\n");
     for (body, message) in [
         ("println(string.from_code(55296))", "zam: invalid code point"),
         ("println(string.from_code(-1))", "zam: invalid code point"),

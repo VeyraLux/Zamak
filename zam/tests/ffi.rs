@@ -52,7 +52,7 @@ fn extern_functions_call_c_sources_and_libraries() {
     );
     let output = zam(&["run", example.to_str().unwrap()], &cache);
     assert!(output.status.success(), "{}", stderr(&output));
-    assert_eq!(stdout(&output), "2\nhello, zamak\n6.0\ntrue\n4.0\n");
+    assert_eq!(stdout(&output), "2\nhello, zamak\n6.0\nTrue\n4.0\n");
     assert!(stderr(&output).contains("[c] called from zamak"));
     assert!(stderr(&output).contains("OBJECT MISS"));
     let again = zam(&["build", example.to_str().unwrap()], &cache);
@@ -169,7 +169,7 @@ fn c_handles_are_closed_exactly_once() {
     );
     let output = zam(&["run", example.to_str().unwrap()], &cache);
     assert!(output.status.success(), "{}", stderr(&output));
-    assert_eq!(stdout(&output), "7\n-1\n1\n0\nbeta\n1\ntrue\n2\n532\n");
+    assert_eq!(stdout(&output), "7\n-1\n1\n0\nbeta\n1\nTrue\n2\n532\n");
 
     // 没有头文件时按 Zamak 的签名写原型（句柄是 void *）。句柄放进列表、结构体字段，移动之后
     // 只有新的所有者释放它。

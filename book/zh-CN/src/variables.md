@@ -81,7 +81,7 @@ fn main():
 | --- | --- | --- |
 | `i64` | 64 位有符号整数 | `42`、`-7`、`1_000_000`、`0xFF` |
 | `f64` | 64 位浮点数 | `3.14`、`2.0`、`1e-9` |
-| `bool` | `true` 和 `false` | `true` |
+| `bool` | `True` 和 `False` | `True` |
 | `string` | UTF-8 文本 | `"hello"`、`"你好"` |
 
 Zamak 根据值推断类型。要写明类型，在名字后面加类型标注：
@@ -89,13 +89,13 @@ Zamak 根据值推断类型。要写明类型，在名字后面加类型标注�
 ```zamak
 fn main():
     let ratio: f64 = 1
-    let ready: bool = false
+    let ready: bool = False
     let label: string = "total"
     println(f"{label}: {ratio}, ready: {ready}")
 ```
 
 ```text
-total: 1.0, ready: false
+total: 1.0, ready: False
 ```
 
 值本身看不出类型时，必须写标注，例如空列表或空字典：

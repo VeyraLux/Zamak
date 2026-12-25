@@ -119,7 +119,7 @@ fn mcp_server_exposes_the_zamak_tools() {
     );
     assert!(!error, "{output}");
     assert!(
-        output.starts_with("exit code: 0\n--- stdout\nhello world true\n"),
+        output.starts_with("exit code: 0\n--- stdout\nhello world True\n"),
         "{output}"
     );
 

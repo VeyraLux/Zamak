@@ -90,7 +90,7 @@ fn main():
     );
     assert_eq!(
         stdout(&output),
-        "2\na: open\nb: done by ann\nc: done by bob\ndone by cid\ntrue\nkept\n3\n"
+        "2\na: open\nb: done by ann\nc: done by bob\ndone by cid\nTrue\nkept\n3\n"
     );
 }
 

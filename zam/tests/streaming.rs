@@ -95,7 +95,7 @@ fn map_updates_look_up_once_and_keep_checks() {
     );
     assert_eq!(
         stdout(&output),
-        "{\"b\": 3, \"a\": 1, \"c\": 1}\n{0: 0.25, 1: 0.25}\n"
+        "{'b': 3, 'a': 1, 'c': 1}\n{0: 0.25, 1: 0.25}\n"
     );
     assert!(c.contains("slotMsi(") && c.contains("slotMif("), "{c}");
     // 溢出照常检查。

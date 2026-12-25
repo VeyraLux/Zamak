@@ -33,7 +33,7 @@ fn main() -> !string:
 
 如果 `input` 还没读到一行输入就结束了，程序会报错停下，就像 Python 里没人接住的 `EOFError`。要一直读到输入结束，用 `std/io` 里的 `io.read_line`。
 
-`io.read_line` 每次读一行，输入结束时返回 `false`。下面的程序给读到的每一行编号：
+`io.read_line` 每次读一行，输入结束时返回 `False`。下面的程序给读到的每一行编号：
 
 ```zamak,check
 use std/io
@@ -103,11 +103,11 @@ fn main() -> !string:
 ```
 
 ```text
-["buy milk", "write tests"]
-true
-["todo.txt"]
+['buy milk', 'write tests']
+True
+['todo.txt']
 todo.txt todo .txt
-false
+False
 ```
 
 | 函数 | 作用 |
@@ -163,10 +163,10 @@ fn main():
 ```
 
 ```text
-true
-true
+True
+True
 1970-01-01T00:00:00Z
-true
+True
 ```
 
 - `time.time()` 是自 1970 年以来的秒数，`time.monotonic()` 用来测量时长，`time.sleep(seconds)` 暂停。`time.iso_utc(t)` 和 `time.iso_local(t)` 格式化时间。
@@ -244,7 +244,7 @@ fn main() -> !string:
 5415.5
 1:30:15.500000
 2026-11-02T09:30:15.500000+08:00
-true
+True
 ```
 
 - `Date` 有 `year`、`month`、`day`。`datetime.today()` 是今天的日期，`datetime.date(y, m, d)` 会检查数值是否合法。年份是 1 到 9999，同 Python；加减超出这个范围时程序停下，报 `date value out of range`。
@@ -278,9 +278,9 @@ fn main() -> !string:
 ```
 
 ```text
-b"\xde\xad\xbe\xef"
+b'\xde\xad\xbe\xef'
 deadbeef
-b"\x00\x00\x00\x00"
+b'\x00\x00\x00\x00'
 ```
 
 | 函数 | 作用 |
@@ -409,8 +409,8 @@ fn main() -> !string:
 ```
 
 ```text
-1 milk false Option.Some("2 L")
-2 rent true Option.None
+1 milk False Option.Some('2 L')
+2 rent True Option.None
 ```
 
 | 方法 | 作用 |
@@ -428,7 +428,7 @@ fn main() -> !string:
 存进去什么，读出来就是什么；放不进去的直接报错，绝不悄悄改值：
 
 - 整数保留 `i64` 的每一位。
-- `bool` 存成 `0` 或 `1`；声明成 `BOOLEAN` 的列读回 `true` 或 `false`。
+- `bool` 存成 `0` 或 `1`；声明成 `BOOLEAN` 的列读回 `True` 或 `False`。
 - `NULL` 读成 `Option.None`；字段不是 `Option` 时报错。
 - 列表或结构体字段放不进一列。把 `json.encode(...)` 存进字符串字段，或者另建一张表。
 - `execute` 和各个查询方法只执行一条语句；要执行几条，用 `execute_script`。
@@ -459,13 +459,13 @@ fn main() -> !string:
 ```
 
 ```text
-true Option.None ["work", "home"] 3 ["report.txt"]
+True Option.None ['work', 'home'] 3 ['report.txt']
 --count needs a whole number, not three
 ```
 
 | 字段类型 | 命令行上的写法 |
 | --- | --- |
-| `bool` | `--all` 是开关：写了就是 `true`。 |
+| `bool` | `--all` 是开关：写了就是 `True`。 |
 | `i64`、`f64`、`string` | `--count 3` 或 `--count=3`。必须写，类型不对时报错。 |
 | `Option[...]` | 可以不写，没写时是 `None`。 |
 | `[...]` | 可以写几次：`--tag a --tag b`。 |
@@ -495,7 +495,7 @@ fn main() -> !string:
 ```
 
 ```text
-["12", "345"]
+['12', '345']
 #12, #345
 345
 ```
@@ -657,7 +657,7 @@ fn main() -> !string:
 
 ```text
 3421780262
-true
+True
 ```
 
 `std/zlib` 完全用纯 Zamak 实现，提供 `crc32`、`adler32`、`compress(data, level=6)`、`decompress`、`deflate(data, level=6)`、`inflate`、`gzip_compress` 与 `gzip_decompress`。压缩结果使用完整 Huffman 码表，系统 zlib 与 Pillow 可以直接解压。

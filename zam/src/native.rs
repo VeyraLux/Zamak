@@ -362,7 +362,22 @@ static S from_int(int64_t value) {
     return own((const unsigned char*)buffer, (size_t)n);
 }
 static S from_bool(int value) {
-    return own((const unsigned char*)(value ? "true" : "false"), value ? 4 : 5);
+    return own((const unsigned char*)(value ? "True" : "False"), value ? 4 : 5);
+}
+// 从 p 开始的一个 UTF-8 字符：返回字节数并写出码点；不合法（截断、过长编码、代理区、超出范围）时返回 0。
+static size_t zam_utf8_next(const unsigned char *p, size_t n, int64_t *code) {
+    size_t len, i; uint32_t c;
+    if (!n) return 0;
+    if (p[0] < 0x80) { *code = p[0]; return 1; }
+    if ((p[0] & 0xE0) == 0xC0) { len = 2; c = p[0] & 0x1F; }
+    else if ((p[0] & 0xF0) == 0xE0) { len = 3; c = p[0] & 0x0F; }
+    else if ((p[0] & 0xF8) == 0xF0) { len = 4; c = p[0] & 0x07; }
+    else return 0;
+    if (n < len) return 0;
+    for (i = 1; i < len; i++) { if ((p[i] & 0xC0) != 0x80) return 0; c = (c << 6) | (p[i] & 0x3F); }
+    if ((len == 2 && c < 0x80) || (len == 3 && c < 0x800) || (len == 4 && c < 0x10000) || c > 0x10FFFF || (c >= 0xD800 && c <= 0xDFFF)) return 0;
+    *code = c;
+    return len;
 }
 // f64 的文本，同 Python 的 str(float)：能原样读回的最短十进制；十进制指数在 [-4, 16) 内写成
 // 定点（整数也带 .0），否则写成 1e+16、1.5e-07（指数带符号、至少两位）。out 至少 48 字节，返回长度。
@@ -3275,21 +3290,6 @@ static void zam_last_part(S *p, size_t *start, size_t *end) {
     *start = e;
 }
 static void zam_string_bounds(void) { zam_panic_one("string index out of bounds"); exit(1); }
-// 从 p 开始的一个 UTF-8 字符：返回字节数并写出码点；不合法（截断、过长编码、代理区、超出范围）时返回 0。
-static size_t zam_utf8_next(const unsigned char *p, size_t n, int64_t *code) {
-    size_t len, i; uint32_t c;
-    if (!n) return 0;
-    if (p[0] < 0x80) { *code = p[0]; return 1; }
-    if ((p[0] & 0xE0) == 0xC0) { len = 2; c = p[0] & 0x1F; }
-    else if ((p[0] & 0xF0) == 0xE0) { len = 3; c = p[0] & 0x0F; }
-    else if ((p[0] & 0xF8) == 0xF0) { len = 4; c = p[0] & 0x07; }
-    else return 0;
-    if (n < len) return 0;
-    for (i = 1; i < len; i++) { if ((p[i] & 0xC0) != 0x80) return 0; c = (c << 6) | (p[i] & 0x3F); }
-    if ((len == 2 && c < 0x80) || (len == 3 && c < 0x800) || (len == 4 && c < 0x10000) || c > 0x10FFFF || (c >= 0xD800 && c <= 0xDFFF)) return 0;
-    *code = c;
-    return len;
-}
 // Python 的空白（str.isspace、split()、strip()、int() 认的 29 个码点）：U+0009–U+000D、
 // U+001C–U+001F、U+0020、U+0085、U+00A0、U+1680、U+2000–U+200A、U+2028、U+2029、U+202F、
 // U+205F、U+3000（中文里常见的全角空格）。
@@ -8700,7 +8700,7 @@ impl<'a> Generator<'a> {
                             }
                             Type::Float => format!("print_f64({value});\n"),
                             _ => format!(
-                                "if (puts({value} ? \"true\" : \"false\") == EOF) exit(1);\n"
+                                "if (puts({value} ? \"True\" : \"False\") == EOF) exit(1);\n"
                             ),
                         });
                         continue;

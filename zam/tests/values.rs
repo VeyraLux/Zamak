@@ -150,7 +150,7 @@ fn scalar_values_and_checked_arithmetic() {
         String::from_utf8_lossy(&result.stderr)
     );
     assert!(String::from_utf8_lossy(&result.stdout)
-        .ends_with("42\n20\ntrue\ntrue\n-9223372036854775808\n1\n"));
+        .ends_with("42\n20\nTrue\nTrue\n-9223372036854775808\n1\n"));
     fs::write(&file, "fn main():\n    println(1_000_000)\n    println(-9_223_372_036_854_775_808)\n    println(9_223_372_036_854_775_807)\n    println(1_2 + 3_4)\n").unwrap();
     let result = invoke("run");
     assert!(

@@ -7,7 +7,8 @@ use crate::compiler::{
 };
 use std::collections::BTreeSet;
 
-/// 文本拼接与基本值的显示。字符串在容器与结构体里加引号并转义，与字面量写法一致。
+/// 文本拼接与基本值的显示，逐字同 Python：布尔是 `True`/`False`，字符串在容器与结构体里写成
+/// `repr` 的样子（单引号优先，不可打印的字符写成转义）。
 pub const PRELUDE: &str = r#"static size_t zam_room(size_t n) { size_t c = 16; while (c < n) { if (c > SIZE_MAX / 2) return n; c *= 2; } return c; }
 // 只用于从空串开始拼出来的文本：容量总是 zam_room(len)，按 2 倍增长。
 static void zam_append(S *out, const void *p, size_t n) {
@@ -25,37 +26,61 @@ static void zam_append(S *out, const void *p, size_t n) {
 }
 static void zam_show_int(S *out, int64_t v) { char b[32]; int n = snprintf(b, sizeof b, "%" PRId64, v); zam_append(out, b, (size_t)n); }
 static void zam_show_f64(S *out, double v) { char b[48]; size_t n = zam_f64_text(v, b); zam_append(out, b, n); }
-static void zam_show_bool(S *out, int v) { if (v) zam_append(out, "true", 4); else zam_append(out, "false", 5); }
-static void zam_show_str(S *out, S *s) {
-    size_t i;
-    zam_append(out, "\"", 1);
-    for (i = 0; i < s->len; i++) {
-        unsigned char c = s->data[i];
-        if (c == '"') zam_append(out, "\\\"", 2);
-        else if (c == '\\') zam_append(out, "\\\\", 2);
-        else if (c == '\n') zam_append(out, "\\n", 2);
-        else if (c == '\r') zam_append(out, "\\r", 2);
-        else if (c == '\t') zam_append(out, "\\t", 2);
-        else zam_append(out, &c, 1);
-    }
-    zam_append(out, "\"", 1);
+static void zam_show_bool(S *out, int v) { if (v) zam_append(out, "True", 4); else zam_append(out, "False", 5); }
+// Python 的 str.isprintable()：控制字符、格式字符、私用区和空格以外的空白不可打印。
+static int zam_printable(int64_t c) {
+    if (c < 0x7f) return c >= 0x20;
+    if (c < 0xa1 || c == 0xad) return 0;
+    if (c < 0x600) return 1;
+    return !(c <= 0x605 || c == 0x61c || c == 0x6dd || c == 0x70f || c == 0x890 || c == 0x891 || c == 0x8e2 || c == 0x1680 || c == 0x180e
+        || (c >= 0x2000 && c <= 0x200f) || (c >= 0x2028 && c <= 0x202f) || (c >= 0x205f && c <= 0x206f) || c == 0x3000
+        || (c >= 0xe000 && c <= 0xf8ff) || c == 0xfeff || (c >= 0xfff0 && c <= 0xfffb) || c == 0xfffe || c == 0xffff
+        || c == 0x110bd || c == 0x110cd || (c >= 0x13430 && c <= 0x1343f) || (c >= 0x1bca0 && c <= 0x1bca3) || (c >= 0x1d173 && c <= 0x1d17a) || c >= 0xe0000);
 }
-// bytes 照 Python 的写法显示：b"..."，可打印的 ASCII 原样，其余写成 \xNN。
-static void zam_show_bytes(S *out, const uint8_t *p, size_t n) {
-    static const char digits[] = "0123456789abcdef";
-    size_t i;
-    zam_append(out, "b\"", 2);
-    for (i = 0; i < n; i++) {
-        unsigned char c = p[i];
-        if (c == '"') zam_append(out, "\\\"", 2);
-        else if (c == '\\') zam_append(out, "\\\\", 2);
-        else if (c == '\n') zam_append(out, "\\n", 2);
-        else if (c == '\r') zam_append(out, "\\r", 2);
-        else if (c == '\t') zam_append(out, "\\t", 2);
-        else if (c >= 32 && c < 127) zam_append(out, &c, 1);
-        else { char e[4]; e[0] = '\\'; e[1] = 'x'; e[2] = digits[c >> 4]; e[3] = digits[c & 15]; zam_append(out, e, 4); }
+// 一个字符的转义：\\、\n、引号，或者 \xNN、\uNNNN、\UNNNNNNNN。返回 0 表示原样写。
+static int zam_show_escape(S *out, int64_t c, char quote) {
+    char e[12]; int n;
+    if (c == quote || c == '\\') { e[0] = '\\'; e[1] = (char)c; n = 2; }
+    else if (c == '\n') { e[0] = '\\'; e[1] = 'n'; n = 2; }
+    else if (c == '\r') { e[0] = '\\'; e[1] = 'r'; n = 2; }
+    else if (c == '\t') { e[0] = '\\'; e[1] = 't'; n = 2; }
+    else if (zam_printable(c)) return 0;
+    else if (c < 0x100) n = snprintf(e, sizeof e, "\\x%02x", (unsigned)c);
+    else if (c < 0x10000) n = snprintf(e, sizeof e, "\\u%04x", (unsigned)c);
+    else n = snprintf(e, sizeof e, "\\U%08x", (unsigned)c);
+    zam_append(out, e, (size_t)n);
+    return 1;
+}
+static char zam_show_quote(const unsigned char *p, size_t n) {
+    return n && memchr(p, '\'', n) && !memchr(p, '"', n) ? '"' : '\'';
+}
+static void zam_show_str(S *out, S *s) {
+    size_t i = 0, from = 0, step; int64_t c = 0;
+    char quote = zam_show_quote(s->data, s->len);
+    zam_append(out, &quote, 1);
+    while (i < s->len) {
+        step = zam_utf8_next(s->data + i, s->len - i, &c);
+        if (!step) { step = 1; c = '?'; }
+        if (c == quote || c == '\\' || !zam_printable(c)) {
+            zam_append(out, s->data + from, i - from);
+            zam_show_escape(out, c, quote);
+            from = i + step;
+        }
+        i += step;
     }
-    zam_append(out, "\"", 1);
+    zam_append(out, s->data + from, i - from);
+    zam_append(out, &quote, 1);
+}
+static void zam_show_bytes(S *out, const uint8_t *p, size_t n) {
+    size_t i;
+    char quote = zam_show_quote(p, n);
+    zam_append(out, "b", 1);
+    zam_append(out, &quote, 1);
+    for (i = 0; i < n; i++) {
+        if (p[i] < 0x7f) { if (!zam_show_escape(out, p[i], quote)) zam_append(out, p + i, 1); }
+        else { char e[8]; zam_append(out, e, (size_t)snprintf(e, sizeof e, "\\x%02x", (unsigned)p[i])); }
+    }
+    zam_append(out, &quote, 1);
 }
 "#;
 
@@ -227,7 +252,7 @@ fn record(module: &Module, name: &str, protos: &mut String, defs: &mut String) {
     let mut eq_body = String::new();
     let mut show_body = String::new();
     if short.starts_with('(') {
-        // 元组按位置显示：`(1, "a")`。
+        // 元组按位置显示：`(1, 'a')`，只有一项时是 `(1,)`。
         eq_body.push_str("return 1");
         show_body.push_str(&text("out", "("));
         for (i, (_, ty)) in fields.iter().enumerate() {
@@ -242,7 +267,7 @@ fn record(module: &Module, name: &str, protos: &mut String, defs: &mut String) {
             show_body.push_str(&show(*ty, "out", &format!("&p->m{i}")));
         }
         eq_body.push(';');
-        show_body.push_str(&text("out", ")"));
+        show_body.push_str(&text("out", if fields.len() == 1 { ",)" } else { ")" }));
     } else if structure.variants.is_empty() {
         eq_body.push_str("return 1");
         show_body.push_str(&text("out", &format!("{short}(")));
@@ -253,9 +278,9 @@ fn record(module: &Module, name: &str, protos: &mut String, defs: &mut String) {
                 equal(*ty, &format!("&a->m{i}"), &format!("&b->m{i}"))
             ));
             let label = if i == 0 {
-                format!("{field}: ")
+                format!("{field}=")
             } else {
-                format!(", {field}: ")
+                format!(", {field}=")
             };
             show_body.push_str(&text("out", &label));
             show_body.push_str(&show(*ty, "out", &format!("&p->m{i}")));

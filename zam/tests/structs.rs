@@ -304,7 +304,7 @@ fn private_fields_belong_to_their_module() {
     let output = zam("run", &file);
     assert_eq!(
         String::from_utf8_lossy(&output.stdout),
-        "2026 1 31 true true\n2026-01-31 2026-02-01 20484\n2027-02-01\n2026-01-01 08:30:00.250000+08:00\n2026-01-01T00:30:00.250000+00:00\n1 day, 0:00:05 1 86405000000\n",
+        "2026 1 31 True True\n2026-01-31 2026-02-01 20484\n2027-02-01\n2026-01-01 08:30:00.250000+08:00\n2026-01-01T00:30:00.250000+00:00\n1 day, 0:00:05 1 86405000000\n",
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );

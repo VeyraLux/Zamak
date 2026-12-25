@@ -18,7 +18,7 @@ fn everyday_expressions_run() {
     let output = case.run(include_str!("../../examples/values/expressions.zm"));
     assert_eq!(
         stdout(&output),
-        "7\nnegative\nzero\nbig\nseven\n5\n16\n2\n31\nZamak!\nZa\nxyz\ntrue\ntrue\ntrue\ntrue\nfalse\nal\nn=10 max=7 len=6 first=bob up=ZA\n3 20\nno newline here\nann!\n"
+        "7\nnegative\nzero\nbig\nseven\n5\n16\n2\n31\nZamak!\nZa\nxyz\nTrue\nTrue\nTrue\nTrue\nFalse\nal\nn=10 max=7 len=6 first=bob up=ZA\n3 20\nno newline here\nann!\n"
     );
     assert_eq!(
         String::from_utf8_lossy(&output.stderr)
@@ -56,7 +56,7 @@ fn long_expressions_check_in_linear_time() {
     let case = Case::new("expressions", "long");
     let started = std::time::Instant::now();
     let output = case.run(&source);
-    assert_eq!(stdout(&output), "300\n75.0\ntrue\n0:00:50\n");
+    assert_eq!(stdout(&output), "300\n75.0\nTrue\n0:00:50\n");
     // 包括编译 C 在内，正常不到 10 秒；指数级时远远超过。
     assert!(
         started.elapsed().as_secs() < 60,
@@ -128,7 +128,7 @@ fn word_operators_follow_python_precedence() {
     );
     assert_eq!(
         stdout(&output),
-        "false\ntrue\ntrue\ntrue\nfalse\ntrue\nfalse\ntrue\nin range\n"
+        "False\nTrue\nTrue\nTrue\nFalse\nTrue\nFalse\nTrue\nin range\n"
     );
 }
 
@@ -171,7 +171,7 @@ fn symbol_logic_operators_point_to_words() {
     }
     let output =
         case.run("fn f() -> i64!string: 1\nfn main() -> !string:\n    println(f()? != 2)\n");
-    assert_eq!(stdout(&output), "true\n");
+    assert_eq!(stdout(&output), "True\n");
 }
 
 /// 全局 abs/min/max 按参数类型选整数或浮点版本；同名的用户函数优先；env.var 与 env.exit。
@@ -230,7 +230,7 @@ fn bitwise_operators_and_radix_literals() {
     let source = include_str!("../../examples/values/bits.zm");
     assert_eq!(
         stdout(&case.run(source)),
-        "280\n4294967295\n8\n15\n6\n-1\n1024\n-4\n24\ntrue\n8\n64\n64\ntrue\n"
+        "280\n4294967295\n8\n15\n6\n-1\n1024\n-4\n24\nTrue\n8\n64\n64\nTrue\n"
     );
     let output = case.run("fn main():\n    println(1 << 63)\n    println(-1 >> 63)\n    println(-9223372036854775807 - 1 >> 1)\n    println(0x7FFF_FFFF_FFFF_FFFF)\n    println(-0x8000000000000000)\n    let mut x = 5\n    x &= 4\n    x >>= 1\n    println(x)\n");
     assert_eq!(
@@ -270,7 +270,7 @@ fn constants_fold_and_inline() {
     let source = include_str!("../../examples/values/constants.zm");
     assert_eq!(
         stdout(&case.run(source)),
-        "Board v1\n8x4 = 32\n64\n15\n1.0\ntrue\nlast row 3\n"
+        "Board v1\n8x4 = 32\n64\n15\n1.0\nTrue\nlast row 3\n"
     );
     let project = case.path("project");
     std::fs::create_dir_all(project.join("src")).unwrap();
@@ -300,7 +300,7 @@ fn constants_fold_and_inline() {
     let output = case.run("const NAMES = [\"Food\", \"Home\", \"Fun\"]\nconst PRIMES = [2, 3, 5, 7]\nconst LIMITS = {\"low\": 1, \"high\": 10}\nconst SCALE = 2.5\nconst RATES = [SCALE, SCALE * 2.0]\nconst GRID = [[1, 2], [3, 4]]\n\nfn total(xs: &[i64]) -> i64:\n    let mut t = 0\n    for x in xs:\n        t += x\n    t\n\nfn main():\n    for n in NAMES:\n        println(n)\n    println(len(NAMES))\n    println(NAMES[1])\n    println(total(PRIMES))\n    println(PRIMES[3])\n    println(PRIMES.index_of(5))\n    println(LIMITS[\"high\"])\n    println(RATES)\n    let mut mine = NAMES\n    mine.append(\"Work\")\n    println(mine)\n    println(NAMES)\n    for row in GRID:\n        println(row[0])\n    println(\"Home\" in NAMES)\n");
     assert_eq!(
         stdout(&output),
-        "Food\nHome\nFun\n3\nHome\n17\n7\n2\n10\n[2.5, 5.0]\n[\"Food\", \"Home\", \"Fun\", \"Work\"]\n[\"Food\", \"Home\", \"Fun\"]\n1\n3\ntrue\n"
+        "Food\nHome\nFun\n3\nHome\n17\n7\n2\n10\n[2.5, 5.0]\n['Food', 'Home', 'Fun', 'Work']\n['Food', 'Home', 'Fun']\n1\n3\nTrue\n"
     );
     std::fs::write(
         project.join("src/config.zm"),
@@ -374,7 +374,7 @@ fn tuples_and_multiple_returns() {
     let case = Case::new("expressions", "tuples");
     assert_eq!(
         stdout(&case.run(include_str!("../../examples/values/tuples.zm"))),
-        "3 2\ncoffee has 6 letters\n3\n4.5\n(3, 4.5)\namy: 90\nbob: 82\ncid: 85\n[(\"amy\", 90), (\"bob\", 82), (\"cid\", 85)]\ntrue\n85\n"
+        "3 2\ncoffee has 6 letters\n3\n4.5\n(3, 4.5)\namy: 90\nbob: 82\ncid: 85\n[('amy', 90), ('bob', 82), ('cid', 85)]\nTrue\n85\n"
     );
     let project = case.path("project");
     std::fs::create_dir_all(project.join("src")).unwrap();
@@ -442,7 +442,7 @@ fn generic_functions() {
     let case = Case::new("expressions", "generics");
     assert_eq!(
         stdout(&case.run(include_str!("../../examples/values/generics.zm"))),
-        "9\n2.5\n2\n1\n(\"one\", 1)\n[\"ab\", \"ab\", \"ab\"]\n"
+        "9\n2.5\n2\n1\n('one', 1)\n['ab', 'ab', 'ab']\n"
     );
     let project = case.path("project");
     std::fs::create_dir_all(project.join("src")).unwrap();
@@ -511,7 +511,7 @@ fn main():
 "#;
     assert_eq!(
         stdout(&case.run(source)),
-        "hello Ada\ntotal: 3 2.5 true\n[1, 2] P(x: 1) Ada\np Ada\n\na, b, c\n12\nx-y\nAda Ada\nitem 1\nitem 2\n"
+        "hello Ada\ntotal: 3 2.5 True\n[1, 2] P(x=1) Ada\np Ada\n\na, b, c\n12\nx-y\nAda Ada\nitem 1\nitem 2\n"
     );
     // A module's own print still takes precedence.
     assert_eq!(
@@ -669,7 +669,7 @@ fn main():
 "#;
     assert_eq!(
         stdout(&case.run(source)),
-        "Option.Some(7)\nOption.Some(4) Option.None\nOption.Some(8) Option.None\n5 3\n5 0\nzam world\ntrue false\nOption.Some(P(x: 4))\n(\"t\", Option.Some(2))\n"
+        "Option.Some(7)\nOption.Some(4) Option.None\nOption.Some(8) Option.None\n5 3\n5 0\nzam world\nTrue False\nOption.Some(P(x=4))\n('t', Option.Some(2))\n"
     );
     // Never wrapped: a borrow (it would need a copy), `==` (a comparison never quietly
     // means something else), a value of another type, and a `&Option[T]` parameter.
@@ -708,13 +708,13 @@ fn generic_structs_enums_and_option() {
     let case = Case::new("expressions", "generic-types");
     assert_eq!(
         stdout(&case.run(include_str!("../../examples/values/generic_types.zm"))),
-        "Pair(first: \"one\", second: 1)\nOption.Some(\"b\")\nOption.Some(\"a\")\nOption.None\n2\nbob is at 1\nOption.None\n"
+        "Pair(first='one', second=1)\nOption.Some('b')\nOption.Some('a')\nOption.None\n2\nbob is at 1\nOption.None\n"
     );
     // 期望类型决定 `None` 的类型实参：赋值、push、实参、if 表达式、嵌套。
     let source = "enum Maybe[T]:\n    Some(value: T)\n    Nothing\n\n    fn or_else(self, fallback: T) -> T:\n        match self:\n            Some(v): copy(v)\n            Nothing: fallback\n\nfn show(m: Maybe[i64]): println(m.or_else(-1))\n\nfn main():\n    let mut x: Maybe[i64] = Maybe.Some(1)\n    x = Maybe.Nothing\n    println(x)\n    let mut xs: [Maybe[string]] = []\n    xs.push(Maybe.Nothing)\n    xs.push(Maybe.Some(\"a\"))\n    println(xs)\n    show(Maybe.Nothing)\n    show(Maybe.Some(7))\n    let v: Maybe[f64] = if xs.len() > 1: Maybe.Some(0.5) else: Maybe.Nothing\n    println(v)\n    let r: Maybe[Maybe[i64]] = Maybe.Some(Maybe.Nothing)\n    let want: Maybe[Maybe[i64]] = Maybe.Some(Maybe.Nothing)\n    println(r == want)\n    let o: Option[bool] = Option.Some(true)\n    println(copy(&o))\n";
     assert_eq!(
         stdout(&case.run(source)),
-        "Maybe.Nothing\n[Maybe.Nothing, Maybe.Some(\"a\")]\n-1\n7\nMaybe.Some(0.5)\ntrue\nOption.Some(true)\n"
+        "Maybe.Nothing\n[Maybe.Nothing, Maybe.Some('a')]\n-1\n7\nMaybe.Some(0.5)\nTrue\nOption.Some(True)\n"
     );
     // 跨模块：泛型类型、它的方法和返回泛型类型的函数。
     let project = case.path("project");
@@ -777,7 +777,7 @@ fn function_values_and_closures() {
     let case = Case::new("expressions", "functions");
     assert_eq!(
         stdout(&case.run(include_str!("../../examples/values/functions.zm"))),
-        "20\n18\n42\n[5, 4, 6]\n2\n[\"APPLE!\", \"KIWI!\", \"BANANA!\"]\n42\n[\"fig\", \"kiwi\", \"banana\"]\n"
+        "20\n18\n42\n[5, 4, 6]\n2\n['APPLE!', 'KIWI!', 'BANANA!']\n42\n['fig', 'kiwi', 'banana']\n"
     );
     // 语句位置的调用、无返回值的函数、println 当函数体、枚举载荷、循环里的闭包、函数参数再转传。
     let source = "use std/io\n\nenum Op:\n    Unary(f: fn(i64) -> i64)\n    Nothing\n\nfn each(xs: &[string], f: fn(&string)):\n    for x in xs:\n        f(x)\n\nfn run(f: fn()): f()\n\nfn compose(f: fn(i64) -> i64, g: fn(i64) -> i64, x: i64) -> i64: g(f(x))\n\nfn relay(f: fn(i64) -> i64) -> i64: compose(f, f, 1)\n\nfn main():\n    let names: [string] = [\"a\", \"b\"]\n    let prefix = \"> \"\n    each(&names, fn(s): println(prefix + s))\n    run(fn(): io.println(\"ran\"))\n    let op = Op.Unary(fn(x: i64) -> i64: x * 10)\n    match op:\n        Unary(f): println(f(4))\n        Nothing: pass\n    let base = 7\n    println(compose(fn(x): x + base, fn(y): y * base, 1))\n    for i in 0..3:\n        println(relay(fn(x): x + i))\n";
@@ -841,7 +841,7 @@ fn local_functions_and_writable_captures() {
     let case = Case::new("expressions", "closures");
     assert_eq!(
         stdout(&case.run(include_str!("../../examples/values/closures.zm"))),
-        "true\nfalse\n18\n[\"APPLE\", \"KIWI\", \"BANANA\"]\n[5, 4, 6, 3]\n"
+        "True\nFalse\n18\n['APPLE', 'KIWI', 'BANANA']\n[5, 4, 6, 3]\n"
     );
     // 泛型函数里的局部 fn、循环里定义的闭包、局部 fn 调用另一个、闭包里套闭包、改计数器。
     let source = "fn apply(f: fn(i64) -> i64, x: i64) -> i64: f(x)\n\nfn each(xs: &[i64], f: fn(i64)):\n    for x in xs:\n        f(x)\n\nfn twice(f: fn()):\n    f()\n    f()\n\nfn sum_by[T](items: &[T], weight: i64, f: fn(&T) -> i64) -> i64:\n    let mut total = 0\n    fn add(x: i64):\n        total += x * weight\n    for item in items:\n        add(f(item))\n    total\n\nfn main():\n    let xs: [i64] = [1, 2, 3]\n    println(sum_by(&xs, 10, fn(x): x))\n    let mut results: [i64] = []\n    for i in 0..3:\n        fn shifted(x: i64) -> i64: x + i * 100\n        results.push(apply(shifted, 1))\n    println(results)\n    let base = 5\n    fn inner(x: i64) -> i64: x + base\n    fn outer(x: i64) -> i64: inner(x) * 2\n    println(apply(outer, 1))\n    let mut log: [i64] = []\n    fn record(x: i64):\n        each(&xs, fn(y): log.push(x * y))\n    record(2)\n    record(3)\n    println(log)\n    let mut count = 0\n    fn bump():\n        count += 1\n    twice(bump)\n    bump()\n    println(count)\n    let scale = 10\n    let times = fn(x: i64) -> i64: x * scale\n    println(times(4))\n";
@@ -878,7 +878,7 @@ fn lists_and_maps_of_functions() {
     let source = "fn double(x: i64) -> i64: x * 2\n\nfn square(x: i64) -> i64: x * x\n\nfn main():\n    let mut steps: [fn(i64) -> i64] = [double, square]\n    steps.push(fn(x): x + 1)\n    let mut value = 3\n    for step in steps:\n        value = step(value)\n    println(value)\n    let f = steps[1]\n    println(f(5))\n    let mut commands: {string: fn(i64) -> i64} = {}\n    commands[\"double\"] = double\n    commands[\"square\"] = square\n    for name in commands:\n        let run = commands[name]\n        println(f\"{name} {run(4)}\")\n    let picked = commands.get(\"cube\", double)\n    println(picked(9))\n    println(commands.values().len())\n    let copied = copy(&steps)\n    println(copied == steps)\n    println(steps)\n";
     assert_eq!(
         stdout(&case.run(source)),
-        "37\n25\ndouble 8\nsquare 16\n18\n2\ntrue\n[<fn>, <fn>, <fn>]\n"
+        "37\n25\ndouble 8\nsquare 16\n18\n2\nTrue\n[<fn>, <fn>, <fn>]\n"
     );
     // 用到局部变量的闭包不能放进列表（列表会活得比变量久）。
     let output = case.run("fn main():\n    let k = 2\n    let mut ops: [fn(i64) -> i64] = []\n    ops.push(fn(x): x * k)\n");
@@ -897,7 +897,7 @@ fn equality_infers_constructors_and_generic_function_values() {
     let source = "enum Shape:\n    Circle(r: f64)\n    Empty\n\nfn find(xs: &[i64], n: i64) -> Option[i64]:\n    for i, x in xs:\n        if x == n: return Option.Some(i)\n    Option.None\n\nfn main():\n    let xs: [i64] = [4, 5]\n    println(find(&xs, 9) == Option.None)\n    println(Option.None == find(&xs, 5))\n    println(find(&xs, 5) == Option.Some(1))\n    println(find(&xs, 5) != Option.Some(0))\n    let s = Shape.Circle(1.0)\n    println(s == Shape.Empty)\n    let nested: Option[Option[i64]] = Option.Some(Option.None)\n    println(nested == Option.Some(Option.None))\n";
     assert_eq!(
         stdout(&case.run(source)),
-        "true\nfalse\ntrue\ntrue\nfalse\ntrue\n"
+        "True\nFalse\nTrue\nTrue\nFalse\nTrue\n"
     );
     let output = case.run("fn main():\n    println(Option.None == Option.None)\n");
     assert!(String::from_utf8_lossy(&output.stderr).contains("cannot infer T for Option"));
@@ -927,7 +927,7 @@ fn fallible_function_values() {
     );
     // 错误类型是枚举时照样 match。
     let source = "enum ParseError:\n    Empty\n    Bad(text: string)\n\nfn parse(s: &string) -> i64!ParseError:\n    if s == \"\": fail ParseError.Empty\n    fail ParseError.Bad(copy(s))\n\nfn main():\n    let f: fn(&string) -> i64!ParseError = parse\n    f(\"\") catch e:\n        match e:\n            Empty: println(\"empty\")\n            Bad(t): println(f\"bad {t}\")\n    f(\"z\") catch e:\n        println(e)\n";
-    assert_eq!(stdout(&case.run(source)), "empty\nParseError.Bad(\"z\")\n");
+    assert_eq!(stdout(&case.run(source)), "empty\nParseError.Bad('z')\n");
     let header = "use std/string\n\nfn parse(s: &string) -> i64!string: string.parse_i64(s)?\n\nfn double(x: i64) -> i64: x * 2\n\n";
     for (body, message) in [
         ("fn main():\n    let f = parse\n    println(f(\"1\"))\n", "fallible call f must be handled with ? or catch"),
@@ -968,7 +968,7 @@ fn string_methods() {
     let source = "struct P:\n    name: string\n\nfn shout(s: &string) -> string: s.upper() + \"!\"\n\nfn main():\n    let s = \"Hello, World\"\n    println(s.len())\n    println(s.upper())\n    println(s.lower().contains(\"world\"))\n    println(s.split(\", \"))\n    for part in s.split(\", \"):\n        println(part.char_len())\n    let line = \"  42  \"\n    println(line.trim().len())\n    let p = P(name: \"zam\")\n    println(p.name.upper())\n    println(shout(&p.name))\n    let hi = \"你好\"\n    println(hi.char_len())\n    println(hi.len())\n    println(s.find(\"World\"))\n    println(s.slice(0, 5).repeat(2))\n";
     assert_eq!(
         stdout(&case.run(source)),
-        "12\nHELLO, WORLD\ntrue\n[\"Hello\", \"World\"]\n5\n5\n2\nZAM\nZAM!\n2\n2\n7\nHelloHello\n"
+        "12\nHELLO, WORLD\nTrue\n['Hello', 'World']\n5\n5\n2\nZAM\nZAM!\n2\n2\n7\nHelloHello\n"
     );
     let output = case.run("fn main():\n    let s = \"a\"\n    println(s.nope())\n");
     assert!(String::from_utf8_lossy(&output.stderr).contains("unknown method .nope for a string"));
@@ -985,7 +985,7 @@ fn borrowed_locals() {
     let output = case
         .run("fn get(xs: &[string]) -> string:\n    let n = &xs[0]\n    n\n\nfn main():\n    let xs: [string] = [\"k\"]\n    println(get(xs))\n    println(xs)\n");
     // 借用的字符串在要 owned 的地方复制一份（与 Python 一样按值使用），原列表不变。
-    assert_eq!(stdout(&output), "k\n[\"k\"]\n");
+    assert_eq!(stdout(&output), "k\n['k']\n");
     let output =
         case.run("fn main():\n    let xs: [i64] = [1]\n    let n = &xs[0]\n    println(n)\n");
     assert!(String::from_utf8_lossy(&output.stderr).contains("scalar references are not supported"));
@@ -997,11 +997,11 @@ fn python_expressions() {
     // Python 的写法：`a if c else b`、`True`/`False`、`f"..."`、`x in xs`/`x not in xs`、`a ** b`。
     assert_eq!(
         stdout(&case.run("fn pick(n: i64) -> string: \"big\" if n > 5 else \"small\"\n\nfn main():\n    let n = 7\n    let ok = True\n    println(f\"n={n} ok={ok}\")\n    println(pick(n))\n    println(pick(1))\n    let v = n * 2 if not False else 0\n    println(v)\n    let w = 1 if n < 0 else 2 if n < 10 else 3\n    println(w)\n    if True and n > 1: println(\"yes\")\n")),
-        "n=7 ok=true\nbig\nsmall\n14\n2\nyes\n"
+        "n=7 ok=True\nbig\nsmall\n14\n2\nyes\n"
     );
     assert_eq!(
         stdout(&case.run("struct P:\n    name: string\n\nfn main():\n    let names: [string] = [\"ann\", \"bob\"]\n    let name = \"bob\"\n    println(name in names)\n    println(\"zed\" in names)\n    println(\"zed\" not in names)\n    let nums = [3, 5]\n    let xs: [i64] = [1, 2, 3]\n    println(2 in xs)\n    println(9 not in xs)\n    let m = {\"k\": 1}\n    println(\"k\" in m)\n    let s = \"hello\"\n    println(\"ell\" in s)\n    println(name in s)\n    let p = P(name: \"x\")\n    println(p.name in names)\n    println(names[0] in names)\n    if \"ann\" in names and 1 in xs: println(\"both\")\n    println(\"a\" in \"cat\")\n    println(2 ** 10)\n    println(2 ** 3 ** 2)\n    println(2.0 ** 0.5)\n    println(10 ** 18)\n    println(name)\n")),
-        "true\nfalse\ntrue\ntrue\ntrue\ntrue\ntrue\nfalse\nfalse\ntrue\nboth\ntrue\n1024\n512\n1.4142135623730951\n1000000000000000000\nbob\n"
+        "True\nFalse\nTrue\nTrue\nTrue\nTrue\nTrue\nFalse\nFalse\nTrue\nboth\nTrue\n1024\n512\n1.4142135623730951\n1000000000000000000\nbob\n"
     );
     let output = case.run("fn main():\n    let e = -1\n    println(2 ** e)\n");
     assert!(String::from_utf8_lossy(&output.stderr).contains("negative exponent"));
@@ -1015,11 +1015,11 @@ fn automatic_shared_borrows() {
     // 只读借用参数自动借用：变量、字段、元素直接传；copy(p) 同 copy(&p)；&mut 仍要显式写。
     assert_eq!(
         stdout(&case.run("struct P:\n    name: string\n    tags: [string]\n\nfn show(s: &string): println(f\"<{s}>\")\nfn count(xs: &[string]) -> i64: xs.len()\nfn first(p: &P) -> i64: p.tags.len()\nfn grow(xs: &mut [string]): xs.push(\"z\")\n\nfn main():\n    let name = \"ann\"\n    show(name)\n    show(name)\n    let mut names: [string] = [\"a\", \"b\"]\n    show(names[1])\n    println(count(names))\n    let p = P(name: \"pp\", tags: [\"t\"])\n    show(p.name)\n    println(first(p))\n    println(count(p.tags))\n    println(names.contains(name))\n    let s = \"a,b\"\n    println(s.contains(name))\n    grow(&mut names)\n    println(count(names))\n")),
-        "<ann>\n<ann>\n<b>\n2\n<pp>\n1\n1\nfalse\nfalse\n3\n"
+        "<ann>\n<ann>\n<b>\n2\n<pp>\n1\n1\nFalse\nFalse\n3\n"
     );
     assert_eq!(
         stdout(&case.run("struct P:\n    x: i64\n    s: string\n\nfn main():\n    let p = P(x: 1, s: \"a\")\n    let q = copy(p)\n    let t = copy(p.s)\n    let xs: [string] = [\"k\"]\n    let u = copy(xs[0])\n    println(q)\n    println(t + u)\n    println(p)\n")),
-        "P(x: 1, s: \"a\")\nak\nP(x: 1, s: \"a\")\n"
+        "P(x=1, s='a')\nak\nP(x=1, s='a')\n"
     );
 }
 
@@ -1029,7 +1029,7 @@ fn python_division() {
     // 除法与 Python 相同：/ 得小数，// 向下取整，% 符号跟除数，整数与小数混用变小数，常量同样折叠。
     assert_eq!(
         stdout(&case.run("const HALF = 7 / 2\nconst FLOOR = -7 // 2\n\nfn main():\n    println(7 / 2)\n    println(6 / 3)\n    println(7 // 2)\n    println(-7 // 2)\n    println(7 % 3)\n    println(-7 % 3)\n    println(7 % -3)\n    println(7.5 // 2.0)\n    println(-7.5 % 2.0)\n    println(7 / 2.0)\n    println(1 + 2.5)\n    println(3 < 3.5)\n    println(HALF)\n    println(FLOOR)\n    let mut n = 17\n    n //= 5\n    println(n)\n    let xs = [10, 20, 30]\n    let i = 5\n    println(xs[i % 3])\n    let total = 7\n    let count = 2\n    let avg = total / count\n    println(avg)\n    # comment\n    println(2 ** 3 // 3)\n")),
-        "3.5\n2.0\n3\n-4\n1\n2\n-2\n3.0\n0.5\n3.5\n3.5\ntrue\n3.5\n-4\n3\n30\n3.5\n2\n"
+        "3.5\n2.0\n3\n-4\n1\n2\n-2\n3.0\n0.5\n3.5\n3.5\nTrue\n3.5\n-4\n3\n30\n3.5\n2\n"
     );
 }
 
@@ -1039,7 +1039,7 @@ fn python_builtins() {
     // Python 的内置函数：len、sum、min/max（两个数或一个列表）、sorted、str、int/float（转换或解析，解析会失败）、for i in range(...)。
     assert_eq!(
         stdout(&case.run("struct P:\n    tags: [string]\n\nfn main() -> !string:\n    let xs: [i64] = [3, 1, 2]\n    let fs: [f64] = [1.5, 2.5]\n    let words: [string] = [\"pear\", \"apple\", \"fig\"]\n    println(len(xs))\n    println(len(\"héllo\"))\n    println(len({\"a\": 1}))\n    println(sum(xs))\n    println(sum(fs))\n    println(min(xs))\n    println(max(words))\n    println(min(3, 9))\n    println(sorted(xs))\n    println(sorted(words))\n    println(xs)\n    println(str(42) + \"!\")\n    println(str(xs))\n    println(int(\"12\")? + 1)\n    println(int(3.9))\n    println(float(2))\n    println(float(\"2.5\")?)\n    let s = \"7\"\n    println(int(s)? * 2)\n    for i in range(3): print(i)\n    for i in range(2, 4): print(i)\n    let p = P(tags: [\"b\", \"a\"])\n    println(len(p.tags))\n    println(sorted(p.tags))\n    let csv = \"a,b,c\"\n    println(len(csv.split(\",\")))\n    let bad = int(\"x\") catch e:\n        println(e)\n        return\n")),
-        "3\n5\n1\n6\n4.0\n1\npear\n3\n[1, 2, 3]\n[\"apple\", \"fig\", \"pear\"]\n[3, 1, 2]\n42!\n[3, 1, 2]\n13\n3\n2.0\n2.5\n14\n0\n1\n2\n2\n3\n2\n[\"a\", \"b\"]\n3\ninvalid integer: x\n"
+        "3\n5\n1\n6\n4.0\n1\npear\n3\n[1, 2, 3]\n['apple', 'fig', 'pear']\n[3, 1, 2]\n42!\n[3, 1, 2]\n13\n3\n2.0\n2.5\n14\n0\n1\n2\n2\n3\n2\n['a', 'b']\n3\ninvalid integer: x\n"
     );
 }
 
@@ -1049,7 +1049,7 @@ fn python_indexing() {
     // 与 Python 相同：负下标从末尾数；切片 xs[a:b]（可省略两端、可为负）越界收拢；insert 收拢位置；s[a:b] 切字符串。
     assert_eq!(
         stdout(&case.run("fn main():\n    let mut xs: [i64] = [10, 20, 30, 40, 50]\n    println(xs[-1])\n    println(xs[-5])\n    println(xs[1:3])\n    println(xs[:2])\n    println(xs[3:])\n    println(xs[-2:])\n    println(xs[:-1])\n    println(xs[10:])\n    println(xs[3:1])\n    println(xs[1:].len())\n    xs[-1] = 99\n    println(xs)\n    xs.insert(-1, 7)\n    xs.insert(100, 8)\n    xs.insert(-100, 1)\n    println(xs)\n    println(xs.pop(-1))\n    let s = \"hello\"\n    println(s[1:4])\n    println(s[-3:])\n    println(s[:100])\n    let words: [string] = [\"a\", \"b\", \"c\"]\n    println(words[-1])\n    println(words[1:])\n    let i = -2\n    println(xs[i])\n")),
-        "50\n10\n[20, 30]\n[10, 20]\n[40, 50]\n[40, 50]\n[10, 20, 30, 40]\n[]\n[]\n4\n[10, 20, 30, 40, 99]\n[1, 10, 20, 30, 40, 7, 99, 8]\n8\nell\nllo\nhello\nc\n[\"b\", \"c\"]\n7\n"
+        "50\n10\n[20, 30]\n[10, 20]\n[40, 50]\n[40, 50]\n[10, 20, 30, 40]\n[]\n[]\n4\n[10, 20, 30, 40, 99]\n[1, 10, 20, 30, 40, 7, 99, 8]\n8\nell\nllo\nhello\nc\n['b', 'c']\n7\n"
     );
 }
 
@@ -1073,7 +1073,7 @@ fn python_string_methods() {
     // 字面量上调方法、sep.join(xs)、Python 的 strip/startswith/endswith/ljust/rjust/lstrip/rstrip/is*，借用的字符串在要 owned 的地方自动复制。
     assert_eq!(
         stdout(&case.run("fn first_vowel(s: &string) -> string:\n    for ch in s:\n        if ch in \"aeiou\": return ch\n    return \"-\"\n\nfn shout(s: &string) -> string: s.upper()\n\nfn keep(s: &string) -> string: s\n\nfn main():\n    println(\"a,b,c\".split(\",\"))\n    println(\", \".join([\"x\", \"y\"]))\n    let words: [string] = [\"p\", \"q\"]\n    let sep = \"-\"\n    println(sep.join(words))\n    println(\"  hi  \".strip().upper() + \"!\")\n    println(\"Hello\".lower().len())\n    println(first_vowel(\"strong\"))\n    println(shout(\"abc\"))\n    let k = keep(\"orig\")\n    println(k)\n    let mut out: [string] = []\n    for w in words:\n        out.push(w)\n    println(out)\n    println(words)\n    println(\"  x \".lstrip() + \"|\" + \" y  \".rstrip() + \"|\")\n    println(\"2024\".isdigit())\n    println(\"ab中\".isalpha())\n    println(\"a1\".isalnum())\n    println(\" \\t\".isspace())\n    println(\"file.txt\".endswith(\".txt\"))\n    println(\"ab\".rjust(4) + \"|\")\n")),
-        "[\"a\", \"b\", \"c\"]\nx, y\np-q\nHI!\n5\no\nABC\norig\n[\"p\", \"q\"]\n[\"p\", \"q\"]\nx | y|\ntrue\ntrue\ntrue\ntrue\ntrue\n  ab|\n"
+        "['a', 'b', 'c']\nx, y\np-q\nHI!\n5\no\nABC\norig\n['p', 'q']\n['p', 'q']\nx | y|\nTrue\nTrue\nTrue\nTrue\nTrue\n  ab|\n"
     );
 }
 
@@ -1143,7 +1143,7 @@ fn main() -> !string:
     );
     assert_eq!(
         String::from_utf8_lossy(&output.stdout).replace("\r\n", "\n"),
-        "a\n[\"b\", \"c\"]\nC\n8\n008\n3\nbad input\n.\n5\n"
+        "a\n['b', 'c']\nC\n8\n008\n3\nbad input\n.\n5\n"
     );
 }
 
@@ -1159,7 +1159,7 @@ fn option_convenience_methods_handle_scalars_owned_and_none() {
     );
     assert_eq!(
         stdout(&output),
-        "true false false true\n42\n99\nok\nfallback\nstay\nnone\nbeta\nbox [1, 2]\n[7, 8]\ntrue true\n"
+        "True False False True\n42\n99\nok\nfallback\nstay\nnone\nbeta\nbox [1, 2]\n[7, 8]\nTrue True\n"
     );
 
     // 对 Option.None 调 unwrap() 时运行期终止。

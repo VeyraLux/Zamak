@@ -33,7 +33,7 @@ fn struct_elements_read_write_and_borrow() {
     let output = case.run(include_str!("../../examples/structs/elements.zm"));
     assert_eq!(
         stdout(&output),
-        "2\n1\n4\na=11\nbee!=2\nC=6\n19\ntrue\nC=6\nz bee! 2\nbee!\n6\nkale=5\ntrue\n0\n"
+        "2\n1\n4\na=11\nbee!=2\nC=6\n19\nTrue\nC=6\nz bee! 2\nbee!\n6\nkale=5\nTrue\n0\n"
     );
 }
 
@@ -157,13 +157,13 @@ fn compound_values_copy_compare_and_print() {
     let case = Case::new("struct-lists", "values");
     assert_eq!(
         stdout(&case.run(include_str!("../../examples/structs/values.zm"))),
-        "true\nfalse\nPoint(x: 1, y: 2)\nmoved to Point(x: 5, y: 2)\nfalse\nTeam(name: \"红队 \\\"A\\\"\", members: [\"amy\", \"bob\"], scores: {\"amy\": 9.5})\n[\"amy\", \"bob\", \"cid\"]\n[Shape.Circle(1.5), Shape.Rect(2.0, 3.0), Shape.Empty]\ntrue\nfalse\ntrue\n{\"b\": 2, \"a\": 1}\n"
+        "True\nFalse\nPoint(x=1, y=2)\nmoved to Point(x=5, y=2)\nFalse\nTeam(name='红队 \"A\"', members=['amy', 'bob'], scores={'amy': 9.5})\n['amy', 'bob', 'cid']\n[Shape.Circle(1.5), Shape.Rect(2.0, 3.0), Shape.Empty]\nTrue\nFalse\nTrue\n{'b': 2, 'a': 1}\n"
     );
     // 复制出来的值与原值互不影响；借用参数、元素与字段都能复制；空结构体与空容器也能打印。
     let output = case.run("struct E: pass\nstruct Bag:\n    items: [string]\n    e: E\nfn grow(b: &Bag) -> Bag:\n    let mut c = copy(b)\n    c.items.push(\"x\")\n    c\nfn main():\n    let bag = Bag(items: [\"a\"], e: E())\n    let big = grow(&bag)\n    println(bag)\n    println(big)\n    let bags: [Bag] = [big]\n    let first = copy(&bags[0])\n    let names = copy(&bag.items)\n    println(first == bags[0])\n    println(names)\n    let none: [i64] = []\n    let empty: {i64: bool} = {}\n    println(f\"{none} {empty} {E()}\")\n    let s = \"tab\there\"\n    let t = copy(&s)\n    println(t)\n");
     assert_eq!(
         stdout(&output),
-        "Bag(items: [\"a\"], e: E())\nBag(items: [\"a\", \"x\"], e: E())\ntrue\n[\"a\"]\n[] {} E()\ntab\there\n"
+        "Bag(items=['a'], e=E())\nBag(items=['a', 'x'], e=E())\nTrue\n['a']\n[] {} E()\ntab\there\n"
     );
     for (body, message) in [
         (
@@ -208,7 +208,7 @@ fn struct_and_enum_methods() {
     let case = Case::new("struct-lists", "methods");
     assert_eq!(
         stdout(&case.run(include_str!("../../examples/structs/methods.zm"))),
-        "5.0\nVec2(x: 6.0, y: 8.0)\nVec2(x: 7.0, y: 9.0)\n2.0\ncircle: 3\nsquare: 9\n9.0\n70\nrefused: ada has only 70\n"
+        "5.0\nVec2(x=6.0, y=8.0)\nVec2(x=7.0, y=9.0)\n2.0\ncircle: 3\nsquare: 9\n9.0\n70\nrefused: ada has only 70\n"
     );
     let project = case.path("project");
     fs::create_dir_all(project.join("src")).unwrap();
@@ -356,7 +356,7 @@ fn main():
     let output = case.run(source);
     assert_eq!(
         stdout(&output),
-        "Option.Some(true)\nOption.Some(\"ok\")\nPt(x: 3, y: 4)\nPt(x: 3, y: 4)\nPt(x: 3, y: 4)\nPt(x: 5, y: 6)\nPt(x: 5, y: 6)\nPt(x: 3, y: 4)\nPt(x: 7, y: 8)\nOption.Some(false)\n42\nPt(x: 3, y: 4)\nhi\n9\nPt(x: 1, y: 2)\nw\n"
+        "Option.Some(True)\nOption.Some('ok')\nPt(x=3, y=4)\nPt(x=3, y=4)\nPt(x=3, y=4)\nPt(x=5, y=6)\nPt(x=5, y=6)\nPt(x=3, y=4)\nPt(x=7, y=8)\nOption.Some(False)\n42\nPt(x=3, y=4)\nhi\n9\nPt(x=1, y=2)\nw\n"
     );
 
     let rejected = case.run("fn main():\n    let n = 1\n    let m = copy(&n)\n    println(m)\n");

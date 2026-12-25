@@ -9,6 +9,7 @@ and this file is the source for the text of each GitHub release.
 
 ### Breaking changes
 
+- **Values print exactly as in Python.** `println`, `str`, and interpolation show `True` and `False`, strings inside a list, map, tuple, or struct as Python's `repr` writes them (`['it', "it's"]`, `'\x1b'`), a one-item tuple as `(1,)`, bytes as `b'\x00a'`, and a struct as `Point(x=1, y=2)`, like a dataclass. They used to show `true`, `["it"]`, and `Point(x: 1, y: 2)`. JSON output is unchanged. A format on a `bool`, such as `f"{ok:>6}"`, is an error: Python prints `1` or `0` there, so write `{str(ok):>6}`.
 - **String literals follow Python's rules.** Only `f"..."` interpolates; in a plain string `{` and `}` are ordinary characters, so `"{"` and `"{}"` need no doubling and JSON text can be written as it is. `'text'` is a string, the same as `"text"`; the code point that `'a'` used to be is now `ord("a")`, which the compiler computes for literals and accepts as a `match` pattern. When a plain string holds `{name}` and `name` is declared, the compiler reports `this string has no f prefix` for every such string at once, so old code doesn't silently change its output. New: `rf"..."`, `'''...'''`, the escapes `\a \b \f \v \'`, and a backslash at the end of a line in a triple-quoted string. This also fixes a pattern such as `"{{"` in a `match`, which never matched.
 - **`json.dumps` and `json.encode` fail on NaN and infinity instead of writing `null`.** JSON has no way to write these values, and `null` reads back as something else, so both functions now return `string!string`. Add `?` (or `catch`) where you call them. The error says where the value is, such as `[1].due: the value is nan, ...`. `http.respond_json` keeps its signature and answers 500 with that message (#12).
 - **NaN prints as `nan`, as in Python.** It used to print as `NaN`, while infinity already printed as `inf`.
@@ -452,6 +453,7 @@ this preview.
 
 ### 不兼容
 
+- **值打印出来与 Python 一字不差。** `println`、`str` 和插值显示 `True`、`False`；列表、字典、元组、结构体里的字符串写成 Python `repr` 的样子（`['it', "it's"]`、`'\x1b'`）；一项的元组是 `(1,)`；bytes 是 `b'\x00a'`；结构体是 `Point(x=1, y=2)`，与 dataclass 相同。以前显示 `true`、`["it"]`、`Point(x: 1, y: 2)`。JSON 输出不变。给 `bool` 写格式（如 `f"{ok:>6}"`）会报错：Python 在这里打印 `1` 或 `0`，所以写成 `{str(ok):>6}`。
 - **字符串字面量的规则与 Python 相同。** 只有 `f"..."` 才插值；普通字符串里的 `{` 和 `}` 就是普通字符，`"{"`、`"{}"` 不用再写双份，JSON 文本可以直接写。`'text'` 是字符串，与 `"text"` 相同；以前 `'a'` 表示的码点现在写 `ord("a")`，参数是字面量时由编译器算好，也能当 `match` 的模式。普通字符串里出现 `{name}`、而 `name` 是声明过的名字时，编译器报 `这个字符串前面没有 f`，并且一次列出所有这样的字符串，旧代码不会悄悄改变输出。新增 `rf"..."`、`'''...'''`、转义 `\a \b \f \v \'`，以及三引号字符串里行尾的反斜杠续行。`match` 里写 `"{{"` 永远匹配不上的问题也一并修好。
 - **`json.dumps` 和 `json.encode` 遇到 NaN 和无穷大时报错，不再写成 `null`。** JSON 没有这两种值的写法，写成 `null` 读回来就变了，所以两个函数现在返回 `string!string`，调用处要加 `?`（或 `catch`）。错误会指出值在哪里，如 `[1].due: the value is nan, ...`。`http.respond_json` 签名不变，编码失败时返回 500，正文是这条错误 (#12)。
 - **NaN 和 Python 一样打印成 `nan`。** 以前打印成 `NaN`，而无穷大一直是 `inf`。
