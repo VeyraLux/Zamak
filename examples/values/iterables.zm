@@ -1,0 +1,36 @@
+# Lists, strings, sets, dicts, and ranges work wherever Python takes something to loop over.
+fn main():
+    # sorted, min, max, sum, and join take any of them. A dict gives its keys.
+    let stock = {"pen": 12, "cup": 3, "bag": 7}
+    print(sorted(stock), max(stock.values()), sum({3, 4}))
+    print("".join(sorted("listen")) == "".join(sorted("silent")))
+    print(", ".join(stock))
+
+    # So do zip and reversed.
+    let a = "karolin"
+    let b = "kathrin"
+    print(sum(1 for x, y in zip(a, b) if x != y))
+    print("".join(reversed("desserts")))
+
+    # key= takes a built-in function, a string method, or a dict's get.
+    let words = ["pear", "Fig", "apple"]
+    print(sorted(words, key=len), sorted(words, key=str.lower))
+    print(max(stock, key=stock.get))
+
+    # default= is the result when there's nothing to compare.
+    let none: [i64] = []
+    print(max(none, default=0), max((len(w) for w in words if w > "z"), default=0))
+
+    # map and filter work out one value at a time.
+    for n in map(len, words):
+        print(n, end=" ")
+
+    print(list(map(str.strip, " a, b ".split(","))))
+    print(list(map(fn(x, y): x * y, [1, 2, 3], [4, 5, 6])))
+    print(sum(filter(fn(n): n % 2 == 1, range(10))), list(filter(None, ["", "x"])))
+
+    # extend adds the items of any of them.
+    let mut letters = ["z"]
+    letters.extend("ab")
+    letters.extend(w[0] for w in words)
+    print(letters)

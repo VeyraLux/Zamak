@@ -1,4 +1,4 @@
-# Python's key= and reverse= for sorted, min, max and list.sort. The compiler rewrites
+# Python's key=, reverse= and default= for sorted, min, max and list.sort. The compiler rewrites
 # those calls to the functions here (compiler::keyed_call) and loads this module only
 # when a program passes one of these keywords.
 #
@@ -93,6 +93,75 @@ pub fn max_key[T, K](xs: &[T], key: fn(&T) -> K) -> T:
         if keys[best] < keys[i] or (keys[i] != keys[i] and keys[best] == keys[best]):
             best = i
     return copy(&xs[best])
+
+# default= is the result for an empty list. With default=None the result is an Option.
+pub fn min_default[T](xs: &[T], default: T) -> T:
+    if xs.len() == 0:
+        return default
+    return xs.min()
+
+pub fn max_default[T](xs: &[T], default: T) -> T:
+    if xs.len() == 0:
+        return default
+    return xs.max()
+
+pub fn min_none[T](xs: &[T]) -> Option[T]:
+    if xs.len() == 0:
+        return Option.None
+    return Option.Some(xs.min())
+
+pub fn max_none[T](xs: &[T]) -> Option[T]:
+    if xs.len() == 0:
+        return Option.None
+    return Option.Some(xs.max())
+
+pub fn min_key_default[T, K](xs: &[T], key: fn(&T) -> K, default: T) -> T:
+    let mut keys: [K] = []
+    for x in &xs:
+        keys.append(key(x))
+    if keys.len() == 0:
+        return default
+    let mut best = 0
+    for i in range(1, keys.len()):
+        if keys[i] < keys[best] or (keys[best] != keys[best] and keys[i] == keys[i]):
+            best = i
+    return copy(&xs[best])
+
+pub fn max_key_default[T, K](xs: &[T], key: fn(&T) -> K, default: T) -> T:
+    let mut keys: [K] = []
+    for x in &xs:
+        keys.append(key(x))
+    if keys.len() == 0:
+        return default
+    let mut best = 0
+    for i in range(1, keys.len()):
+        if keys[best] < keys[i] or (keys[i] != keys[i] and keys[best] == keys[best]):
+            best = i
+    return copy(&xs[best])
+
+pub fn min_key_none[T, K](xs: &[T], key: fn(&T) -> K) -> Option[T]:
+    let mut keys: [K] = []
+    for x in &xs:
+        keys.append(key(x))
+    if keys.len() == 0:
+        return Option.None
+    let mut best = 0
+    for i in range(1, keys.len()):
+        if keys[i] < keys[best] or (keys[best] != keys[best] and keys[i] == keys[i]):
+            best = i
+    return Option.Some(copy(&xs[best]))
+
+pub fn max_key_none[T, K](xs: &[T], key: fn(&T) -> K) -> Option[T]:
+    let mut keys: [K] = []
+    for x in &xs:
+        keys.append(key(x))
+    if keys.len() == 0:
+        return Option.None
+    let mut best = 0
+    for i in range(1, keys.len()):
+        if keys[best] < keys[i] or (keys[i] != keys[i] and keys[best] == keys[best]):
+            best = i
+    return Option.Some(copy(&xs[best]))
 
 # Stops the program with the same message as min(xs) or max(xs) on an empty list.
 fn _empty(name: &string):

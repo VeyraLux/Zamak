@@ -1939,7 +1939,10 @@ fn item_value(source: &Source, step: Expr) -> Expr {
                 Expr::Binary("-".into(), Box::new(last), Box::new(step)),
             )
         }
-        Source::Value(_) | Source::Items(_) => unreachable!("counted source"),
+        // map、filter 已经收成列表了（见 `count`）。
+        Source::Value(_) | Source::Items(_) | Source::Map(..) | Source::Filter(..) => {
+            unreachable!("counted source")
+        }
     }
 }
 
@@ -2294,6 +2297,74 @@ pub fn builtin_usage(name: &str, given: usize) -> Option<String> {
     Some(format!("{name} got {given} arguments; write it as {usage}"))
 }
 
+/// `map(f, xs)`、`filter(f, xs)` 里对隐藏变量 `items` 调用 `f`。匿名函数的参数只在它自己的代码块
+/// 里，盖不住外面的同名变量。
+fn applied(name: &str, function: Expr, items: &[String]) -> Result<Expr, String> {
+    let values = || items.iter().cloned().map(Expr::Variable).collect();
+    match function {
+        Expr::Variable(function) => Ok(Expr::Call(function, values())),
+        Expr::Field(owner, method) if owner == "str" && items.len() == 1 => {
+            Ok(Expr::Method(items[0].clone(), method, Vec::new()))
+        }
+        Expr::Field(owner, function) => Ok(Expr::Call(format!("{owner}.{function}"), values())),
+        Expr::Lambda(params, _, body) => {
+            if params.len() != items.len() {
+                return Err(format!(
+                    "{name} gives this function {} arguments, but it has {} parameters",
+                    items.len(),
+                    params.len()
+                ));
+            }
+            let Some(value) = lambda_body(&body) else {
+                return Err(format!(
+                    "{name} needs a function that returns a value, such as {name}(fn(x): x * 2, xs)"
+                ));
+            };
+            let bound = params.into_iter().zip(items).map(|((param, ty), item)| {
+                let value = match ty {
+                    Some(_) => Expr::Variable(item.clone()),
+                    None => Expr::Borrow(item.clone(), false),
+                };
+                Instruction::Let(param, false, ty, value)
+            });
+            Ok(crate::desugar::block_value(bound.collect(), value.clone()))
+        }
+        _ => Err(format!(
+            "{name} takes a function and a list, such as {name}(f, xs)"
+        )),
+    }
+}
+
+/// 能当值传的内置函数：`key=len`、`key=abs`、`apply(str, n)`。
+pub fn function_value(name: &str) -> bool {
+    matches!(
+        name,
+        "len"
+            | "abs"
+            | "str"
+            | "int"
+            | "float"
+            | "bool"
+            | "round"
+            | "sum"
+            | "min"
+            | "max"
+            | "sorted"
+            | "ord"
+            | "chr"
+            | "hex"
+            | "oct"
+            | "bin"
+    )
+}
+
+/// 只有一个参数 `$arg` 的匿名函数。
+pub fn one_argument(body: impl FnOnce(Expr) -> Expr) -> Expr {
+    let body = body(Expr::Variable("$arg".into()));
+    let body = vec![(Instruction::Call(body), NO_POSITION)];
+    Expr::Lambda(vec![("$arg".into(), None)], None, body)
+}
+
 /// Python 的 `key=` 与 `reverse=`：用 Zamak 写的泛型函数（`std/_sort.zm`），程序用到这些关键字
 /// 实参时才加载（`uses_sort_keywords`）。
 pub const SORT_MODULE: &str = "std/_sort";
@@ -2324,9 +2395,14 @@ pub fn keyed_call(name: &str, list: Expr, rest: &[Expr]) -> Option<Result<Expr, 
         return None;
     }
     let extreme = matches!(name, "min" | "max");
-    let allowed = if extreme { "key=" } else { "key= and reverse=" };
+    let allowed = if extreme {
+        "key= and default="
+    } else {
+        "key= and reverse="
+    };
     let mut key = None;
     let mut reverse = None;
+    let mut default = None;
     for arg in rest {
         let Some((word, value)) = keyword_arg(arg) else {
             return Some(Err(keyed_usage(name)));
@@ -2334,6 +2410,7 @@ pub fn keyed_call(name: &str, list: Expr, rest: &[Expr]) -> Option<Result<Expr, 
         let slot = match word {
             "key" => &mut key,
             "reverse" if !extreme => &mut reverse,
+            "default" if extreme => &mut default,
             _ => {
                 return Some(Err(format!(
                     "{name} got an unexpected keyword argument {word}; it takes only {allowed}"
@@ -2347,13 +2424,36 @@ pub fn keyed_call(name: &str, list: Expr, rest: &[Expr]) -> Option<Result<Expr, 
         }
         *slot = Some(value.clone());
     }
-    let reverse = reverse.unwrap_or(Expr::Bool(false));
-    let (helper, args) = match (name, key) {
-        ("min" | "max", Some(key)) => (format!("{name}_key"), vec![list, key]),
-        (_, Some(key)) => (format!("{name}_key"), vec![list, key, reverse]),
+    let mut helper = name.to_owned();
+    let mut args = vec![list];
+    if let Some(key) = key {
+        helper += "_key";
+        args.push(match key {
+            // `key=d.get`：按字典里的值排。
+            Expr::Field(dict, get) if get == "get" => {
+                one_argument(|item| Expr::Index(dict, Box::new(item)))
+            }
+            key => key,
+        });
+    } else if !extreme {
         // 只写了 reverse=：按元素本身的顺序排。
-        (_, None) => (format!("{name}_reverse"), vec![list, reverse]),
-    };
+        helper += "_reverse";
+    }
+    match default {
+        // `max(xs, default=None)`：结果是 Option。
+        Some(Expr::Field(owner, none)) if owner == "Option" && none == "None" => helper += "_none",
+        Some(Expr::Variant(owner, none, _)) if owner == OPTION && none == "None" => {
+            helper += "_none"
+        }
+        Some(default) => {
+            helper += "_default";
+            args.push(default);
+        }
+        None => {}
+    }
+    if !extreme {
+        args.push(reverse.unwrap_or(Expr::Bool(false)));
+    }
     Some(Ok(Expr::Call(format!("{SORT_MODULE}:{helper}"), args)))
 }
 
@@ -2373,7 +2473,7 @@ pub const SORT_TEMPORARY: &str = "sort changes the list in place, so call it on 
 /// 带关键字实参时的写法：列表在前、只有一个，后面按名字传 key= 与 reverse=。
 pub fn keyed_usage(name: &str) -> String {
     if matches!(name, "min" | "max") {
-        format!("{name} takes one list, then key= by name, such as {name}(xs, key=fn(x): x.age)")
+        format!("{name} takes one list, then key= and default= by name, such as {name}(xs, key=fn(x): x.age)")
     } else if name == "sort" {
         "sort takes key= and reverse= by name, such as xs.sort(key=fn(x): x.age, reverse=True)"
             .into()
@@ -3304,7 +3404,7 @@ fn instance_full(
             if name.starts_with(&format!("{SORT_MODULE}:")) {
                 let user = called(name);
                 return if generic == "T" {
-                    format!("{user} with key= or reverse= takes a list; for a set or a map, pass a list of its items, such as sorted(s.sorted(), key=f) or sorted(m.keys(), key=f)")
+                    format!("{user} takes a list, a set, a dict or a string")
                 } else {
                     "key= takes a fn that gets one item and returns its key, such as key=fn(x): x.age".to_owned()
                 };
@@ -6027,7 +6127,8 @@ enum Target {
     Tuple(Vec<Target>),
 }
 
-/// `in` 后面的东西。`enumerate`、`zip`、`reversed`、`range` 只在这里认，展开成普通循环。
+/// `in` 后面的东西。`enumerate`、`zip`、`reversed`、`range`、`map`、`filter` 只在这里认，展开成
+/// 普通循环。
 enum Source {
     /// `xs`、`&xs`、`&mut xs`。
     Path(String, bool),
@@ -6042,6 +6143,10 @@ enum Source {
     Reversed(Box<Source>, Option<Expr>),
     /// `m.items()`：只在有两个循环变量时用；里面是字典的路径，或算出字典的表达式。
     Items(Box<Source>),
+    /// `map(f, xs)`：里面的循环变量、来源，和每一步给出的值。
+    Map(Target, Box<Source>, Expr),
+    /// `filter(f, xs)`：里面的循环变量、来源，和留下它的条件。
+    Filter(String, Box<Source>, Expr),
 }
 
 const RANGE_USAGE: &str =
@@ -6962,6 +7067,9 @@ impl Parser {
                 }
                 return self.indexed(Expr::Tuple(items));
             }
+            if self.for_follows() {
+                return Err("a generator (f(x) for x in xs) can only be an argument, such as sum(f(x) for x in xs); to store the values, write [f(x) for x in xs]".into());
+            }
             self.expect(')')?;
             // `(a + b).upper()`：括号里的值也能接方法调用、`?` 和 `catch`。
             return self.after_call(expr);
@@ -7310,7 +7418,10 @@ impl Parser {
     }
     /// 一次给一个值的内置函数，只能放在 `for` 后面或当实参。
     fn lazy_name(&self, name: &str) -> bool {
-        matches!(name, "enumerate" | "zip" | "reversed" | "range") && !self.own.contains(name)
+        matches!(
+            name,
+            "enumerate" | "zip" | "reversed" | "range" | "map" | "filter"
+        ) && !self.own.contains(name)
     }
     fn lazy_follows(&self) -> bool {
         self.tokens.get(self.position + 1) == Some(&Token::Symbol('('))
@@ -7431,6 +7542,9 @@ impl Parser {
                 let from = args.pop().unwrap_or(Expr::Int(0));
                 return Ok(Source::Range(from, to, step));
             }
+            if name == "map" || name == "filter" {
+                return self.mapped(&name);
+            }
             if name == "zip" {
                 let mut sources = Vec::new();
                 while !self.symbol(')') {
@@ -7512,6 +7626,52 @@ impl Parser {
             Expr::IndexField(path, index, field) => Expr::BorrowIndex(path, index, field, false),
             value => value,
         }))
+    }
+    /// `map(f, xs)`、`map(f, xs, ys)`、`filter(f, xs)`，左括号已经读掉。
+    fn mapped(&mut self, name: &str) -> Result<Source, String> {
+        let function = if self.peek() == Some(&Token::Symbol(')')) {
+            return Err(format!(
+                "{name} takes a function and a list, such as {name}(f, xs)"
+            ));
+        } else {
+            self.expr()?
+        };
+        let mut sources = Vec::new();
+        while !self.symbol(')') {
+            self.expect(',')?;
+            if self.symbol(')') {
+                break;
+            }
+            sources.push(self.source(false, false)?);
+        }
+        let fits = match name {
+            "map" => !sources.is_empty(),
+            _ => sources.len() == 1,
+        };
+        if !fits {
+            return Err(format!(
+                "{name} takes a function and a list, such as {name}(f, xs)"
+            ));
+        }
+        let items: Vec<String> = sources.iter().map(|_| self.hidden("x")).collect();
+        let nothing =
+            matches!(&function, Expr::Field(owner, none) if owner == "Option" && none == "None");
+        // `filter(None, xs)`：留下算作真的。
+        let value = match nothing && name == "filter" {
+            true => Expr::Variable(items[0].clone()),
+            false => applied(name, function, &items)?,
+        };
+        if name == "filter" {
+            let source = Box::new(sources.remove(0));
+            let item = items.into_iter().next().expect("one list");
+            return Ok(Source::Filter(item, source, condition(value)));
+        }
+        let mut targets: Vec<Target> = items.into_iter().map(Target::Name).collect();
+        let (target, source) = match sources.len() {
+            1 => (targets.remove(0), sources.remove(0)),
+            _ => (Target::Tuple(targets), Source::Zip(sources)),
+        };
+        Ok(Source::Map(target, Box::new(source), value))
     }
     /// 拼出循环。循环前要先算好的隐藏变量放进 `before`。
     fn walk(
@@ -7620,6 +7780,21 @@ impl Parser {
                 let target = Target::Tuple(vec![Target::Name(index), Target::Name(item)]);
                 return self.walk(target, Source::Enumerate(inner, start), body, at, before);
             }
+            // 每走一步算一个值，同 Python：f 里有打印时，和循环体的打印交替出现。
+            (target, Source::Map(item, inner, value)) => {
+                let name = self.named(target, &mut first);
+                first.insert(0, Instruction::Let(name, false, None, value));
+                let body = head(first, &mut body);
+                return self.walk(item, *inner, body, at, before);
+            }
+            (target, Source::Filter(item, inner, keep)) => {
+                let name = self.named(target, &mut first);
+                let same = Expr::Borrow(item.clone(), false);
+                first.insert(0, Instruction::Let(name, false, None, same));
+                let body = head(first, &mut body);
+                let body = vec![(Instruction::If(keep, body, Vec::new()), at)];
+                return self.walk(Target::Name(item), *inner, body, at, before);
+            }
             // 其余的按下标走：先算出一共几个，再在循环体开头取出各项。
             (target, mut source) => {
                 let count = self.count(&mut source, before)?;
@@ -7669,21 +7844,26 @@ impl Parser {
         source: &mut Source,
         before: &mut Vec<Instruction>,
     ) -> Result<Expr, String> {
-        // 列表常量没有地址可借：同别的值一样先存进隐藏变量。
-        if let Source::Path(path, _) = source {
-            if self.constants.contains_key(path.as_str()) {
-                *source = Source::Value(Expr::Variable(path.clone()));
+        match source {
+            Source::Path(path, _) => *source = Source::Value(crate::desugar::place(path)),
+            // 要知道一共几个：先收成列表。
+            Source::Map(..) | Source::Filter(..) => {
+                let inner = std::mem::replace(source, Source::Zip(Vec::new()));
+                let at = self.at();
+                *source = Source::Value(self.stored(Collect::List, inner, at)?);
             }
+            _ => {}
         }
         Ok(match source {
             Source::Value(value) => {
                 let hidden = self.hidden("for");
                 let value = std::mem::replace(value, Expr::Bool(false));
+                let value = Expr::Call(crate::desugar::SEQUENCE.into(), vec![value]);
                 before.push(Instruction::Let(hidden.clone(), false, None, value));
                 *source = Source::Path(hidden.clone(), false);
                 Expr::Method(hidden, "len".into(), Vec::new())
             }
-            Source::Path(path, _) => Expr::Method(path.clone(), "len".into(), Vec::new()),
+            Source::Path(..) => unreachable!("replaced above"),
             Source::Range(from, to, step) => {
                 let mut fix = |value: &mut Expr| {
                     let taken = std::mem::replace(value, Expr::Bool(false));
@@ -7719,6 +7899,7 @@ impl Parser {
                 count
             }
             Source::Items(_) => unreachable!("only a whole loop walks items() directly"),
+            Source::Map(..) | Source::Filter(..) => unreachable!("stored above"),
         })
     }
     /// 循环体开头：把来源的第 `step` 个值绑定到循环变量上。
@@ -7895,6 +8076,29 @@ impl Parser {
         }
         self.expect(')')?;
         Ok(value)
+    }
+    /// 实参是带括号的 `(f(x) for x in xs)`，括号外面没有别的东西。
+    fn generator_follows(&self) -> bool {
+        if self.peek() != Some(&Token::Symbol('(')) {
+            return false;
+        }
+        let mut depth = 0;
+        let mut looped = false;
+        for (at, token) in self.tokens.iter().enumerate().skip(self.position) {
+            match token {
+                Token::Symbol('(' | '[' | '{') => depth += 1,
+                Token::Symbol(')' | ']' | '}') => {
+                    depth -= 1;
+                    if depth == 0 {
+                        let next = self.tokens.get(at + 1);
+                        return looped && matches!(next, Some(Token::Symbol(',' | ')')));
+                    }
+                }
+                Token::Word(word) if depth == 1 && word == "for" => looped = true,
+                _ => {}
+            }
+        }
+        false
     }
     /// 到这一层的右括号之前有没有 `for`：实参是 `f(x) for x in xs`。
     fn generator_ahead(&self) -> bool {
@@ -8463,6 +8667,11 @@ impl Parser {
             if self.lazy_follows() {
                 let source = self.source(false, false)?;
                 args.push(self.stored(Collect::List, source, at)?);
+            } else if self.generator_follows() {
+                self.expect('(')?;
+                let value = self.expr()?;
+                args.push(self.comprehension(Collect::List, vec![value], at)?);
+                self.expect(')')?;
             } else {
                 let value = self.expr()?;
                 // `sum(x * x for x in xs)`：同样先收成列表。
@@ -9056,7 +9265,14 @@ impl Parser {
                 {
                     // `x op= e` 等价于 `x = x op e`；下标里不能有调用，保证只求值一次的语义。
                     self.position += width;
-                    let value = self.expr()?;
+                    // `xs += range(3)`、`xs += zip(a, b)`：先收成列表。
+                    let value = match op == "+" && self.lazy_follows() {
+                        true => {
+                            let source = self.source(false, false)?;
+                            self.stored(Collect::List, source, position)?
+                        }
+                        false => self.expr()?,
+                    };
                     let combined = match op.as_str() {
                         "**" => Expr::Call("$pow".into(), vec![expr.clone(), value]),
                         _ => Expr::Binary(op.clone(), Box::new(expr.clone()), Box::new(value)),
@@ -12730,7 +12946,6 @@ impl<'a> Checker<'a> {
                 if !expected.is_reference() {
                     return Err("borrow escape: references only belong in call arguments".into());
                 }
-                self.stepped(path, index)?;
                 let (_, target) = self.element(path, field)?;
                 let Some(borrowed) = borrow_of(target, *mutable) else {
                     return Err("scalar references are not supported".into());
@@ -12931,10 +13146,16 @@ impl<'a> Checker<'a> {
                     .clone();
                 // 会失败的调用必须先被 `?` 或 `catch` 处理，错误值不会静默丢弃。
                 if callee.error.is_some() {
-                    return Err(format!(
-                        "fallible call {} must be handled with ?",
-                        called(name)
-                    ));
+                    let short = called(name);
+                    // `map(int, xs)`：实参都是展开出来的隐藏变量，没有地方写 `?`。
+                    let mapped = !args.is_empty()
+                        && args
+                            .iter()
+                            .all(|arg| matches!(arg, Expr::Variable(x) if x.starts_with("$x")));
+                    return Err(match mapped {
+                        true => format!("fallible call {short} must be handled with ?, and map and filter have no place for it; write a comprehension, such as [{short}(x)? for x in xs]"),
+                        false => format!("fallible call {short} must be handled with ?"),
+                    });
                 }
                 self.call(name, &callee, args, expected, loans)
             }
@@ -13327,25 +13548,17 @@ impl<'a> Checker<'a> {
     fn local_borrow(&self, expr: &Expr) -> Result<Type, String> {
         let owned = match &*self.placed(expr)? {
             Expr::Borrow(path, _) => self.place(path)?.1,
-            Expr::BorrowIndex(path, index, field, _) => {
-                self.stepped(path, index)?;
-                self.element(path, field)?.1
-            }
+            Expr::BorrowIndex(path, _, field, _) => self.element(path, field)?.1,
             _ => unreachable!("borrow expression"),
         };
         let owned = owned.borrowable().map_or(owned, |(owned, _)| owned);
         Ok(borrow_of(owned, false).unwrap_or(owned))
     }
-    /// `zip(a, b)`、`reversed(xs)` 按下标取元素（下标是隐藏变量 `$kN`），所以只收列表：
-    /// 字典的 `m[0]` 是按键取，字符串没有下标。
-    fn stepped(&self, path: &str, index: &Expr) -> Result<(), String> {
-        if hidden_step(index) && !matches!(self.place(path)?.1.container(), Some(Type::List(_))) {
-            return Err("type mismatch: zip and reversed walk lists; for a string, a set or a dict write list(...) around it, such as zip(list(s), xs)".into());
-        }
-        Ok(())
-    }
     /// `let local = expr` 里值的类型。`for n in [3, 1, 2]:` 的隐藏变量是列表，元素类型看第一项。
     fn let_type(&self, local: &str, expr: &Expr) -> Result<Type, String> {
+        if let Some(list) = crate::desugar::sequence(self, expr) {
+            return self.let_type(local, &list?);
+        }
         if matches!(
             expr,
             Expr::Borrow(_, false) | Expr::BorrowIndex(_, _, _, false)

@@ -12,7 +12,7 @@ use std::time::Instant;
 
 pub type Result<T> = std::result::Result<T, String>;
 static TEMP_ID: AtomicU64 = AtomicU64::new(0);
-const VERSION: &str = concat!("zam-", env!("CARGO_PKG_VERSION"), "-native-c-107");
+const VERSION: &str = concat!("zam-", env!("CARGO_PKG_VERSION"), "-native-c-108");
 
 pub fn hash(parts: &[&[u8]]) -> String {
     let mut digest = Sha256::new();
@@ -1896,6 +1896,21 @@ impl Project {
             {
                 *expr = Expr::FnRef(self.resolve(module, name)?);
             }
+            // `key=len`、`key=str.lower`：内置函数和字符串方法当值用。
+            Expr::Variable(name)
+                if !locals.contains(name.as_str()) && compiler::function_value(name) =>
+            {
+                *expr = compiler::one_argument(|arg| match name.as_str() {
+                    "bool" => crate::desugar::condition(arg),
+                    name => Expr::Call(name.to_owned(), vec![arg]),
+                });
+                return self.resolve_expr(module, locals, expr);
+            }
+            Expr::Field(owner, method) if owner == "str" && !locals.contains("str") => {
+                let method = method.clone();
+                *expr = compiler::one_argument(|_| Expr::Method("$arg".into(), method, vec![]));
+                return self.resolve_expr(module, locals, expr);
+            }
             // `util.double`：导入模块的函数当值用。
             Expr::Field(root, field)
                 if !locals.contains(root.as_str())
@@ -2245,7 +2260,9 @@ impl Project {
             // `print(..., end="")` 改写成的内置调用：名字已经是链接名，只解析实参。用户的代码
             // 写不出带 `/` 和 `:` 的名字，所以不会和用户的函数混淆。
             Expr::Call(name, args)
-                if name == crate::compiler::PRINT_WRITE || name == crate::compiler::EMIT =>
+                if name == crate::compiler::PRINT_WRITE
+                    || name == crate::compiler::EMIT
+                    || name == crate::desugar::SEQUENCE =>
             {
                 self.resolve_args(module, locals, args)?;
             }

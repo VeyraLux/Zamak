@@ -1,14 +1,15 @@
 use crate::compiler::{
-    auto_borrow, auto_some, bitwise, block_roots, borrow_of, bytes_method, captured_view, char_at,
-    collect_fits, collect_type, collected, compared_by_items, compound, constructed, copied,
-    copied_item, copy_of, each_bindings, elem_from, empty_literal, field_function, field_path,
-    func_error, func_sig, func_type, func_type_full, generic_value, index_steps, instance_explicit,
-    instance_of, is_bytes, is_string, item_type, items_call, items_of, key_elem, keyed_call,
-    keyed_method_call, keyed_receiver, lambda_body, lambda_prints, lent_item, linked_tuple,
-    loop_list, map_items, membership, method_args, method_signature, nest, nested, numeric,
-    option_inner, overload, promote, record_id, record_method_explicit, record_method_with,
-    record_order, sort_by_type, splits_keys, string_method, terminates, tuple_fields, Block, Elem,
-    Expr, Instruction, Module, Pattern, Receiver, Type, Walk, COPY, DOT_STEP, EMIT, SET, STEP,
+    auto_borrow, auto_some, bitwise, block_roots, borrow_of, borrowed_value, bytes_method,
+    captured_view, char_at, collect_fits, collect_type, collected, compared_by_items, compound,
+    constructed, copied, copied_item, copy_of, each_bindings, elem_from, empty_literal,
+    field_function, field_path, func_error, func_sig, func_type, func_type_full, generic_value,
+    index_steps, instance_explicit, instance_of, is_bytes, is_string, item_type, items_call,
+    items_of, key_elem, keyed_call, keyed_method_call, keyed_receiver, lambda_body, lambda_prints,
+    lent_item, linked_tuple, loop_list, map_items, membership, method_args, method_signature, nest,
+    nested, numeric, option_inner, overload, promote, record_id, record_method_explicit,
+    record_method_with, record_order, sort_by_type, splits_keys, string_method, terminates,
+    tuple_fields, Block, Elem, Expr, Instruction, Module, Pattern, Receiver, Type, Walk, COPY,
+    DOT_STEP, EMIT, SET, STEP,
 };
 use crate::project::Result;
 use std::collections::BTreeMap;
@@ -6619,6 +6620,9 @@ impl<'a> Generator<'a> {
     }
     /// `let local = expr` 里值的类型，同检查器的 `let_type`。
     fn let_type(&self, local: &str, expr: &Expr) -> Type {
+        if let Some(list) = crate::desugar::sequence(self, expr) {
+            return self.let_type(local, &list.expect("checked loop source"));
+        }
         let expr = &*self.placed(expr);
         let borrowed = |owned: Type| {
             let owned = owned.borrowable().map_or(owned, |(owned, _)| owned);
@@ -9093,14 +9097,7 @@ impl<'a> Generator<'a> {
                     let owned = owned.borrowable().map_or(owned, |(owned, _)| owned);
                     // 数字与布尔按值读。
                     let Some(ty) = borrow_of(owned, false) else {
-                        let value = match expr {
-                            Expr::BorrowIndex(path, index, field, _) => {
-                                self.element(path, index, field)
-                            }
-                            Expr::Borrow(path, _) => format!("*({})", self.pointer(path)),
-                            _ => unreachable!("borrow expression"),
-                        };
-                        let value = self.scalar(&value, owned);
+                        let value = self.expr_as(&borrowed_value(expr), owned);
                         self.locals.insert(name.clone(), (value, owned));
                         continue;
                     };

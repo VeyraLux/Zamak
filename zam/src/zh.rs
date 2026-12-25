@@ -704,7 +704,10 @@ static TABLE: &[(&str, &str)] = &[
     ("enumerate gives an index and a value, but the loop has % variables", "enumerate 每次给序号和值，循环变量却有 {0} 个"),
     ("zip gives % values at a time, but the loop has % variables", "zip 每次给 {0} 个值，循环变量却有 {1} 个"),
     ("zip takes two or more lists, such as zip(names, ages)", "zip 至少要两个列表，例如 zip(names, ages)"),
-    ("zip and reversed walk lists", "zip 和 reversed 只能走列表"),
+    (
+        "zip and reversed take lists, strings, sets, dicts and ranges, but this value is %",
+        "zip 和 reversed 要列表、字符串、集合、字典或 range，但这个值是 {0}",
+    ),
     ("for a string, a set or a dict write list(...) around it, such as zip(list(s), xs)", "字符串、集合、字典要先套一层 list(...)，例如 zip(list(s), xs)"),
     ("%(...) gives its values one at a time", "{0}(...) 是一个一个给值的"),
     ("loop over it with for, or write list(%(...)) to store them", "用 for 走它，或写 list({0}(...)) 存成列表"),
@@ -816,7 +819,35 @@ static TABLE: &[(&str, &str)] = &[
     ("the left is % and the right is %", "左边是 {0}，右边是 {1}"),
     ("sort changes the list in place, so call it on a variable, such as %", "sort 会就地修改列表，所以要在变量上调用，例如 {0}"),
     ("to sort the result of a call, use sorted(...)", "要给调用结果排序，请用 sorted(...)"),
-    ("% with key= or reverse= takes a list", "带 key= 或 reverse= 的 {0} 要接列表"),
+    (
+        "% takes a list, a set, a dict or a string, but this value is %",
+        "{0} 要列表、集合、字典或字符串，但这个值是 {1}",
+    ),
+    (
+        "% needs % items, but this value gives % items",
+        "{0} 需要 {1} 元素，但这个值给出的是 {2} 元素",
+    ),
+    (
+        "a generator (f(x) for x in xs) can only be an argument, such as %",
+        "生成器 (f(x) for x in xs) 只能当实参，例如 {0}",
+    ),
+    ("to store the values, write %", "要把值存下来，写 {0}"),
+    (
+        "% takes a function and a list, such as %",
+        "{0} 要一个函数和一个列表，例如 {1}",
+    ),
+    (
+        "% gives this function % arguments, but it has % parameters",
+        "{0} 给这个函数 {1} 个实参，但它有 {2} 个参数",
+    ),
+    (
+        "% needs a function that returns a value, such as %",
+        "{0} 要一个有返回值的函数，例如 {1}",
+    ),
+    (
+        "% takes a list, a set, a dict or a string",
+        "{0} 要列表、集合、字典或字符串",
+    ),
     ("for a set or a map, pass a list of its items, such as sorted(s.sorted(), key=f) or sorted(m.keys(), key=f)", "集合或字典请先换成元素的列表，例如 sorted(s.sorted(), key=f) 或 sorted(m.keys(), key=f)"),
     ("key= takes a fn that gets one item and returns its key, such as key=fn(x): x.age", "key= 要接一个 fn：收一个元素，返回它的键，例如 key=fn(x): x.age"),
     ("return a field that has an order, such as key=fn(p): p.age", "返回一个能比较大小的字段，例如 key=fn(p): p.age"),
@@ -916,6 +947,12 @@ static TABLE: &[(&str, &str)] = &[
     ("move the whole struct", "移走整个结构体"),
 
     // ---- 错误处理 ----
+    (
+        "fallible call % must be handled with ?, and map and filter have no place for it",
+        "{0} 可能失败，要用 ? 处理，而 map 和 filter 里没有地方写它",
+    ),
+    ("write a comprehension, such as %", "改写成推导式，例如 {0}"),
+    ("put single values in a list, such as sorted([a, b])", "单个的值先放进列表，例如 sorted([a, b])"),
     ("fallible call % must be handled with ?", "{0} 可能失败，要用 ? 处理"),
     ("fallible call % must be handled with ? or catch", "{0} 可能失败，要用 ? 或 catch 处理"),
     ("fallible call this function value must be handled with ? or catch", "这个函数值可能失败，要用 ? 或 catch 处理"),

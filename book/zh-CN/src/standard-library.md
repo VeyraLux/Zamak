@@ -21,8 +21,10 @@
 | `pow(a, b)`、`pow(a, b, m)` | `a ** b`，以及不产生大数的 `a ** b % m`。 |
 | `hex(n)`、`oct(n)`、`bin(n)`、`int(text, 16)` | 转成 `0xff` 这样的文字，再转回来（可能失败）。 |
 | `ord(ch)`、`chr(n)` | 单个字符的码点；码点对应的字符。 |
-| `min(xs)`、`max(xs)`、`sum(xs)`、`sum(xs, start)`、`sorted(xs)` | 统计或排序一个列表。`bool` 列表的和是 `True` 的个数。 |
-| `sorted(xs, key=f, reverse=True)`、`min(xs, key=f)`、`max(xs, key=f)` | 按 `f` 返回的键排序或挑选，与 Python 相同。`xs.sort(key=f, reverse=True)` 就地排序。键是元组时（如 `key=fn(p): (-p.age, p.name)`）依次按每一项排序。 |
+| `min(xs)`、`max(xs)`、`sum(xs)`、`sum(xs, start)`、`sorted(xs)` | 统计或排序一个列表、集合、字符串里的字符或字典的键。`bool` 列表的和是 `True` 的个数。 |
+| `min(xs, default=0)`、`max(xs, default=None)` | `xs` 是空的时候的结果。不写 `default=` 时空列表会让程序停下；写 `None` 时结果是 `Option`。 |
+| `map(f, xs)`、`filter(f, xs)` | 对每一项给出 `f(x)`，或只给出 `f(x)` 为真的项，一次给一个：用 for 走，传给别的函数，或用 `list(...)` 存下来。 |
+| `sorted(xs, key=f, reverse=True)`、`min(xs, key=f)`、`max(xs, key=f)` | 按 `f` 返回的键排序或挑选，与 Python 相同。`xs.sort(key=f, reverse=True)` 就地排序。键是元组时（如 `key=fn(p): (-p.age, p.name)`）依次按每一项排序。`f` 可以是内置函数或字符串方法：`key=len`、`key=str.lower`、`key=counts.get`。 |
 | `copy(&x)` | 深复制。 |
 
 ## 读取输入

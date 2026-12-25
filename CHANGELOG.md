@@ -25,6 +25,8 @@ and this file is the source for the text of each GitHub release.
 
 ### New
 
+- **Strings, sets, dicts, and ranges work wherever Python takes something to loop over:** `sorted("cab")`, `max(d)`, `zip(a, b)` over two strings, `reversed(s)`, `", ".join(d)`, and `xs.extend("ab")`. These used to take only lists. `min` and `max` take `default=` for an empty list, and `default=None` gives an `Option`.
+- **`map` and `filter`**, as in Python: `sum(map(len, words))`, `list(map(str.strip, parts))`, `filter(None, xs)`. They work out one value at a time. A built-in function or a string method can be passed as a value, so `key=len`, `key=str.lower`, and `key=counts.get` work. See `examples/values/iterables.zm`.
 - **`round`, `divmod`, `pow`, `hex`, `oct`, `bin`, and `int(text, base)`**, as in Python: `round(2.5)` is `2`, `round(2.675, 2)` is `2.67`, `let q, r = divmod(n, 60)`, and `pow(a, b, m)` works for any modulus, with a negative exponent too. `min` and `max` take more than two values and any type with an order, such as `max("pear", "fig")`; with a NaN they keep the first value, as Python does. `sum(xs, start)` adds to a start value, and `sum(x > 1 for x in xs)` counts. See `examples/values/numbers.zm`.
 - **Indexes and fields chain to any depth**, for reading and writing: `cube[i][j][k] += 1`, `boxes[0].items[1].tags[2]`, `d["a"]["b"].append(x)`, `len(cube[0][0])`, and `for x in cube[0][0]:`. Two levels used to be the limit, and `xs[i].tags[j]` didn't parse.
 - **A call result can be taken apart in place:** `sorted(pairs)[0]`, `load().items[1].name`, and `for x in load().items:`. When the item or field was a struct, a tuple, a list, or a map, you had to give the result a name first.
@@ -64,6 +66,7 @@ and this file is the source for the text of each GitHub release.
 
 ### Fixes
 
+- **`let m = &n` of a number, a boolean, or another value that's read by copy compiles.** The generated C didn't.
 - `==` on lists, tuples, and maps now uses the `__eq__` that a struct inside them defines. It used to compare the fields and ignore the method (#67).
 - **A standard library call inside a formatted placeholder compiles.** `f"{math.sqrt(2.0):.3f}"` failed in the C compiler unless the program called `math.sqrt` somewhere else too, because the generated C left the function out.
 - **`xs == []`, `[] == xs`, and `xs != []` compile.** The checker accepted them, but the generated C had an array of length zero and didn't compile. An empty `[]` or `{}` now takes its type from the other side of the comparison.
@@ -495,6 +498,8 @@ this preview.
 
 ### 新增
 
+- **字符串、集合、字典和 range 可以用在 Python 收可遍历值的所有地方**：`sorted("cab")`、`max(d)`、两个字符串的 `zip(a, b)`、`reversed(s)`、`", ".join(d)`、`xs.extend("ab")`。以前这些只收列表。`min` 和 `max` 可以写 `default=`，空列表时用它；`default=None` 时结果是 `Option`。
+- **`map` 和 `filter`**，同 Python：`sum(map(len, words))`、`list(map(str.strip, parts))`、`filter(None, xs)`，一次算一个值。内置函数和字符串方法可以当值传，所以 `key=len`、`key=str.lower`、`key=counts.get` 都能用。见 `examples/values/iterables.zm`。
 - **`round`、`divmod`、`pow`、`hex`、`oct`、`bin` 和 `int(text, base)`**，同 Python：`round(2.5)` 是 `2`，`round(2.675, 2)` 是 `2.67`，`let q, r = divmod(n, 60)`，`pow(a, b, m)` 的模数可以是任意 `i64`，指数也可以是负数。`min` 和 `max` 可以给两个以上的值，也能比任何有大小的类型，例如 `max("pear", "fig")`；其中有 NaN 时留下前面的，同 Python。`sum(xs, start)` 从起始值加起，`sum(x > 1 for x in xs)` 用来计数。示例见 `examples/values/numbers.zm`。
 - **下标和字段可以接任意多层**，读写都行：`cube[i][j][k] += 1`、`boxes[0].items[1].tags[2]`、`d["a"]["b"].append(x)`、`len(cube[0][0])`、`for x in cube[0][0]:`。以前最多两层，`xs[i].tags[j]` 连语法都不认。
 - **调用结果可以直接往下取**：`sorted(pairs)[0]`、`load().items[1].name`、`for x in load().items:`。以前取出来的是结构体、元组、列表或字典时，要先给结果起个名字。
@@ -534,6 +539,7 @@ this preview.
 
 ### 修复
 
+- **`let m = &n` 里的 n 是数字、布尔这类按值读的值时能编译了。** 以前生成的 C 编译不过。
 - 列表、元组、字典的 `==` 会用里面的结构体自己定义的 `__eq__`。以前一律逐个字段比较，不理会这个方法（#67）。
 - **带格式的插值里可以调用标准库函数。** `f"{math.sqrt(2.0):.3f}"` 以前会在 C 编译器那里报错，除非程序在别处也调用了 `math.sqrt`：生成的 C 里漏了这个函数。
 - **`xs == []`、`[] == xs`、`xs != []` 能编译了。** 检查能通过，但生成的 C 里有长度为 0 的数组，编译不过。现在空的 `[]`、`{}` 按比较的另一边定类型。

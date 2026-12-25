@@ -192,6 +192,8 @@ for a, b in zip(xs, ys):
 for k, v in counts.items():
 for i in range(10, 0, -2):
 for x in reversed(xs):
+for n in map(len, words):
+for x in filter(fn(x): x > 0, xs):
 ```
 
 详见[列表、字典、集合与元组](collections.md)。

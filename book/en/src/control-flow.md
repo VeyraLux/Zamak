@@ -217,6 +217,29 @@ Ada
 7
 ```
 
+Strings, sets, maps, and ranges work here too: a string gives its characters, and a map gives its keys. `map(f, xs)` gives `f(x)` for each item, and `filter(f, xs)` gives the items for which `f` is true. The same goes for the functions that take a list, such as `sorted`, `sum`, `max`, and `", ".join(...)`:
+
+```zamak
+fn main():
+    let words = ["pear", "Fig", "apple"]
+    for a, b in zip("abc", reversed("xyz")):
+        print(a, b)
+    print(sum(map(len, words)), list(map(str.lower, words)))
+    print(list(filter(fn(w): len(w) > 3, words)))
+    print(sorted("cab"), sorted({3, 1}), max({"a": 1, "b": 2}))
+```
+
+```text
+a z
+b y
+c x
+12 ['pear', 'fig', 'apple']
+['pear', 'apple']
+['a', 'b', 'c'] [1, 3] b
+```
+
+Like `range`, these four give one value at a time. To store the values, write `list(zip(a, b))` or `list(map(f, xs))`. A function that can fail has no place for its `?` inside `map`, so write a comprehension instead: `[int(s)? for s in line.split()]`.
+
 A `for` loop borrows the collection, so you can still use it after the loop. While the loop runs, you can't add or remove elements. [Lists, maps, sets, and tuples](collections.md) shows how to change elements in place with `for x in &mut list`.
 
 ## else after a loop

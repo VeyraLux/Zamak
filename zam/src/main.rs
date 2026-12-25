@@ -641,11 +641,11 @@ fn classify(message: &str) -> (&'static str, &'static str, Option<&'static str>)
             Some("return a field that has an order, such as key=fn(p): p.age"),
         );
     }
-    if message.contains("with key= or reverse= takes a list") {
+    if message.contains("takes a list, a set, a dict or a string") {
         return (
             "ZM200",
             "type",
-            Some("a set becomes a sorted list with s.sorted(), and a map gives its keys with m.keys()"),
+            Some("put single values in a list, such as sorted([a, b])"),
         );
     }
     if message.contains("key= takes a fn") {
@@ -1469,7 +1469,7 @@ mod tests {
                 "ZM200",
             ),
             (
-                "sorted with key= or reverse= takes a list; for a set or a map, pass a list of its items, such as sorted(s.sorted(), key=f) or sorted(m.keys(), key=f)",
+                "sorted takes a list, a set, a dict or a string",
                 "ZM200",
             ),
             ("cannot assign immutable value count", "ZM302"),

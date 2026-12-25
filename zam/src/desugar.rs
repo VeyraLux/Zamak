@@ -4,7 +4,7 @@
 use crate::compiler::{
     auto_borrow, call_field, char_at, copied, copy_of, hidden_step, index_steps, is_string,
     item_type, literal_sequence, option_inner, place_at, stepped, tuple_fields, Collect, Expr,
-    Instruction, Type, DIVMOD, EMIT, NO_POSITION, STEP, SUM_FROM, SWAP,
+    Instruction, Type, Walk, DIVMOD, EMIT, NO_POSITION, SET, SORT_MODULE, STEP, SUM_FROM, SWAP,
 };
 
 /// 改写时要问的类型。检查器与生成器各自实现；答不上来（没有这个变量、类型不对）时是 None，
@@ -27,6 +27,9 @@ pub trait Scope {
     /// 类型在报错里的写法。
     fn type_name(&self, ty: Type) -> String;
 }
+
+/// 解析器给 zip、reversed 的每个来源套上的记号：`let $for0 = $seq(来源)`，见 `sequence`。
+pub const SEQUENCE: &str = "$seq";
 
 /// `xs.extend(ys)`、`xs += ys`，ys 是现成的列表：复制它的元素，ys 照样能用，同 Python。
 pub const EXTEND: &str = "$extend";
@@ -58,6 +61,131 @@ fn position(items: &[Type], index: &Expr) -> Result<usize, String> {
         Err(format!(
             "type mismatch: tuple index {index} is out of range: the tuple has {count} items"
         ))
+    }
+}
+
+/// `list(value)`：字符串的每个字符、字典的每个键、集合的每一项收成一个列表。列表和不能遍历的
+/// 值是 None。
+fn listed(scope: &dyn Scope, value: &Expr) -> Option<Expr> {
+    if !matches!(scope.owned_type(value)?, Type::Owned | Type::Map(..)) {
+        return None;
+    }
+    let (whole, one) = (hidden(scope, "whole"), hidden(scope, "one"));
+    let (path, before) = match borrowed_place(scope, value) {
+        Some(Expr::Borrow(path, _)) => (path, None),
+        place => {
+            let value = place.unwrap_or_else(|| value.clone());
+            let kept = Instruction::Let(whole.clone(), false, None, value);
+            (whole, Some(kept))
+        }
+    };
+    let item = copy_of(Expr::Borrow(one.clone(), false));
+    let emit = Instruction::Call(Expr::Call(EMIT.into(), vec![item]));
+    let each = Instruction::Each(
+        one,
+        None,
+        path,
+        false,
+        Walk::Each,
+        vec![(emit, NO_POSITION)],
+    );
+    let body = before.into_iter().chain([each]);
+    Some(Expr::Collect(
+        Collect::List,
+        hidden(scope, "listed"),
+        body.map(|line| (line, NO_POSITION)).collect(),
+    ))
+}
+
+/// zip、reversed 的来源要按下标取：列表借用（自己是临时值的直接用），其他能遍历的先收成列表。
+/// `expr` 不是 `$seq(来源)` 时是 None。
+pub fn sequence(scope: &dyn Scope, expr: &Expr) -> Rewritten {
+    let value = match expr {
+        Expr::Call(name, args) if name == SEQUENCE => args.first()?,
+        _ => return None,
+    };
+    // 字面量的元素类型看第一项（见 `loop_list`）。
+    if matches!(value, Expr::Array(_)) {
+        return Some(Ok(value.clone()));
+    }
+    let value = match tuple_access(scope, value) {
+        Some(Err(error)) => return Some(Err(error)),
+        Some(Ok(value)) => value,
+        None => value.clone(),
+    };
+    if let Some(list) = listed(scope, &value) {
+        return Some(Ok(list));
+    }
+    Some(match scope.owned_type(&value) {
+        Some(ty) if !matches!(ty, Type::List(_)) => Err(format!(
+            "type mismatch: zip and reversed take lists, strings, sets, dicts and ranges, but this value is {}",
+            scope.type_name(ty)
+        )),
+        _ => Ok(auto_borrow(&value).unwrap_or(value)),
+    })
+}
+
+/// 收列表的内置函数和方法给了字符串、字典、集合时，先收成列表，同 Python：`sorted(d)`、
+/// `max("hello")`、`sum(s)`、`sorted(words, key=f)`、`xs.extend("ab")`、`", ".join(names)`。
+fn gathered(scope: &dyn Scope, expr: &Expr) -> Rewritten {
+    let (method, args) = match expr {
+        Expr::Method(_, method, args)
+        | Expr::ElementMethod(_, _, _, method, args)
+        | Expr::Chain(_, method, args) => (method.as_str(), args),
+        // std/_sort 的函数：列表是第一个实参（`_empty` 是那个模块自己用的）。
+        Expr::Call(name, args) if name.starts_with(SORT_MODULE) && !name.contains(":_") => {
+            let mut args = args.clone();
+            args[0] = listed(scope, args.first()?)?;
+            return Some(Ok(Expr::Call(name.clone(), args)));
+        }
+        _ => return None,
+    };
+    let receiver = || match expr {
+        Expr::Method(path, ..) => place(path),
+        Expr::ElementMethod(path, index, field, ..) => {
+            Expr::BorrowIndex(path.clone(), index.clone(), field.clone(), false)
+        }
+        Expr::Chain(value, ..) => (**value).clone(),
+        _ => unreachable!("a method"),
+    };
+    match (method, args.as_slice()) {
+        ("sorted" | "min" | "max" | "sum", []) | (SUM_FROM, [_]) => {
+            let receiver = receiver();
+            let short = method.trim_start_matches('$').split('_').next()?;
+            match scope.owned_type(&receiver)? {
+                // 集合自己有 sorted。
+                Type::Map(_, SET) if method == "sorted" => return None,
+                ty @ (Type::Int | Type::Float | Type::Bool) => {
+                    return Some(Err(format!(
+                        "type mismatch: {short} takes a list, a set, a dict or a string, but this value is {}",
+                        scope.type_name(ty)
+                    )))
+                }
+                _ => {}
+            }
+            let list = Box::new(listed(scope, &receiver)?);
+            Some(Ok(Expr::Chain(list, method.to_owned(), args.clone())))
+        }
+        ("extend" | "join", [added]) => {
+            let item = match (method, scope.owned_type(&receiver())?) {
+                ("extend", Type::List(item)) => item.ty(),
+                ("join", Type::Owned) => Type::Owned,
+                _ => return None,
+            };
+            let list = listed(scope, added)?;
+            let found = match scope.owned_type(added)? {
+                Type::Map(key, _) => key.ty(),
+                _ => Type::Owned,
+            };
+            if found != item {
+                let (found, item) = (scope.type_name(found), scope.type_name(item));
+                return Some(Err(format!(
+                    "type mismatch: {method} needs {item} items, but this value gives {found} items"
+                )));
+            }
+            Some(Ok(call_on(&receiver(), method, vec![list])))
+        }
+        _ => None,
     }
 }
 
@@ -126,6 +254,9 @@ fn lent(place: Expr, mutable: bool) -> Expr {
 
 /// 检查器与生成器在看一个表达式之前先问这里：要改写时返回新的写法，不用改时是 None。
 pub fn rewrite(scope: &dyn Scope, expr: &Expr) -> Rewritten {
+    if let Some(call) = gathered(scope, expr) {
+        return Some(call);
+    }
     match expr {
         Expr::Unary('b', value) => Some(truth(scope, value)),
         Expr::Binary(op, left, right) if op == "&&" || op == "||" => {
@@ -720,6 +851,9 @@ fn let_value(
     annotated: bool,
     expr: &Expr,
 ) -> Rewritten {
+    if let Some(list) = sequence(scope, expr) {
+        return Some(list);
+    }
     if matches!(
         expr,
         Expr::Index(..) | Expr::IndexField(..) | Expr::BorrowIndex(..)

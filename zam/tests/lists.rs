@@ -624,10 +624,6 @@ fn loop_and_comprehension_mistakes_say_what_to_write() {
             "enumerate gives an index and a value, but the loop has 3 variables",
         ),
         (
-            "for a, b in zip(\"ab\", [1]): pass",
-            "zip and reversed walk lists; for a string, a set or a dict write list(...) around it",
-        ),
-        (
             "let z = zip([1], [2])",
             "write list(zip(...)) to store them",
         ),
@@ -643,6 +639,115 @@ fn loop_and_comprehension_mistakes_say_what_to_write() {
         ("print(dict(range(3)))", "dict takes pairs, such as dict(a=1, b=2)"),
         ("print([x for x in range(3)], x)", "unknown variable x"),
         ("for i in range(0, 3, 0): pass", "range() arg 3 must not be zero"),
+    ] {
+        let source = format!("fn main():\n    {body}\n");
+        rejected(&case.run(&source), message, &source);
+    }
+}
+
+/// 能遍历的值（字符串、集合、字典、range、生成器）放在 Python 收它们的地方：结果用 CPython 核对过。
+/// map 和 filter 每走一步才算一个值，打印的先后也一样。
+#[test]
+fn python_iterables() {
+    let case = Case::new("lists", "iterables");
+    assert_eq!(
+        stdout(&case.run(include_str!("../../examples/values/iterables.zm"))),
+        "['bag', 'cup', 'pen'] 12 7\nTrue\npen, cup, bag\n3\nstressed\n['Fig', 'pear', 'apple'] ['apple', 'Fig', 'pear']\npen\n0 0\n4 3 5 ['a', 'b']\n[4, 10, 18]\n25 ['x']\n['z', 'a', 'b', 'p', 'F', 'a']\n"
+    );
+    let source = r#"struct P:
+    xs: [i64]
+    name: string
+
+fn dot(a: &[i64], b: &[i64]) -> i64:
+    return sum(x * y for x, y in zip(a, b))
+
+fn show(n: i64) -> i64:
+    print("f", n)
+    return n
+
+fn main():
+    let p = P([1, 2], "ab")
+    let ps = [P([5, 6], "cd")]
+    for x, c in zip(p.xs, p.name): print(x, c)
+    for x, c in zip(ps[0].xs, ps[0].name): print(x, c)
+    print(dot(p.xs, [3, 4, 5]), list(reversed(ps[0].xs)), p, ps)
+    let mut xs = [1, 2, 3]
+    for a, b in zip(xs, xs[1:]): print(a, b)
+    xs.append(4)
+    let s = "你好世界"
+    for i, (a, b) in enumerate(zip(s, reversed(s))): print(i, a, b)
+    let d = {"x": 3, "y": 1}
+    print(dict(zip(d.values(), d)), list(enumerate(reversed(d))), sorted(d, reverse=True), min(d, key=d.get))
+    print(sorted({"ccc", "a", "bb"}, key=len), max({2, 9}, key=fn(n): -n), sum({1, 2}, 10), d)
+    let words = ["bca", "a"]
+    print([sorted(w) for w in words], sorted(words, key=fn(w): sorted(w)), sorted((x * 2 for x in xs), reverse=True))
+    let e: [i64] = []
+    print(min(e, default=-1), max([1, 2], key=fn(x): -x, default=9), min(e, key=abs, default=9), max(e, default=None) is None)
+    for x in map(show, [1, 2]): print("body", x)
+    for x in filter(fn(n): show(n) > 1, [1, 2, 3]):
+        if x == 2:
+            continue
+        print("kept", x)
+    let pairs = [("a", 1), ("b", 2)]
+    for n, k in map(fn(q): (q[1], q[0]), pairs): print(n, k)
+    for name, n in filter(fn(q): q[1] > 1, pairs): print(name, n)
+    print(list(zip(map(len, words), filter(None, [0, 5, 6]))), list(map(fn(row): sum(map(abs, row)), [[-1, 2], [3]])))
+    print(*map(str, xs), "-".join(map(str, range(3))), set(map(abs, [-1])), any(map(str.isdigit, words)), list(map(ord, "ab")))
+    let mut ys = ["a"]
+    ys.extend("bc")
+    ys.extend(d)
+    xs += range(7, 9)
+    print(ys, xs)
+"#;
+    assert_eq!(
+        stdout(&case.run(source)),
+        "1 a\n2 b\n5 c\n6 d\n11 [6, 5] P(xs=[1, 2], name='ab') [P(xs=[5, 6], name='cd')]\n1 2\n2 3\n0 你 界\n1 好 世\n2 世 好\n3 界 你\n{3: 'x', 1: 'y'} [(0, 'y'), (1, 'x')] ['y', 'x'] y\n['a', 'bb', 'ccc'] 2 13 {'x': 3, 'y': 1}\n[['a', 'b', 'c'], ['a']] ['a', 'bca'] [8, 6, 4, 2]\n-1 1 9 True\nf 1\nbody 1\nf 2\nbody 2\nf 1\nf 2\nf 3\nkept 3\n1 a\n2 b\nb 2\n[(3, 5), (1, 6)] [3, 3]\n1 2 3 4 0-1-2 {1} False [97, 98]\n['a', 'b', 'c', 'x', 'y'] [1, 2, 3, 4, 7, 8]\n"
+    );
+    for (body, message) in [
+        (
+            "for a, b in zip([1], 5): pass",
+            "zip and reversed take lists, strings, sets, dicts and ranges, but this value is i64",
+        ),
+        (
+            "print(sorted(5))",
+            "sorted takes a list, a set, a dict or a string, but this value is i64",
+        ),
+        (
+            "print(sorted(5, reverse=True))",
+            "sorted takes a list, a set, a dict or a string",
+        ),
+        (
+            "print(\",\".join({1: 2}))",
+            "join needs string items, but this value gives i64 items",
+        ),
+        (
+            "let mut xs = [1]\n    xs.extend(\"ab\")",
+            "extend needs i64 items, but this value gives string items",
+        ),
+        (
+            "print(max([1.5], default=\"x\"))",
+            "type mismatch: this value is string, but f64 is expected",
+        ),
+        (
+            "let g = (x for x in [1, 2])",
+            "to store the values, write [f(x) for x in xs]",
+        ),
+        (
+            "let ys = map(abs, [1])",
+            "write list(map(...)) to store them",
+        ),
+        (
+            "print(list(map(abs)))",
+            "map takes a function and a list, such as map(f, xs)",
+        ),
+        (
+            "print(list(map(fn(x, y): x, [1])))",
+            "map gives this function 1 arguments, but it has 2 parameters",
+        ),
+        (
+            "print(list(map(int, [\"1\"])))",
+            "write a comprehension, such as [int(x)? for x in xs]",
+        ),
     ] {
         let source = format!("fn main():\n    {body}\n");
         rejected(&case.run(&source), message, &source);
@@ -799,7 +904,7 @@ fn main():
         ),
         (
             "println(max(1, 2, key=fn(x): x))",
-            "max takes one list, then key= by name",
+            "max takes one list, then key= and default= by name",
         ),
         (
             "println(sorted(key=fn(x): x))",
@@ -824,10 +929,6 @@ fn main():
         ),
         // key 里写错了：报 key 里的错，而不是“推断不出类型参数”。
         ("let qs = sorted(ps, key=fn(p): p.nme)", "unknown field nme"),
-        (
-            "let s = {1, 2}\n    println(sorted(s, key=fn(x): x))",
-            "sorted with key= or reverse= takes a list",
-        ),
         (
             "ps.sort()",
             "sort needs elements with an order, but P defines no __lt__; pass a key, such as xs.sort(key=fn(p): p.age)",

@@ -21,8 +21,10 @@ These have no module name:
 | `pow(a, b)`, `pow(a, b, m)` | `a ** b`, and `a ** b % m` without a large intermediate result. |
 | `hex(n)`, `oct(n)`, `bin(n)`, `int(text, 16)` | Text such as `0xff`, and back (can fail). |
 | `ord(ch)`, `chr(n)` | The code point of a one-character string, and the character for a code point. |
-| `min(xs)`, `max(xs)`, `sum(xs)`, `sum(xs, start)`, `sorted(xs)` | Summarize or sort a list. The sum of a list of `bool` counts the `True` items. |
-| `sorted(xs, key=f, reverse=True)`, `min(xs, key=f)`, `max(xs, key=f)` | Sort a list, or pick from it, by the key `f` returns, as in Python. `xs.sort(key=f, reverse=True)` sorts in place. A tuple key, such as `key=fn(p): (-p.age, p.name)`, sorts by each item in turn. |
+| `min(xs)`, `max(xs)`, `sum(xs)`, `sum(xs, start)`, `sorted(xs)` | Summarize or sort a list, a set, a string's characters, or a map's keys. The sum of a list of `bool` counts the `True` items. |
+| `min(xs, default=0)`, `max(xs, default=None)` | The result when `xs` is empty. Without `default=`, an empty list stops the program. With `None`, the result is an `Option`. |
+| `map(f, xs)`, `filter(f, xs)` | Give `f(x)` for each item, or the items for which `f(x)` is true, one at a time: loop over them, pass them on, or store them with `list(...)`. |
+| `sorted(xs, key=f, reverse=True)`, `min(xs, key=f)`, `max(xs, key=f)` | Sort a list, or pick from it, by the key `f` returns, as in Python. `xs.sort(key=f, reverse=True)` sorts in place. A tuple key, such as `key=fn(p): (-p.age, p.name)`, sorts by each item in turn. `f` can be a built-in function or a string method: `key=len`, `key=str.lower`, `key=counts.get`. |
 | `copy(&x)` | Deep copy. |
 
 ## Read input

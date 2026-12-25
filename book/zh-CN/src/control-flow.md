@@ -217,6 +217,29 @@ Ada
 7
 ```
 
+字符串、集合、字典和 range 也能放在这里：字符串给出一个个字符，字典给出键。`map(f, xs)` 对每一项给出 `f(x)`，`filter(f, xs)` 只给出 `f` 为真的项。收列表的函数也一样，例如 `sorted`、`sum`、`max` 和 `", ".join(...)`：
+
+```zamak
+fn main():
+    let words = ["pear", "Fig", "apple"]
+    for a, b in zip("abc", reversed("xyz")):
+        print(a, b)
+    print(sum(map(len, words)), list(map(str.lower, words)))
+    print(list(filter(fn(w): len(w) > 3, words)))
+    print(sorted("cab"), sorted({3, 1}), max({"a": 1, "b": 2}))
+```
+
+```text
+a z
+b y
+c x
+12 ['pear', 'fig', 'apple']
+['pear', 'apple']
+['a', 'b', 'c'] [1, 3] b
+```
+
+这四个和 `range` 一样，一次只给一个值。要把值存下来，写 `list(zip(a, b))`、`list(map(f, xs))`。会失败的函数放进 `map` 里就没有地方写 `?` 了，改用推导式：`[int(s)? for s in line.split()]`。
+
 `for` 循环借用集合，所以循环结束后还能继续用它。循环进行期间不能增删元素。[列表、字典、集合与元组](collections.md)一章会讲怎样用 `for x in &mut list` 就地修改元素。
 
 ## 循环后面的 else
