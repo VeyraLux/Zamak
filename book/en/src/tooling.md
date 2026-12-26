@@ -17,6 +17,7 @@ Most subcommands take a project folder or a single `.zm` file. Without one, they
 | `zam add`, `zam remove`, `zam update` | Manage dependencies. |
 | `zam search WORD`, `zam publish` | Find and publish packages. |
 | `zam doc [FOLDER]` | Writes an HTML API page from the `pub` declarations. |
+| `zam docs [WORDS]` | Answers questions about the language and the standard library, such as `zam docs json.loads`. |
 | `zam lsp` | Runs the language server for editors. The VS Code and Zed extensions start it for you. |
 | `zam mcp` | Runs the MCP server for AI coding agents. See [Work with AI coding agents](ai-agents.md). |
 | `zam --version` | Prints the version. |
@@ -69,7 +70,19 @@ zam check --json main.zm
 
 ## Generate an API page
 
-`zam doc` reads the `pub` declarations of your project and writes a single HTML page:
+`zam docs` prints the reference that's built into `zam`, so it works offline and matches your version:
+
+```sh
+zam docs                 # the core page, with the list of topics
+zam docs sqlite          # a topic or a module
+zam docs json.loads      # the signature of a function
+zam docs "read a file"   # a question
+zam docs ZM301           # an error code
+```
+
+It knows Python's words too: `zam docs lambda` shows how Zamak writes one.
+
+`zam doc`, without the `s`, is about your own code. It reads the `pub` declarations of your project and writes a single HTML page:
 
 ```sh
 zam doc
@@ -127,6 +140,7 @@ You can delete `~/.zam/cache` at any time; `zam` rebuilds what it needs.
 ## Summary
 
 - `zam check`, `build`, `run`, `test`, and `fmt` cover the edit loop; `add`, `remove`, `update`, `search`, and `publish` manage packages.
+- `zam docs` looks up the language and the standard library.
 - `zam doc` turns `pub` declarations and their documentation into an HTML API page.
 - Every diagnostic has a stable code and usually a fix; `--json` gives the same information to tools.
 - The content-based cache makes repeated and incremental builds fast.

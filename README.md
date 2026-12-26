@@ -69,7 +69,7 @@ Other ways to install, and the full command set:
 zam new myapp --template ai
 ```
 
-That creates `.claude/skills/zamak/SKILL.md`, `AGENTS.md`, and `.mcp.json` alongside the project, each carrying a one-page language reference and the check-fix loop. The text is built into `zam`, so it always matches your version. Your agent reads diagnostics from `zam check --json`, and through `zam mcp` it can call `check`, `build`, `run`, `test`, `format`, `explain`, and `docs` directly.
+That creates `.claude/skills/zamak/SKILL.md`, `AGENTS.md`, and `.mcp.json` alongside the project. They tell your agent to start with `zam docs`, a core page of about 6 KB, to look up the rest when it needs it, such as `zam docs sqlite` or `zam docs "read a file"`, and to check after every change. The reference is built into `zam`, so it always matches your version. Through `zam mcp`, your agent can call `docs`, `check`, `run`, `test`, `format`, `build`, and `hover` directly.
 
 - [Work with AI coding agents](book/en/src/ai-agents.md)
 - [The AI benchmark behind these claims](bench/ai/live/README.md)
@@ -104,6 +104,7 @@ zam test hello          # runs every fn test_...() in the project
 zam build hello         # writes build/hello-<hash>(.exe)
 zam run app.zm -- a b   # pass arguments to the program
 zam doc hello           # writes an HTML API page from the pub declarations
+zam docs json           # looks up the language and the standard library
 ```
 
 `zam` writes build progress to standard error, so standard output holds only your program's output.
@@ -253,7 +254,7 @@ No REPL or debugger yet. On Linux, window programs need GTK 3. C functions take 
 
 - **VS Code.** The extension in [editors/vscode](editors/vscode) adds syntax highlighting and runs `zam lsp`, the Zamak language server, for diagnostics as you type, completion, hover, go to definition, and formatting. Other editors that support the Language Server Protocol can run `zam lsp` too.
 - **Zed.** The extension in [editors/zed](editors/zed) adds a tree-sitter grammar for highlighting, outline, and folding, closes brackets and quotes as you type, indents after a line that ends with `:`, and runs `zam lsp` for the same language features.
-- **AI coding agents.** `zam mcp` is an MCP server with tools to check, build, run, test, and format code, explain diagnostics, and look up docs. `zam new --template ai` adds a skill file, `AGENTS.md`, and `.mcp.json` to a new project, and [.agents/skills/zamak/SKILL.md](.agents/skills/zamak/SKILL.md) guides agents that work on the compiler itself.
+- **AI coding agents.** `zam mcp` is an MCP server with tools to look up the language and the standard library, and to check, run, test, format, and build a project or a piece of code. `zam new --template ai` adds a skill file, `AGENTS.md`, and `.mcp.json` to a new project, and [.agents/skills/zamak/SKILL.md](.agents/skills/zamak/SKILL.md) guides agents that work on the compiler itself.
 
 ## Contribute
 

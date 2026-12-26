@@ -17,6 +17,7 @@
 | `zam add`、`zam remove`、`zam update` | 管理依赖。 |
 | `zam search WORD`、`zam publish` | 查找和发布包。 |
 | `zam doc [目录]` | 从 `pub` 声明生成 HTML 的 API 页面。 |
+| `zam docs [词]` | 查语言和标准库的写法，例如 `zam docs json.loads`。 |
 | `zam lsp` | 运行给编辑器用的语言服务器。VS Code 和 Zed 扩展会自动启动它。 |
 | `zam mcp` | 运行给 AI 编程助手用的 MCP 服务器，见[配合 AI 编程助手](ai-agents.md)。 |
 | `zam --version` | 打印版本号。 |
@@ -69,7 +70,19 @@ zam check --json main.zm
 
 ## 生成 API 页面
 
-`zam doc` 读取项目里的 `pub` 声明，写出一张 HTML 页面：
+`zam docs` 打印编在 `zam` 里的手册，不用联网，内容和你装的版本一致（手册是英文的）：
+
+```sh
+zam docs                 # 核心页，附主题列表
+zam docs sqlite          # 一个主题或模块
+zam docs json.loads      # 一个函数的签名
+zam docs "read a file"   # 一个问题
+zam docs ZM301           # 一个错误码
+```
+
+用 Python 的词也能查：`zam docs lambda` 会告诉你 Zamak 怎么写。
+
+不带 `s` 的 `zam doc` 讲的是你自己的代码。它读取项目里的 `pub` 声明，写出一张 HTML 页面：
 
 ```sh
 zam doc
@@ -127,6 +140,7 @@ fn main():
 ## 小结
 
 - `zam check`、`build`、`run`、`test`、`fmt` 覆盖日常的编辑循环；`add`、`remove`、`update`、`search`、`publish` 管理包。
+- `zam docs` 查语言和标准库的写法。
 - `zam doc` 把 `pub` 声明和它们的说明变成一张 HTML 的 API 页面。
 - 每条诊断都有稳定的错误码，通常还有修改建议；`--json` 把同样的信息提供给工具。
 - 基于内容的缓存让重复构建和增量构建都很快。

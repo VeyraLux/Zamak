@@ -1,6 +1,6 @@
 # Work with AI coding agents
 
-Zamak is designed to be written by AI coding agents as well as by people. The language is small enough to describe on one page, its diagnostics are stable and machine-readable, and `zam` can set up a project so that your agent knows Zamak from the first prompt.
+Zamak is designed to be written by AI coding agents as well as by people. Your agent can look up the language from the command line, the diagnostics are stable and machine-readable, and `zam` can set up a project so that your agent knows where to start.
 
 ## Start a project for your agent
 
@@ -17,16 +17,31 @@ Besides the usual `zam.toml` and `src/main.zm`, this creates:
 | `.mcp.json` | Agents that support MCP, which start `zam mcp` from it. |
 | `README.md` | People, with the commands to build and run the project. |
 
-`SKILL.md` and `AGENTS.md` contain the complete language reference and the recommended working loop. The text is built into `zam`, so it always matches the version that created the project.
+`SKILL.md` and `AGENTS.md` are under 2 KB each, because your agent reads them in every conversation. They say how to look up the language, how to check a change, and which commands and MCP tools there are.
+
+## Look things up
+
+`zam docs` prints a core page of about 6 KB: what every program needs, and a list of topics. The rest is one question away, so it takes up your agent's context only when it's needed:
+
+```sh
+zam docs                 # the core page
+zam docs sqlite          # a topic or a module
+zam docs json.loads      # the signature of a function
+zam docs "read a file"   # a question
+zam docs lambda          # a word from Python that Zamak writes another way
+zam docs ZM301           # an error code
+```
+
+An answer is at most 7 KB, and most are about 2 KB. The reference is built into `zam`, so it matches the version you have. Every example in it is compiled in Zamak's own tests, and the output it shows is checked.
 
 ## The working loop
 
 The files tell the agent to work in small, checked steps:
 
-1. Run `zam check --json .` and read the diagnostics.
-2. Make the smallest change that fixes a reported error.
-3. Run `zam fmt .` and check again.
-4. When the check passes, run `zam build .`, `zam run .`, and `zam test .`.
+1. Read the core page with `zam docs`, and look up what the task needs.
+2. Make a change, run `zam check --json .`, and fix what it reports.
+3. When the check passes, run `zam run .` and `zam test .`.
+4. Run `zam fmt .` before finishing.
 
 This loop suits agents because `zam check` takes a fraction of a second and needs no C compiler, and because each diagnostic says exactly what to change:
 
@@ -40,7 +55,7 @@ This loop suits agents because `zam check` takes a fraction of a second and need
 
 ## Why agents write Zamak well
 
-- **One page is enough.** In a benchmark with three models and eight command-line tasks, each model read only the one-page reference. The models solved all 24 Zamak tasks, 19 of them on the first try; most of the misses were a missing `use std/string`, and the diagnostic names the line to add. The method and data are in the repository under [bench/ai/live](https://github.com/VeyraLux/Zamak/tree/main/bench/ai/live).
+- **The reference is enough.** In a benchmark in October 2026, three models that had never seen Zamak read its reference and solved all 24 tasks, 19 of them on the first try. In Rust they got 23 on the first try, and in Go 24. The method and data are in the repository under [bench/ai/live](https://github.com/VeyraLux/Zamak/tree/main/bench/ai/live). The benchmark hasn't been run again since the reference was split into topics.
 - **Familiar syntax.** Agents have read a lot of Python, and Zamak keeps Python's names and rules wherever it can.
 - **Mistakes surface early.** Type and ownership errors appear in `zam check`, not at run time, and integer overflow and out-of-bounds indexes stop with a clear message instead of producing wrong results that an agent might not notice.
 - **Errors per function.** Because `zam` reports type errors once per function, an agent can fix several of them in one edit.
@@ -68,29 +83,36 @@ Claude Code and Cursor pick up `.mcp.json` when you open the project. For anothe
 
 | Tool | What it does |
 | --- | --- |
-| `check` | Checks the project and returns the same JSON as `zam check --json`. |
-| `build` | Builds the project and returns the diagnostics and the path of the executable. |
-| `run` | Builds and runs the program, with optional arguments and standard input, and returns its output and exit code. |
+| `docs` | Answers a `query`, like `zam docs`: a topic, a name, an error code, or a question. Without one, it returns the core page. |
+| `check` | Checks the program and returns the errors with their codes, positions, and fixes. |
+| `run` | Builds and runs the program, with optional arguments and standard input, and returns its output and exit code. A program that runs longer than 60 seconds is stopped. |
 | `test` | Runs the tests, optionally only those whose names contain a word. |
 | `format` | Formats the project's files, like `zam fmt`. |
-| `explain` | Explains a diagnostic code, such as `ZM301`, and how to fix it. |
-| `docs` | Returns the language reference, the functions of a standard library module, or the parts of the reference about a word. |
+| `build` | Builds the project and returns the diagnostics and the path of the executable. |
 | `hover` | Given a file, line, and column (counted from 1), returns the type of the name there or its signature. |
 
-The tools run `zam` itself, so their results are exactly what you'd see on the command line.
+`check`, `run`, `test`, and `format` take either a `path` or a `code`. With `code`, your agent can try a few lines without creating a file:
 
-The server also publishes two [resources](https://modelcontextprotocol.io/docs/concepts/resources), which an MCP client can load into the agent's context once instead of calling a tool every time:
+```json
+{"name": "run", "arguments": {"code": "fn main(): print(sorted([3, 1, 2]))"}}
+```
+
+The tools run `zam` itself, so they agree with the command line. To save context, they return at most 20 errors and 16 KB of output, and say how much they left out.
+
+The server also publishes [resources](https://modelcontextprotocol.io/docs/concepts/resources), which an MCP client can load into the agent's context:
 
 | Resource | What it holds |
 | --- | --- |
-| `zamak://reference` | The one-page language reference: syntax, types, ownership, errors, and the standard library. |
-| `zamak://diagnostics` | Every diagnostic code with its category and meaning, so a code from `check` can be read without another call. |
+| `zamak://reference` | The core page of `zam docs`. |
+| `zamak://docs/{topic}` | One topic, such as `zamak://docs/sqlite`. |
+| `zamak://diagnostics` | Every diagnostic code with its category and meaning. |
 
-Both are the same text the `docs` and `explain` tools return, so they stay in step with the compiler.
+They hold the same text that the `docs` tool returns.
 
 ## Summary
 
 - `zam new NAME --template ai` sets up `SKILL.md` for Claude Code and `AGENTS.md` for other agents.
-- Agents work in a loop of `zam check --json`, a small fix, `zam fmt`, and a build.
-- `zam mcp` gives MCP agents the same tools directly, plus `explain` and `docs`.
+- `zam docs` gives your agent a core page, and answers its questions one at a time.
+- Agents work in a loop of `zam check --json`, a small fix, and a run.
+- `zam mcp` gives MCP agents the same tools directly, and runs a piece of code without a file.
 - Stable codes, categories, and suggestions make diagnostics easy for agents to act on.

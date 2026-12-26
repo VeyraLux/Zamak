@@ -1,6 +1,6 @@
 # 配合 AI 编程助手
 
-Zamak 在设计时就考虑到它既由人来写，也由 AI 编程助手来写。整门语言小到一页就能讲完，诊断信息稳定且便于机器读取，`zam` 还能把项目配置好，让你的 AI 助手从第一句提示起就懂 Zamak。
+Zamak 在设计时就考虑到它既由人来写，也由 AI 编程助手来写。AI 助手能在命令行里查语言的写法，诊断信息稳定且便于机器读取，`zam` 还能把项目配置好，让你的 AI 助手知道从哪里开始。
 
 ## 为 AI 助手创建项目
 
@@ -17,16 +17,31 @@ zam new myapp --template ai
 | `.mcp.json` | 支持 MCP 的 AI 助手，按它启动 `zam mcp`。 |
 | `README.md` | 人，里面有构建和运行项目的命令。 |
 
-`SKILL.md` 和 `AGENTS.md` 包含完整的语言参考和推荐的工作循环。这些文字内置在 `zam` 里，所以始终与创建项目的那个版本一致。
+`SKILL.md` 和 `AGENTS.md` 都不到 2 KB，因为 AI 助手每次对话都要读它们。里面写了怎么查语言的写法、怎么检查改动，以及有哪些命令和 MCP 工具。
+
+## 查写法
+
+`zam docs` 打印一张约 6 KB 的核心页：每个程序都用得到的写法，加一份主题列表。其余内容要用时再问，用不到就不占 AI 助手的上下文：
+
+```sh
+zam docs                 # 核心页
+zam docs sqlite          # 一个主题或模块
+zam docs json.loads      # 一个函数的签名
+zam docs "read a file"   # 一个问题
+zam docs lambda          # Python 里有、Zamak 写法不同的词
+zam docs ZM301           # 一个错误码
+```
+
+一次回答最多 7 KB，多数在 2 KB 左右。手册编在 `zam` 里，和你装的版本一致；内容是英文的。里面的每个例子都在 Zamak 自己的测试里编译过，写出的输出也核对过。
 
 ## 工作循环
 
 这些文件让 AI 助手小步推进，每一步都经过检查：
 
-1. 运行 `zam check --json .`，阅读诊断信息。
-2. 做最小的修改，修好报告的错误。
-3. 运行 `zam fmt .`，再检查一次。
-4. 检查通过后，运行 `zam build .`、`zam run .` 和 `zam test .`。
+1. 用 `zam docs` 读核心页，再查任务要用到的内容。
+2. 改一处，运行 `zam check --json .`，修好它报告的错误。
+3. 检查通过后，运行 `zam run .` 和 `zam test .`。
+4. 收尾前运行 `zam fmt .`。
 
 这个循环很适合 AI 助手：`zam check` 不到一秒就能完成，也不需要 C 编译器；每条诊断都准确说明要改什么：
 
@@ -40,7 +55,7 @@ zam new myapp --template ai
 
 ## 为什么 AI 写得好 Zamak
 
-- **一页就够**：在一项有三个模型、八个命令行任务的测试里，每个模型只读了那一页语言参考。它们完成了全部 24 个 Zamak 任务，其中 19 个一次通过；没一次通过的大多是漏写 `use std/string`，而报错会指名要加的那一行。方法和数据在仓库的 [bench/ai/live](https://github.com/VeyraLux/Zamak/tree/main/bench/ai/live) 里。
+- **读手册就够**：2026 年 10 月的一项测试里，三个从没见过 Zamak 的模型读了它的手册，完成了全部 24 个任务，其中 19 个一次通过。同样的任务，用 Rust 一次通过 23 个，用 Go 是 24 个。方法和数据在仓库的 [bench/ai/live](https://github.com/VeyraLux/Zamak/tree/main/bench/ai/live) 里。手册拆成按主题查之后，这项测试还没有重跑。
 - **熟悉的语法**：AI 读过大量 Python，Zamak 尽可能沿用 Python 的名字和规则。
 - **错误发现得早**：类型和所有权错误在 `zam check` 阶段就出现，而不是等到运行时；整数溢出和下标越界会带着清楚的消息停下，不会产生 AI 可能察觉不到的错误结果。
 - **按函数报告错误**：`zam` 每个函数报告一次类型错误，所以 AI 一次编辑就能修好好几处。
@@ -68,29 +83,36 @@ Claude Code 和 Cursor 打开项目时会读取 `.mcp.json`。其他 AI 助手�
 
 | 工具 | 作用 |
 | --- | --- |
-| `check` | 检查项目，返回与 `zam check --json` 相同的 JSON。 |
-| `build` | 构建项目，返回诊断信息和可执行文件的路径。 |
-| `run` | 构建并运行程序，可以传参数和标准输入，返回程序的输出和退出码。 |
+| `docs` | 像 `zam docs` 一样回答 `query`：一个主题、一个名字、一个错误码或一个问题。不给就返回核心页。 |
+| `check` | 检查程序，返回错误和它们的错误码、位置、改法。 |
+| `run` | 构建并运行程序，可以传参数和标准输入，返回程序的输出和退出码。运行超过 60 秒的程序会被停掉。 |
 | `test` | 运行测试，可以只运行名字里包含某个词的测试。 |
 | `format` | 像 `zam fmt` 一样格式化项目文件。 |
-| `explain` | 解释一个错误码（例如 `ZM301`）以及怎么改。 |
-| `docs` | 返回语言参考、某个标准库模块的函数，或参考里与某个词有关的段落。 |
+| `build` | 构建项目，返回诊断信息和可执行文件的路径。 |
 | `hover` | 给出文件、行、列（从 1 数起），返回那里的类型或签名。 |
 
-这些工具调用的就是 `zam` 本身，所以结果和你在命令行里看到的完全一样。
+`check`、`run`、`test`、`format` 接受 `path`，也接受 `code`。给 `code` 时，AI 助手不用建文件就能试几行代码：
 
-服务器还提供两份[资源](https://modelcontextprotocol.io/docs/concepts/resources)：MCP 客户端可以把它们一次装进助手的上下文，不必每次都调工具。
+```json
+{"name": "run", "arguments": {"code": "fn main(): print(sorted([3, 1, 2]))"}}
+```
+
+这些工具调用的就是 `zam` 本身，所以结果和命令行一致。为了少占上下文，它们最多返回 20 条错误和 16 KB 输出，并说明省略了多少。
+
+服务器还提供[资源](https://modelcontextprotocol.io/docs/concepts/resources)：MCP 客户端可以把它们装进助手的上下文。
 
 | 资源 | 内容 |
 | --- | --- |
-| `zamak://reference` | 一页纸的语言参考：语法、类型、所有权、错误处理和标准库。 |
-| `zamak://diagnostics` | 每个错误码的分类与含义，从 `check` 拿到的码不用再问一次就能读懂。 |
+| `zamak://reference` | `zam docs` 的核心页。 |
+| `zamak://docs/{topic}` | 一个主题，例如 `zamak://docs/sqlite`。 |
+| `zamak://diagnostics` | 每个错误码的分类与含义。 |
 
-两份内容就是 `docs` 与 `explain` 工具返回的同一段文字，所以总是和编译器同步。
+内容和 `docs` 工具返回的是同一段文字。
 
 ## 小结
 
 - `zam new NAME --template ai` 为 Claude Code 配好 `SKILL.md`，为其他 AI 助手配好 `AGENTS.md`。
-- AI 助手按 `zam check --json`、最小修改、`zam fmt`、构建的循环工作。
-- `zam mcp` 把同样的工具直接交给支持 MCP 的 AI 助手，另外还有 `explain` 和 `docs`。
+- `zam docs` 先给 AI 助手一张核心页，其余的有问才答。
+- AI 助手按 `zam check --json`、小改一处、运行的循环工作。
+- `zam mcp` 把同样的工具直接交给支持 MCP 的 AI 助手，还能不建文件就运行一段代码。
 - 稳定的错误码、分类和修改建议，让 AI 助手很容易照着诊断去修改。

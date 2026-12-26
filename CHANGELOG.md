@@ -30,10 +30,14 @@ and this file is the source for the text of each GitHub release.
 - **Whitespace is Python's whitespace, and `int()` and `float()` accept what Python accepts.** `strip`, `lstrip`, `rstrip`, `split()`, `words`, and `isspace` used to know only space, tab, `\n`, and `\r` (`split()` also knew `\v` and `\f`). They now use Python's 29 whitespace characters, including `\x0b`, `\x1c` to `\x1f`, `\x85`, the no-break space `\xa0`, and the full-width space `　` common in Chinese text, so `"a　b".split()` is `["a", "b"]`. The zero-width space `​` isn't whitespace, as in Python. `int()`, `float()`, `string.parse_i64`, and `string.parse_f64` now ignore whitespace around the number and take single underscores between digits: `int(" 12\n")` is 12 and `int("1_000")` is 1000. `"_1"`, `"1_"`, and `"1__0"` still fail (#54).
 - **A field whose name starts with `_` is private to the module that defines the struct.** Other modules can't read, write, or borrow it, can't build the struct with a literal, and can't assign the struct's other fields; the error is `ZM205` and lists the module's functions that return the type. Python treats a leading `_` as a hint; Zamak enforces it. Before, `ui.Label(id: 12345).set_text("x")` forged a C pointer from safe code, and `datetime.Date(year: 2026, month: 13, day: 40)` or `d.month = 13` built a date that doesn't exist. The standard library now uses the rule: the `ui` widgets keep their C handles in `_id`, `_data`, and `_columns` (use `handle()`), and `ui.Painter`, `ui.Mouse`, and `ui.Key` in `_p` and `_e`, `bigint.BigInt` keeps `_negative` and `_digits`, `re.Match` keeps `_spans`, `_texts`, and `_names` (use `group`, `start`, and `end`), and `datetime.Date`, `DateTime`, and `TimeDelta` are immutable, as in Python: read `d.year`, but build a new value instead of assigning it. `json.encode`, `json.decode`, and `cli.parse` still read and fill private fields of your own project's structs, so a MongoDB `_id` works, but refuse a struct with private fields from the standard library or a package: `json.encode(d)` for a date is now an error, as `json.dumps(date)` is in Python, so store `d.isoformat()`. Errors for private methods, constants, and structs now have the code `ZM205` too (#57).
 - **`println(d)` shows a date as Python's `str()` does**: `2026-11-01` for a `Date` and `2026-11-01 08:30:00+08:00` for a `DateTime`. They used to print as `Date(year: 2026, month: 11, day: 1)` (#57).
+- **The MCP server's tools changed.** `explain` is gone: `docs` answers for error codes too. The argument of `docs` is `query` and no longer `topic`, and an argument that a tool doesn't have is an error instead of being ignored. `docs` without a query returns a core page of about 6 KB, where it used to return the whole reference of 42 KB.
+- **`zam new --template ai` writes short instructions** in `AGENTS.md` and `SKILL.md`, under 2 KB each instead of a copy of the whole reference. They point to `zam docs`. In a project that you already have, you can replace the two files with the ones from a new project.
 - **On Windows, C code that calls an undeclared function is an error**, as it already is with GCC 14 and Clang 16. MSVC used to warn (C4013) and link anyway. This also applies to your own C files in `[native] sources`: include the header that declares the function.
 
 ### New
 
+- **`zam docs` looks up the language and the standard library**: `zam docs` prints a core page, `zam docs sqlite` a topic, `zam docs json.loads` a signature, `zam docs "read a file"` answers a question, `zam docs ZM301` explains an error code, and `zam docs lambda` says how Zamak writes something from Python. It's built into `zam` and works offline. The MCP `docs` tool gives the same answers, so an AI agent loads what it needs instead of the whole reference.
+- **The MCP tools `check`, `run`, `test`, and `format` take `code`**, so an agent can try a few lines without creating a file. `run` stops a program after 60 seconds. Long output and long lists of errors are cut, and the answer says how much was left out. Each topic is also a resource, such as `zamak://docs/sqlite`.
 - **The Zed extension highlights the new syntax**: comprehensions, `*xs` and `**d`, slices with a step,
   `d[r, c]`, `a, b = b, a`, `del`, `import`, `is None`, `i64 | None`, `else` after a loop, default values
   of struct fields, and docstrings. `None` is a constant now, and `F"..."` reads like `f"..."`.
@@ -96,6 +100,8 @@ and this file is the source for the text of each GitHub release.
 
 ### Fixes
 
+- **A string constant can be indexed, sliced, and looped over**: with `const DIGITS = "0123456789"`, `DIGITS[3]`, `DIGITS[2:5]`, `DIGITS.upper()`, and `for ch in DIGITS` compile. They used to be reported as errors.
+- **A struct that contains itself is reported where it's declared, with the fix**: `every Node holds another Node in next, without end; write next: [Node] instead, a list that can be empty`. The error used to have no position and no suggestion.
 - **Constants follow the same number rules as the rest of a program.** `const RATE: f64 = 1` and `const ROOT = 2 ** 0.5` work. `2 ** -1`, `2 ** 63`, and `7 // 0` in a constant say what's wrong and what to write instead.
 - **Numbers match Python to the last digit in more places.** `1.0 // 0.1` is `9.0`, not `10.0`, because `//` and `%` on `f64` use Python's algorithm. `/` between integers beyond 2^53 rounds once instead of three times. Comparing an integer with an `f64` uses the exact values, so `9007199254740993 == 9007199254740992.0` is false. `sum` of floats compensates for rounding, as in Python 3.12 and later: `sum([0.1] * 10)` is `1.0`. `min` and `max` of a list with NaN pick the same item as Python.
 - **An `f64` variable that starts as a whole number keeps its decimals.** After `let mut total: f64 = 0`, `total += 0.5` left `total` at `0.0`, because the generated C declared the variable as an integer. The same went for assigning a whole number later.
@@ -545,10 +551,14 @@ this preview.
 - **空白按 Python 的定义，`int()` 和 `float()` 接受 Python 接受的写法。** 以前 `strip`、`lstrip`、`rstrip`、`split()`、`words` 和 `isspace` 只认空格、制表符、`\n` 和 `\r`（`split()` 另外认 `\v` 和 `\f`）。现在它们用 Python 的 29 个空白字符，包括 `\x0b`、`\x1c` 到 `\x1f`、`\x85`、不换行空格 `\xa0` 和中文里常见的全角空格 `　`，所以 `"a　b".split()` 是 `["a", "b"]`。零宽空格 `​` 不算空白，同 Python。`int()`、`float()`、`string.parse_i64` 和 `string.parse_f64` 现在忽略数字两头的空白，数字之间可以有单个下划线：`int(" 12\n")` 是 12，`int("1_000")` 是 1000。`"_1"`、`"1_"`、`"1__0"` 仍然报错 (#54)。
 - **名字以 `_` 开头的字段只属于定义这个结构体的模块。** 别的模块不能读、写、借用它，不能用字面量构造这个结构体，也不能给它的其他字段赋值；报错代码是 `ZM205`，并列出那个模块里返回这个类型的函数。Python 里开头的 `_` 只是约定，Zamak 会强制执行。以前 `ui.Label(id: 12345).set_text("x")` 能在安全代码里伪造 C 指针，`datetime.Date(year: 2026, month: 13, day: 40)` 或 `d.month = 13` 能造出不存在的日期。标准库现在用上了这条规则：`ui` 控件的 C 句柄放在 `_id`、`_data`、`_columns`（请用 `handle()`），`ui.Painter`、`ui.Mouse`、`ui.Key` 的放在 `_p`、`_e`；`bigint.BigInt` 的字段是 `_negative`、`_digits`；`re.Match` 的字段是 `_spans`、`_texts`、`_names`（请用 `group`、`start`、`end`）；`datetime.Date`、`DateTime`、`TimeDelta` 和 Python 一样不可变：可以读 `d.year`，要别的值就构造一个新的。`json.encode`、`json.decode` 和 `cli.parse` 仍能读写你自己项目里结构体的私有字段（MongoDB 的 `_id` 照常能用），但不处理标准库或依赖包里有私有字段的结构体：`json.encode(d)` 写日期现在会报错，同 Python 的 `json.dumps(date)`，请存 `d.isoformat()`。私有方法、常量、结构体的报错也归入 `ZM205` (#57)。
 - **`println(d)` 按 Python 的 `str()` 显示日期**：`Date` 显示 `2026-11-01`，`DateTime` 显示 `2026-11-01 08:30:00+08:00`。以前显示成 `Date(year: 2026, month: 11, day: 1)` (#57)。
+- **MCP 服务器的工具有变化。** 去掉了 `explain`：错误码也由 `docs` 回答。`docs` 的参数叫 `query`，不再叫 `topic`；工具没有的参数会报错，不再被忽略。`docs` 不带 `query` 时返回约 6 KB 的核心页，以前返回整本 42 KB 的参考。
+- **`zam new --template ai` 写的说明变短了**：`AGENTS.md` 和 `SKILL.md` 都不到 2 KB，指向 `zam docs`，不再各抄一份整本参考。已有的项目可以用新项目里的这两个文件替换。
 - **在 Windows 上，C 代码调用没声明过的函数会报错**，与 GCC 14、Clang 16 一致。MSVC 以前只给警告（C4013），照样链接。这也包括 `[native] sources` 里你自己的 C 文件：请包含声明这个函数的头文件。
 
 ### 新增
 
+- **`zam docs` 查语言和标准库的写法**：`zam docs` 打印核心页，`zam docs sqlite` 是一个主题，`zam docs json.loads` 给出签名，`zam docs "read a file"` 回答一个问题，`zam docs ZM301` 解释错误码，`zam docs lambda` 说明 Python 的写法在 Zamak 里怎么写。手册编在 `zam` 里，不用联网，内容是英文的。MCP 的 `docs` 工具给出同样的回答，AI 助手用到什么才读什么，不用先装下整本参考。
+- **MCP 工具 `check`、`run`、`test`、`format` 接受 `code`**，AI 助手不建文件就能试几行代码。`run` 会在 60 秒后停掉程序。太长的输出和太多的错误会截短，并说明省略了多少。每个主题也是一份资源，例如 `zamak://docs/sqlite`。
 - **Zed 扩展能高亮这些新写法**：推导式、`*xs` 和 `**d`、带步长的切片、`d[r, c]`、`a, b = b, a`、`del`、
   `import`、`is None`、`i64 | None`、循环后面的 `else`、结构体字段的默认值，以及说明文字。`None` 按常量着色，
   `F"..."` 和 `f"..."` 一样。
@@ -611,6 +621,8 @@ this preview.
 
 ### 修复
 
+- **字符串常量可以取下标、切片和遍历**：有了 `const DIGITS = "0123456789"`，`DIGITS[3]`、`DIGITS[2:5]`、`DIGITS.upper()`、`for ch in DIGITS` 都能编译。以前会报错。
+- **结构体包含自己时，报错指向声明的位置并给出改法**：`每个 Node 的 next 里又有一个 Node，没有尽头`，建议写 `next: [Node]`。以前的报错没有位置，也没有建议。
 - **常量里的数字规则和程序其他地方一致。** `const RATE: f64 = 1`、`const ROOT = 2 ** 0.5` 能用了；常量里写 `2 ** -1`、`2 ** 63`、`7 // 0` 时，报错会说清哪里不对、该怎么写。
 - **更多地方的数字和 Python 一位不差。** `1.0 // 0.1` 是 `9.0`，不再是 `10.0`：小数的 `//`、`%` 用了 Python 的算法。超过 2^53 的整数用 `/` 相除时只舍入一次，以前是三次。整数和 `f64` 比大小用精确的值，`9007199254740993 == 9007199254740992.0` 是假。小数的 `sum` 会补回舍入丢掉的部分，同 Python 3.12 及以后：`sum([0.1] * 10)` 是 `1.0`。列表里有 NaN 时，`min`、`max` 选中的元素和 Python 相同。
 - **用整数起头的 `f64` 变量不再丢掉小数部分。** `let mut total: f64 = 0` 之后写 `total += 0.5`，`total` 一直是 `0.0`，因为生成的 C 把它声明成了整数。之后再给它赋整数也一样。
