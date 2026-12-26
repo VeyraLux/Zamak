@@ -1,5 +1,5 @@
 //! `zam mcp`：按 MCP 协议（每行一条 JSON-RPC 消息）与真正的 `zam mcp` 进程对话，
-//! 覆盖初始化、工具列表、检查、运行（带参数与标准输入）、测试、格式化、解释错误码与查文档。
+//! 覆盖初始化、工具列表、检查、运行（带参数与标准输入）、测试、格式化与查文档，路径和代码两种给法。
 
 use serde_json::{json, Value};
 use std::io::{BufRead, BufReader, Write};
@@ -102,7 +102,7 @@ fn mcp_server_exposes_the_zamak_tools() {
         .collect();
     assert_eq!(
         names,
-        ["check", "build", "run", "test", "format", "explain", "docs", "hover"]
+        ["docs", "check", "run", "test", "format", "build", "hover"]
     );
 
     // check：与 `zam check --json` 相同的诊断。
@@ -138,11 +138,47 @@ fn mcp_server_exposes_the_zamak_tools() {
         "fn main():\n    println(\"hi\")\n"
     );
 
-    // explain 与 docs。
-    let (meaning, _) = client.tool("explain", json!({ "code": "ZM301" }));
+    // docs：不带问题是核心页，带问题只给答得上的那一段。
+    let (core, _) = client.tool("docs", json!({}));
+    assert!(core.starts_with("# Zamak\n"), "{core}");
+    let (meaning, _) = client.tool("docs", json!({ "query": "ZM301" }));
     assert!(meaning.starts_with("ZM301 (ownership)"), "{meaning}");
-    let (functions, _) = client.tool("docs", json!({ "topic": "string" }));
-    assert!(functions.contains("string.split("), "{functions}");
+    let (nothing, error) = client.tool("docs", json!({ "query": "quux" }));
+    assert!(error && nothing.contains("topics: "), "{nothing}");
+
+    // 直接给代码：诊断里的文件叫 main.zm，不露出临时路径。
+    let broken = "fn main():\n    let x: i64 = \"a\"\n";
+    let (report, _) = client.tool("check", json!({ "code": broken }));
+    let report: Value = serde_json::from_str(&report).unwrap();
+    assert_eq!(report["diagnostics"][0]["file"], "main.zm", "{report}");
+    let (problem, error) = client.tool("run", json!({ "code": broken }));
+    assert!(error && problem.starts_with("error[ZM200]"), "{problem}");
+    assert!(problem.contains("--> main.zm:2:"), "{problem}");
+    // 程序在服务器所在的文件夹里运行，项目里的文件读得到。
+    let (output, error) = client.tool(
+        "run",
+        json!({ "code": "fn main() -> !string:\n    print(len(fs.read(\"unit.zm\")?.splitlines()), env.args())\n", "args": ["a b"] }),
+    );
+    assert!(!error, "{output}");
+    assert_eq!(output, "exit code: 0\n--- stdout\n5 ['a b']\n");
+    let (output, error) = client.tool(
+        "run",
+        json!({ "code": "fn main():\n    print(1)\n    print([1][3])\n" }),
+    );
+    assert!(error && output.starts_with("exit code: 1\n--- stdout\n1\n--- stderr\nzam: "));
+    let (report, error) = client.tool(
+        "test",
+        json!({ "code": "fn test_a():\n    assert 1 == 1\nfn test_b():\n    assert 1 == 2\n", "filter": "test_a" }),
+    );
+    assert!(!error && report.contains("test_a ... ok"), "{report}");
+    assert!(!report.contains("test_b"), "{report}");
+    let (formatted, _) = client.tool("format", json!({ "code": "fn main():\n  print(1)  \n" }));
+    assert_eq!(formatted, "fn main():\n    print(1)\n");
+    // build：给出能直接运行的文件。
+    let (executable, error) = client.tool("build", json!({ "path": "messy.zm" }));
+    assert!(!error, "{executable}");
+    let ran = Command::new(root.join(&executable)).output().unwrap();
+    assert_eq!(String::from_utf8_lossy(&ran.stdout).trim(), "hi");
 
     // hover：按行、列（从 1 起）给出那里的类型或签名。
     let (label, error) = client.tool(

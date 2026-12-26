@@ -1,29 +1,37 @@
 //! `zam mcp`：给 AI 编程助手用的 MCP（Model Context Protocol）服务器，经 stdin/stdout 通信，
 //! 每行一条 JSON-RPC 消息。
 //!
-//! 工具：
-//! - `check`、`build`、`run`、`test`、`format`：调用 zam 自己的子命令，结果与命令行完全一致
-//!   （check 与 build 返回 `--json` 的诊断）。另起进程运行，编译器内部出意外也不会拖垮服务器。
-//! - `explain`：按错误码（如 ZM301）给出含义与改法。
-//! - `docs`：一页纸语言参考（与 `zam new --template ai` 生成的相同）、某个标准库模块的函数签名，
-//!   或参考里与关键词有关的段落。
+//! 助手的上下文很贵，所以每样东西都只给用得上的：工具说明只有几句，手册按问题取（见 docs.rs），
+//! 诊断和程序输出太长时留头留尾。
 //!
-//! 资源（`resources/list`、`resources/read`）：一页纸语言参考（`zamak://reference`）与错误码表
-//! （`zamak://diagnostics`），客户端可以把它们挂在上下文里，不用每次都调 `docs`、`explain`。
+//! 工具：
+//! - `docs`：手册的核心页，或者答得上问题的那一小段（主题、函数名、错误码、几个词）。
+//! - `check`、`run`、`test`、`format`、`build`：调用 zam 自己的子命令，结果与命令行一致
+//!   （check 返回 `--json` 的诊断）。另起进程运行，编译器内部出意外也不会拖垮服务器。
+//!   前四个也能直接收一段代码（`code`），试个小例子不用先写文件。
+//! - `hover`：某个位置上的名字是什么类型、什么签名。
+//!
+//! 资源（`resources/list`、`resources/read`）：核心页（`zamak://reference`）、错误码表
+//! （`zamak://diagnostics`）和每个主题（`zamak://docs/lists`）。
 
 use serde_json::{json, Value};
 use std::io::{BufRead, Read, Write};
+use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 /// 最新的协议版本；客户端要求别的版本时照它说的回（我们只用到各版本共有的部分）。
 const PROTOCOL: &str = "2025-06-18";
-/// 工具输出的上限：太长的程序输出截断，免得塞满助手的上下文。
-const LIMIT: usize = 64 * 1024;
-const DIAGNOSTICS: &str = include_str!("../../book/en/src/appendix-diagnostics.md");
-/// MCP 资源的 URI：语言参考与错误码表。
+/// 程序输出最多给这么多字节：开头和结尾各留一段，中间省掉的写明多少。
+const LIMIT: usize = 16 * 1024;
+/// 一次最多给几条诊断。先改前面的，后面的多半是连带的。
+const DIAGNOSTICS_SHOWN: usize = 20;
+/// 程序最多跑多久；编译不算在内。
+const RUN_SECONDS: u64 = 60;
+/// MCP 资源的 URI：核心页、错误码表、各个主题。
 const REFERENCE_URI: &str = "zamak://reference";
 const DIAGNOSTICS_URI: &str = "zamak://diagnostics";
+const TOPIC_URI: &str = "zamak://docs/";
 
 pub fn run() -> crate::project::Result<()> {
     let stdin = std::io::stdin();
@@ -60,7 +68,7 @@ fn handle(message: &Value) -> Option<Value> {
             "protocolVersion": params["protocolVersion"].as_str().unwrap_or(PROTOCOL),
             "capabilities": { "tools": {}, "resources": {} },
             "serverInfo": { "name": "zamak", "title": "Zamak", "version": env!("CARGO_PKG_VERSION") },
-            "instructions": "Tools and resources for the Zamak programming language. Read the zamak://reference resource (or call docs) before you write Zamak code, check after every change, and explain when a diagnostic code is unclear. Paths are relative to the folder the server runs in; \".\" is the current project.",
+            "instructions": "Zamak reads like Python, has static types, and compiles to native programs. Before you write Zamak, call docs without a query once: it returns the one-page core. After that, look up only what you need, and call check after every change. Paths are relative to the folder the server runs in.",
         })),
         "ping" => Ok(json!({})),
         "tools/list" => Ok(json!({ "tools": tools() })),
@@ -69,7 +77,12 @@ fn handle(message: &Value) -> Option<Value> {
             &params["arguments"],
         )),
         "resources/list" => Ok(json!({ "resources": resources() })),
-        "resources/templates/list" => Ok(json!({ "resourceTemplates": [] })),
+        "resources/templates/list" => Ok(json!({ "resourceTemplates": [{
+            "uriTemplate": format!("{TOPIC_URI}{{topic}}"),
+            "name": "Zamak topic",
+            "description": "One topic of the Zamak reference, such as lists, errors, or http. The core page lists the topics.",
+            "mimeType": "text/markdown",
+        }] })),
         "resources/read" => {
             let uri = params["uri"].as_str().unwrap_or_default();
             match resource(uri) {
@@ -89,99 +102,139 @@ fn handle(message: &Value) -> Option<Value> {
     })
 }
 
-fn path_schema() -> Value {
-    json!({ "type": "string", "description": "A project folder (with zam.toml) or a .zm file. Defaults to \".\"." })
-}
-
 fn tools() -> Value {
+    let path = json!({ "type": "string", "description": "A .zm file or project folder; by default \".\"." });
+    let code = json!({ "type": "string", "description": "Zamak source instead of a path." });
     let read_only = json!({ "readOnlyHint": true });
     json!([
         {
-            "name": "check",
-            "title": "Check Zamak code",
-            "description": "Check types and ownership without compiling. Returns the same JSON as `zam check --json`: ok, and diagnostics with file, line, column, function, a stable code such as ZM301, a category, the message, and usually a suggestion. Call it after every change.",
-            "inputSchema": { "type": "object", "properties": { "path": path_schema() } },
+            "name": "docs",
+            "title": "Look up Zamak",
+            "description": "Without a query, return the one-page core of the language: read it once before you write Zamak. With a query, return only the part that answers it: a topic (lists), a name (json.loads), an error code (ZM301), or a few words (read a file).",
+            "inputSchema": { "type": "object", "properties": { "query": { "type": "string" } } },
             "annotations": read_only,
         },
         {
-            "name": "build",
-            "title": "Build a Zamak program",
-            "description": "Compile to a standalone native executable. Returns the JSON of `zam build --json` and the path of the executable.",
-            "inputSchema": { "type": "object", "properties": { "path": path_schema() } },
+            "name": "check",
+            "title": "Check Zamak code",
+            "description": "Check types and ownership without compiling. Call it after every change. Returns ok and the diagnostics, each with file, line, column, code, message, and suggestion.",
+            "inputSchema": { "type": "object", "properties": { "path": path, "code": code } },
+            "annotations": read_only,
         },
         {
             "name": "run",
             "title": "Run a Zamak program",
-            "description": "Build and run the program. Returns its standard output, standard error, and exit code. The program stops after 60 seconds.",
+            "description": format!("Build and run a program. Returns the exit code, standard output, and standard error. Stops the program after {RUN_SECONDS} seconds."),
             "inputSchema": { "type": "object", "properties": {
-                "path": path_schema(),
+                "path": path,
+                "code": code,
                 "args": { "type": "array", "items": { "type": "string" }, "description": "Arguments for the program." },
-                "stdin": { "type": "string", "description": "Text to send to the program's standard input." },
+                "stdin": { "type": "string", "description": "Text for its standard input." },
             } },
         },
         {
             "name": "test",
             "title": "Run Zamak tests",
-            "description": "Run the test_... functions, as `zam test`. Returns the test report and the exit code; failures show the assertion and the values.",
+            "description": "Run the functions named test_... and return the report. Failures show the assertion and its values.",
             "inputSchema": { "type": "object", "properties": {
-                "path": path_schema(),
-                "filter": { "type": "string", "description": "Run only the tests whose names contain this text." },
+                "path": path,
+                "code": code,
+                "filter": { "type": "string", "description": "Run only the tests whose names contain this." },
             } },
         },
         {
             "name": "format",
             "title": "Format Zamak code",
-            "description": "Rewrite the project's .zm files in the standard format, as `zam fmt`. Returns the files it changed.",
-            "inputSchema": { "type": "object", "properties": { "path": path_schema() } },
+            "description": "Format as zam fmt does. With path, rewrite the files and list the changed ones. With code, return the formatted code.",
+            "inputSchema": { "type": "object", "properties": { "path": path, "code": code } },
             "annotations": { "idempotentHint": true },
         },
         {
-            "name": "explain",
-            "title": "Explain a diagnostic code",
-            "description": "Explain a Zamak diagnostic code, such as ZM301, and how to fix it.",
-            "inputSchema": { "type": "object", "properties": {
-                "code": { "type": "string", "description": "The diagnostic code, such as ZM301." },
-            }, "required": ["code"] },
-            "annotations": read_only,
-        },
-        {
-            "name": "docs",
-            "title": "Zamak documentation",
-            "description": "Without a topic, return the one-page Zamak language reference: read it before you write Zamak code. With a standard library module such as string, fs, io, math, or time, list its functions with their types. With any other word, return the parts of the reference that mention it.",
-            "inputSchema": { "type": "object", "properties": {
-                "topic": { "type": "string", "description": "A standard library module or a word to look up, such as \"string\", \"match\", or \"catch\"." },
-            } },
-            "annotations": read_only,
+            "name": "build",
+            "title": "Build a Zamak program",
+            "description": "Compile to a standalone executable and return its path.",
+            "inputSchema": { "type": "object", "properties": { "path": path } },
         },
         {
             "name": "hover",
             "title": "Look up a type at a position",
-            "description": "Given a file, a line, and a column (both counted from 1), return what the name there is: the type of a local variable as the checker inferred it, or the signature of a function, method, field, or module function. Use it to find out what a value is before you call a method on it.",
+            "description": "Return the inferred type, or the signature, of the name at a line and column, both counted from 1.",
             "inputSchema": { "type": "object", "properties": {
-                "path": path_schema(),
-                "line": { "type": "integer", "description": "The line, counted from 1." },
-                "column": { "type": "integer", "description": "The column, counted from 1." },
+                "path": path,
+                "line": { "type": "integer" },
+                "column": { "type": "integer" },
             }, "required": ["line", "column"] },
             "annotations": read_only,
         },
     ])
 }
 
-/// `resources/list`：挂在上下文里就能用的两份文档。
+/// 参数对不对得上工具的声明。写错的名字要指出来：悄悄忽略的话，`check(file="a.zm")` 会去检查
+/// 整个项目，助手还以为检查的是那个文件。
+fn wrong_arguments(name: &str, arguments: &Value) -> Option<String> {
+    let tools = tools();
+    let known = tools.as_array().into_iter().flatten();
+    let Some(tool) = known.clone().find(|tool| tool["name"] == name) else {
+        let names: Vec<&str> = known.filter_map(|tool| tool["name"].as_str()).collect();
+        return Some(format!(
+            "unknown tool {name}; the tools are {}",
+            names.join(", ")
+        ));
+    };
+    let schema = &tool["inputSchema"];
+    let properties = schema["properties"].as_object()?;
+    if !arguments.is_object() && !arguments.is_null() {
+        return Some(format!("{name}: the arguments must be an object"));
+    }
+    for (key, value) in arguments.as_object().into_iter().flatten() {
+        let Some(property) = properties.get(key) else {
+            let names: Vec<&str> = properties.keys().map(String::as_str).collect();
+            return Some(format!(
+                "{name} has no argument {key}; it takes {}",
+                names.join(", ")
+            ));
+        };
+        let (fits, kind) = match property["type"].as_str() {
+            Some("integer") => (value.is_u64(), "a whole number"),
+            Some("array") => (
+                value
+                    .as_array()
+                    .is_some_and(|items| items.iter().all(Value::is_string)),
+                "a list of strings",
+            ),
+            _ => (value.is_string(), "a string"),
+        };
+        if !fits && !value.is_null() {
+            return Some(format!("{name}: {key} must be {kind}"));
+        }
+    }
+    for key in schema["required"].as_array().into_iter().flatten() {
+        let key = key.as_str().unwrap_or_default();
+        if arguments[key].is_null() {
+            return Some(format!("{name} needs {key}"));
+        }
+    }
+    if !arguments["path"].is_null() && !arguments["code"].is_null() {
+        return Some(format!("{name}: pass path or code, not both"));
+    }
+    None
+}
+
+/// `resources/list`：可以挂在上下文里的文档。
 fn resources() -> Value {
     json!([
         {
             "uri": REFERENCE_URI,
-            "name": "Zamak language reference",
-            "title": "Zamak language reference",
-            "description": "A one-page reference: syntax, types, ownership, errors, and the standard library. Read it before you write Zamak code.",
+            "name": "Zamak core",
+            "title": "Zamak core",
+            "description": "One page to read before you write Zamak: the syntax, how it differs from Python, and the list of topics.",
             "mimeType": "text/markdown",
         },
         {
             "uri": DIAGNOSTICS_URI,
             "name": "Zamak diagnostic codes",
             "title": "Zamak diagnostic codes",
-            "description": "Every diagnostic code with its category and meaning, so a code from check --json can be explained without another call.",
+            "description": "Every diagnostic code with its category and meaning.",
             "mimeType": "text/markdown",
         },
     ])
@@ -190,9 +243,56 @@ fn resources() -> Value {
 /// `resources/read`：按 URI 取出文档原文；没有这个 URI 时返回 None。
 fn resource(uri: &str) -> Option<String> {
     match uri {
-        REFERENCE_URI => Some(crate::REFERENCE.to_owned()),
-        DIAGNOSTICS_URI => Some(DIAGNOSTICS.to_owned()),
-        _ => None,
+        REFERENCE_URI => Some(crate::docs::core().to_owned()),
+        DIAGNOSTICS_URI => Some(crate::docs::diagnostics().to_owned()),
+        _ => crate::docs::lookup(uri.strip_prefix(TOPIC_URI)?).ok(),
+    }
+}
+
+/// 要检查、运行的东西：用户给的路径，或者写进临时文件夹的一段代码。
+struct Source {
+    path: String,
+    folder: Option<PathBuf>,
+}
+
+impl Source {
+    fn new(arguments: &Value) -> std::io::Result<Source> {
+        let Some(code) = arguments["code"].as_str() else {
+            let path = arguments["path"].as_str().filter(|path| !path.is_empty());
+            return Ok(Source {
+                path: path.unwrap_or(".").to_owned(),
+                folder: None,
+            });
+        };
+        static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let number = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let name = format!("zam-mcp-code-{}-{number}", std::process::id());
+        let folder = std::env::temp_dir().join(name);
+        std::fs::create_dir_all(&folder)?;
+        let file = folder.join("main.zm");
+        std::fs::write(&file, code)?;
+        Ok(Source {
+            path: file.to_string_lossy().into_owned(),
+            folder: Some(folder),
+        })
+    }
+
+    /// 诊断里的临时路径对助手没有意义，写成 `main.zm`；JSON 里的反斜杠是转义过的。
+    fn shown(&self, text: &str) -> String {
+        if self.folder.is_none() {
+            return text.to_owned();
+        }
+        let escaped = self.path.replace('\\', "\\\\");
+        text.replace(&escaped, "main.zm")
+            .replace(&self.path, "main.zm")
+    }
+}
+
+impl Drop for Source {
+    fn drop(&mut self) {
+        if let Some(folder) = &self.folder {
+            let _ = std::fs::remove_dir_all(folder);
+        }
     }
 }
 
@@ -201,63 +301,52 @@ fn text(content: String, error: bool) -> Value {
 }
 
 fn call(name: &str, arguments: &Value) -> Value {
-    let path = arguments["path"]
-        .as_str()
-        .filter(|path| !path.is_empty())
-        .unwrap_or(".");
+    if let Some(problem) = wrong_arguments(name, arguments) {
+        return text(problem, true);
+    }
+    let source = match Source::new(arguments) {
+        Ok(source) => source,
+        Err(error) => return text(format!("cannot write the code to a file: {error}"), true),
+    };
+    let path = source.path.as_str();
     match name {
-        "check" | "build" => {
-            let output = zam(&[name, "--json", path], None, Duration::from_secs(300));
-            let report = output
-                .stdout
-                .lines()
-                .find(|line| line.starts_with('{'))
-                .unwrap_or_default();
-            if report.is_empty() {
-                return text(format!("zam {name} failed:\n{}", output.stderr), true);
+        "docs" => match crate::docs::lookup(arguments["query"].as_str().unwrap_or_default()) {
+            Ok(answer) => text(answer, false),
+            Err(problem) => text(problem, true),
+        },
+        "check" => {
+            let output = zam(&["check", "--json", path], None, Duration::from_secs(300));
+            let report = output.stdout.lines().find(|line| line.starts_with('{'));
+            match report {
+                Some(report) => text(shorten(&source.shown(report)), false),
+                None => text(clip(&source.shown(&output.stderr)), true),
             }
-            let mut answer = report.to_owned();
-            if name == "build" {
-                if let Some(artifact) = output
-                    .stderr
-                    .lines()
-                    .find_map(|line| line.strip_prefix("OUTPUT "))
-                {
-                    answer.push_str(&format!("\nexecutable: {artifact}"));
-                }
-            }
-            text(answer, false)
         }
+        "build" => match build(&source) {
+            Ok(executable) => text(executable, false),
+            Err(problem) => text(problem, true),
+        },
         "run" => {
-            let mut args = vec!["run", path];
-            let extra: Vec<&str> = arguments["args"]
-                .as_array()
-                .map(|items| items.iter().filter_map(Value::as_str).collect())
-                .unwrap_or_default();
-            if !extra.is_empty() {
-                args.push("--");
-                args.extend(extra);
+            // 先编译再运行，两步分开：编译慢不占程序的时间，到点结束的也是程序自己。
+            let executable = match build(&source) {
+                Ok(executable) => executable,
+                Err(problem) => return text(problem, true),
+            };
+            let items = arguments["args"].as_array().into_iter().flatten();
+            let args: Vec<&str> = items.filter_map(Value::as_str).collect();
+            let mut program = Command::new(executable);
+            program.args(args);
+            let stdin = arguments["stdin"].as_str();
+            let output = execute(program, stdin, Duration::from_secs(RUN_SECONDS));
+            let mut answer = format!("exit code: {}\n--- stdout\n", output.status);
+            answer.push_str(&clip(&output.stdout));
+            if !output.stderr.is_empty() {
+                if !answer.ends_with('\n') {
+                    answer.push('\n');
+                }
+                answer.push_str(&format!("--- stderr\n{}", clip(&output.stderr)));
             }
-            let output = zam(&args, arguments["stdin"].as_str(), Duration::from_secs(360));
-            // 构建进度（CACHE、OBJECT、LINK、OUTPUT 行）对助手没用，只留程序自己写的标准错误。
-            let stderr: Vec<&str> = output
-                .stderr
-                .lines()
-                .filter(|line| {
-                    !["CACHE ", "OBJECT ", "LINK ", "OUTPUT ", "TIMING "]
-                        .iter()
-                        .any(|p| line.starts_with(p))
-                })
-                .collect();
-            text(
-                format!(
-                    "exit code: {}\n--- stdout\n{}--- stderr\n{}",
-                    output.status,
-                    output.stdout,
-                    stderr.join("\n")
-                ),
-                output.status != "0",
-            )
+            text(answer, output.status != "0")
         }
         "test" => {
             let mut args = vec!["test", path];
@@ -268,14 +357,21 @@ fn call(name: &str, arguments: &Value) -> Value {
             let failed = output.status != "0";
             let mut answer = output.stdout;
             if failed && answer.trim().is_empty() {
-                answer = output.stderr;
+                answer = without_progress(&output.stderr);
             }
+            let answer = clip(&source.shown(&answer));
             text(format!("exit code: {}\n{answer}", output.status), failed)
         }
         "format" => {
             let output = zam(&["fmt", path], None, Duration::from_secs(120));
             if output.status != "0" {
-                return text(format!("zam fmt failed:\n{}", output.stderr), true);
+                return text(clip(&source.shown(&output.stderr)), true);
+            }
+            if source.folder.is_some() {
+                return match std::fs::read_to_string(path) {
+                    Ok(formatted) => text(formatted.replace("\r\n", "\n"), false),
+                    Err(error) => text(format!("cannot read the formatted code: {error}"), true),
+                };
             }
             let changed: Vec<&str> = output
                 .stderr
@@ -291,15 +387,71 @@ fn call(name: &str, arguments: &Value) -> Value {
                 false,
             )
         }
-        "explain" => explain(arguments["code"].as_str().unwrap_or_default()),
-        "docs" => docs(arguments["topic"].as_str().unwrap_or_default()),
-        "hover" => hover(
+        _ => hover(
             path,
             arguments["line"].as_u64(),
             arguments["column"].as_u64(),
         ),
-        _ => text(format!("unknown tool {name}"), true),
     }
+}
+
+/// 编译，给出可执行文件的路径；编译不过时是诊断。
+fn build(source: &Source) -> Result<String, String> {
+    let output = zam(&["build", &source.path], None, Duration::from_secs(300));
+    let executable = output
+        .stderr
+        .lines()
+        .find_map(|line| line.strip_prefix("OUTPUT "));
+    match executable {
+        Some(executable) if output.status == "0" => Ok(executable.to_owned()),
+        _ => Err(clip(&source.shown(&without_progress(&output.stderr)))),
+    }
+}
+
+/// 构建进度（CACHE、OBJECT、LINK 这些行）对助手没用。
+fn without_progress(stderr: &str) -> String {
+    const PROGRESS: &[&str] = &["CACHE ", "OBJECT ", "LINK ", "OUTPUT ", "TIMING "];
+    let kept = stderr
+        .lines()
+        .filter(|line| !PROGRESS.iter().any(|word| line.starts_with(word)));
+    kept.map(|line| format!("{line}\n")).collect()
+}
+
+/// 诊断太多时只给前面的，写明省了几条。
+fn shorten(report: &str) -> String {
+    let Ok(mut parsed) = serde_json::from_str::<Value>(report) else {
+        return report.to_owned();
+    };
+    let Some(all) = parsed["diagnostics"].as_array_mut() else {
+        return report.to_owned();
+    };
+    if all.len() <= DIAGNOSTICS_SHOWN {
+        return report.to_owned();
+    }
+    let omitted = all.len() - DIAGNOSTICS_SHOWN;
+    all.truncate(DIAGNOSTICS_SHOWN);
+    parsed["omitted"] = json!(omitted);
+    parsed.to_string()
+}
+
+/// 太长的输出留头留尾：开头看得出在做什么，出错信息多半在结尾。
+fn clip(output: &str) -> String {
+    if output.len() <= LIMIT {
+        return output.to_owned();
+    }
+    let (mut head, mut tail) = (LIMIT * 3 / 4, output.len() - LIMIT / 4);
+    while !output.is_char_boundary(head) {
+        head -= 1;
+    }
+    while !output.is_char_boundary(tail) {
+        tail += 1;
+    }
+    format!(
+        "{}\n... ({} bytes left out) ...\n{}",
+        &output[..head],
+        tail - head,
+        &output[tail..]
+    )
 }
 
 struct Output {
@@ -308,20 +460,17 @@ struct Output {
     stderr: String,
 }
 
-/// 运行 zam 自己的一个子命令；超时就结束它。
+/// 运行 zam 自己的一个子命令。
 fn zam(args: &[&str], stdin: Option<&str>, limit: Duration) -> Output {
-    let failed = |message: String| Output {
-        status: "error".into(),
-        stdout: String::new(),
-        stderr: message,
-    };
-    let Ok(exe) = std::env::current_exe() else {
-        return failed("cannot find the zam executable".into());
-    };
-    let child = Command::new(exe)
-        .args(args)
-        // 诊断文字给助手看，统一用英文（与 --json 一致）。
-        .env("ZAMAK_LANG", "en")
+    let mut command = Command::new(std::env::current_exe().unwrap_or_else(|_| "zam".into()));
+    // 诊断文字给助手看，统一用英文（与 --json 一致）。
+    command.args(args).env("ZAMAK_LANG", "en");
+    execute(command, stdin, limit)
+}
+
+/// 运行一个程序，收下它的输出；超时就结束它。
+fn execute(mut command: Command, stdin: Option<&str>, limit: Duration) -> Output {
+    let child = command
         .stdin(if stdin.is_some() {
             Stdio::piped()
         } else {
@@ -332,7 +481,13 @@ fn zam(args: &[&str], stdin: Option<&str>, limit: Duration) -> Output {
         .spawn();
     let mut child = match child {
         Ok(child) => child,
-        Err(error) => return failed(format!("cannot start zam: {error}")),
+        Err(error) => {
+            return Output {
+                status: "error".into(),
+                stdout: String::new(),
+                stderr: format!("cannot start the program: {error}"),
+            }
+        }
     };
     if let (Some(text), Some(mut input)) = (stdin, child.stdin.take()) {
         let text = text.to_owned();
@@ -364,101 +519,18 @@ fn zam(args: &[&str], stdin: Option<&str>, limit: Duration) -> Output {
             Ok(None) if started.elapsed() > limit => {
                 let _ = child.kill();
                 let _ = child.wait();
-                break format!("timed out after {} seconds", limit.as_secs());
+                break format!("stopped after {} seconds", limit.as_secs());
             }
-            Ok(None) => std::thread::sleep(Duration::from_millis(20)),
+            Ok(None) => std::thread::sleep(Duration::from_millis(5)),
             Err(error) => break format!("error: {error}"),
         }
     };
-    let clip = |bytes: Vec<u8>| {
-        let mut text = String::from_utf8_lossy(&bytes).replace("\r\n", "\n");
-        if text.len() > LIMIT {
-            let mut cut = LIMIT;
-            while !text.is_char_boundary(cut) {
-                cut -= 1;
-            }
-            text.truncate(cut);
-            text.push_str("\n… (output truncated)\n");
-        }
-        text
-    };
+    let text = |bytes: Vec<u8>| String::from_utf8_lossy(&bytes).replace("\r\n", "\n");
     Output {
         status,
-        stdout: clip(reader.join().unwrap_or_default()),
-        stderr: clip(error_reader.join().unwrap_or_default()),
+        stdout: text(reader.join().unwrap_or_default()),
+        stderr: text(error_reader.join().unwrap_or_default()),
     }
-}
-
-fn explain(code: &str) -> Value {
-    let code = code.trim().to_ascii_uppercase();
-    let row = DIAGNOSTICS
-        .lines()
-        .find(|line| line.starts_with(&format!("| `{code}` |")));
-    let Some(row) = row else {
-        let known: Vec<&str> = DIAGNOSTICS
-            .lines()
-            .filter_map(|line| line.strip_prefix("| `")?.split('`').next())
-            .collect();
-        return text(
-            format!(
-                "unknown diagnostic code {code}; known codes: {}",
-                known.join(", ")
-            ),
-            true,
-        );
-    };
-    let cells: Vec<&str> = row.trim_matches('|').split('|').map(str::trim).collect();
-    let (category, meaning) = (
-        cells.get(1).copied().unwrap_or(""),
-        cells.get(2).copied().unwrap_or(""),
-    );
-    let advice = match code.as_str() {
-        "ZM110" => "Read the message: it names the token that's wrong. Common causes are a missing `:` at the end of an `if`, `for`, `while`, `fn`, or `match` line, indentation that isn't 4 spaces, `else if` instead of `elif`, `&&` instead of `and`, and `=` where `==` belongs.",
-        "ZM200" => "Make the expression's type match the declared type. `/` always gives f64; use `//` for integer division. Convert with `i64(x)` or `f64(n)`. Annotate empty lists and maps, such as `let xs: [i64] = []`.",
-        "ZM201" | "ZM203" => "Check the spelling, then the `use` line: standard library modules need `use std/string`, `use std/fs`, and so on, and other modules need `use name`. Functions from another module must be `pub fn`.",
-        "ZM301" => "Assigning a string, list, map, or struct moves it. Borrow it with `&x` when you pass it to a function that only reads it, copy it with `copy(&x)`, or move it only after its last use.",
-        "ZM302" | "ZM424" => "Declare the variable with `let mut` if you assign to it or pass it as `&mut`.",
-        "ZM421" => "Don't change a list or map while a `for` loop or a borrowed local reads it. Collect the changes in another list and apply them after the loop, or loop over indexes with `while`.",
-        "ZM422" => "Functions return owned values, not references. Return a copy or build a new value; keep `&` borrows in call arguments.",
-        "ZM425" => "Write `&value` to lend a value for reading or `&mut value` to let the function change it.",
-        "ZM500" => "The call can fail (its type has `!E`). Add `?` to pass the error up (the function must also declare `!E`), or handle it with `catch e: fallback`.",
-        "ZM511" => "Add an arm for every variant, or end the match with `_:`; remove arms after `_`.",
-        _ => "",
-    };
-    text(
-        format!("{code} ({category}): {meaning}\n{advice}")
-            .trim_end()
-            .to_owned(),
-        false,
-    )
-}
-
-fn docs(topic: &str) -> Value {
-    let reference = crate::REFERENCE;
-    let topic = topic.trim();
-    if topic.is_empty() {
-        return text(reference.to_owned(), false);
-    }
-    let module = topic.trim_start_matches("std/");
-    let functions = crate::lsp::std_functions(module);
-    if !functions.is_empty() {
-        let mut answer = format!("use std/{module}\n\n");
-        for (_, signature) in functions {
-            answer.push_str(&signature);
-            answer.push('\n');
-        }
-        return text(answer, false);
-    }
-    // 参考里提到这个词的段落（按 `## ` 小节切开）。
-    let needle = topic.to_lowercase();
-    let sections: Vec<&str> = split_sections(reference)
-        .into_iter()
-        .filter(|section| section.to_lowercase().contains(&needle))
-        .collect();
-    if sections.is_empty() {
-        return text(format!("the reference doesn't mention \"{topic}\"; call docs without a topic for the whole reference"), false);
-    }
-    text(sections.join("\n\n"), false)
 }
 
 /// `hover`：给出文件、行、列（都从 1 起），返回那里的名字是什么——检查器推断出的局部变量
@@ -516,20 +588,6 @@ fn hover(path: &str, line: Option<u64>, column: Option<u64>) -> Value {
     }
 }
 
-fn split_sections(text: &str) -> Vec<&str> {
-    let mut starts: Vec<usize> = text
-        .match_indices("\n## ")
-        .map(|(index, _)| index + 1)
-        .collect();
-    starts.insert(0, 0);
-    starts.push(text.len());
-    starts
-        .windows(2)
-        .map(|pair| text[pair[0]..pair[1]].trim())
-        .filter(|s| !s.is_empty())
-        .collect()
-}
-
 /// `zam new --template ai` 写进项目的 MCP 配置（Claude Code、Cursor 等读 `.mcp.json`）。
 pub fn project_config() -> String {
     "{\n  \"mcpServers\": {\n    \"zamak\": {\n      \"command\": \"zam\",\n      \"args\": [\"mcp\"]\n    }\n  }\n}\n".to_owned()
@@ -556,7 +614,7 @@ mod tests {
         )
         .unwrap();
         let served = reference["result"]["contents"][0]["text"].as_str().unwrap();
-        assert_eq!(served, crate::REFERENCE, "the reference is served verbatim");
+        assert_eq!(served, crate::docs::core(), "the core is served verbatim");
         assert_eq!(
             reference["result"]["contents"][0]["mimeType"],
             "text/markdown"
@@ -570,6 +628,14 @@ mod tests {
         for code in ["ZM110", "ZM201", "ZM301", "ZM421", "ZM500", "ZM900"] {
             assert!(table.contains(&format!("| `{code}` |")), "{code} missing");
         }
+
+        // 每个主题都是一份资源。
+        let topic = handle(
+            &json!({ "jsonrpc": "2.0", "id": 6, "method": "resources/read", "params": { "uri": "zamak://docs/lists" } }),
+        )
+        .unwrap();
+        let lists = topic["result"]["contents"][0]["text"].as_str().unwrap();
+        assert!(lists.starts_with("# lists\n"), "{lists}");
 
         // 没有的 URI 是错误，不是空内容。
         let unknown = handle(
@@ -589,32 +655,73 @@ mod tests {
         );
     }
 
+    /// 写错的参数要指出来；悄悄忽略的话，检查的就不是助手以为的那个文件。
     #[test]
-    fn explain_reads_the_diagnostics_appendix() {
-        let answer = explain("zm301");
-        let body = answer["content"][0]["text"].as_str().unwrap();
-        assert!(
-            body.starts_with("ZM301 (ownership): A value used after it was moved."),
-            "{body}"
-        );
-        assert!(body.contains("copy(&x)"));
-        assert_eq!(explain("ZM000")["isError"], true);
+    fn wrong_arguments_are_named() {
+        for (tool, arguments, message) in [
+            (
+                "check",
+                json!({ "file": "a.zm" }),
+                "check has no argument file; it takes",
+            ),
+            (
+                "run",
+                json!({ "args": "a b" }),
+                "run: args must be a list of strings",
+            ),
+            (
+                "run",
+                json!({ "args": [1] }),
+                "run: args must be a list of strings",
+            ),
+            (
+                "hover",
+                json!({ "path": "a.zm", "line": 1 }),
+                "hover needs column",
+            ),
+            (
+                "hover",
+                json!({ "line": "1", "column": 2 }),
+                "hover: line must be a whole number",
+            ),
+            (
+                "test",
+                json!({ "path": ".", "code": "" }),
+                "test: pass path or code, not both",
+            ),
+            (
+                "explain",
+                json!({}),
+                "unknown tool explain; the tools are docs, check",
+            ),
+        ] {
+            let answer = call(tool, &arguments);
+            assert_eq!(answer["isError"], true, "{tool} {arguments}");
+            let said = answer["content"][0]["text"].as_str().unwrap();
+            assert!(said.starts_with(message), "{said}");
+        }
+        // 有的客户端把没填的参数传成 null。
+        assert_eq!(wrong_arguments("check", &json!({ "path": null })), None);
+        assert_eq!(wrong_arguments("docs", &Value::Null), None);
     }
 
+    /// 助手每次对话都要付工具说明的钱，所以有上限；太长的输出留头留尾，太多的诊断写明省了几条。
     #[test]
-    fn docs_list_modules_and_find_sections() {
-        let string = docs("string");
-        assert!(string["content"][0]["text"]
-            .as_str()
-            .unwrap()
-            .contains("string.split("));
-        let whole = docs("");
-        assert!(whole["content"][0]["text"].as_str().unwrap().len() > 2000);
-        let section = docs("catch");
-        assert!(section["content"][0]["text"]
-            .as_str()
-            .unwrap()
-            .contains("catch"));
+    fn what_the_assistant_reads_stays_small() {
+        let listed = tools().to_string();
+        assert!(listed.len() <= 3000, "tools/list is {} bytes", listed.len());
+
+        let output = format!("first\n{}last\n", "你好\n".repeat(9000));
+        let clipped = clip(&output);
+        assert!(clipped.len() < LIMIT + 100);
+        assert!(clipped.starts_with("first\n") && clipped.ends_with("last\n"));
+        assert!(clipped.contains(" bytes left out) ..."));
+
+        let many: Vec<Value> = (0..50).map(|line| json!({ "line": line })).collect();
+        let report = json!({ "ok": false, "diagnostics": many }).to_string();
+        let short: Value = serde_json::from_str(&shorten(&report)).unwrap();
+        assert_eq!(short["omitted"], 30);
+        assert_eq!(short["diagnostics"].as_array().unwrap().len(), 20);
     }
 
     #[test]
@@ -633,7 +740,7 @@ mod tests {
             .collect();
         assert_eq!(
             names,
-            vec!["check", "build", "run", "test", "format", "explain", "docs", "hover"]
+            vec!["docs", "check", "run", "test", "format", "build", "hover"]
         );
     }
 
