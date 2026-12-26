@@ -140,6 +140,11 @@ pub fn help(version: &str) -> String {
             "从 pub 声明生成 API 页面（HTML）",
         ),
         (
+            "docs [topic|name|code|words]",
+            "print the language reference, or the part that answers",
+            "查语言手册：主题、函数名、错误码或几个词",
+        ),
+        (
             "lsp",
             "run the language server on stdio",
             "在 stdio 上启动语言服务器",
@@ -1354,6 +1359,12 @@ static TABLE: &[(&str, &str)] = &[
     ),
 
     // ---- 命令行 ----
+    ("nothing in the docs matches \"%\"", "手册里没有“{0}”"),
+    ("topics: %", "主题有：{0}"),
+    ("unknown diagnostic code %", "没有错误码 {0}"),
+    ("known codes: %", "有这些：{0}"),
+    ("%: no such file or folder", "{0}：没有这个文件或文件夹"),
+    ("zam docs % prints the reference", "想看手册就写 zam docs {0}"),
     ("usage: zam new <directory> [--template ai]", "用法：zam new <目录> [--template ai]"),
     ("usage: only zam run accepts program arguments after --", "用法：只有 zam run 能在 -- 后面接程序参数"),
     ("usage: --json may be specified once", "用法：--json 只能写一次"),
@@ -1365,8 +1376,8 @@ static TABLE: &[(&str, &str)] = &[
     ("compiling the icon failed:%", "编译图标失败：{0}"),
     ("--json is only supported by check and build", "只有 check 和 build 支持 --json"),
     ("usage: zam <check|build|run|test|fmt|new|add|remove|update|search|publish> [project|file]", "用法：zam <check|build|run|test|fmt|new|add|remove|update|search|publish> [项目|文件]"),
-    ("usage: zam <check|build|run|test|fmt|new|add|remove|update|search|publish|doc> [project|file]", "用法：zam <check|build|run|test|fmt|new|add|remove|update|search|publish|doc> [项目|文件]"),
-    ("usage: zam <check|build|run|test|fmt|new|add|remove|update|search|publish|doc> [project|file] [--template ai]", "用法：zam <check|build|run|test|fmt|new|add|remove|update|search|publish|doc> [项目|文件] [--template ai]"),
+    ("usage: zam <check|build|run|test|fmt|new|add|remove|update|search|publish|doc|docs> [project|file]", "用法：zam <check|build|run|test|fmt|new|add|remove|update|search|publish|doc|docs> [项目|文件]"),
+    ("usage: zam <check|build|run|test|fmt|new|add|remove|update|search|publish|doc|docs> [project|file] [--template ai]", "用法：zam <check|build|run|test|fmt|new|add|remove|update|search|publish|doc|docs> [项目|文件] [--template ai]"),
 
     // ---- C 工具链 ----
     ("install MSVC C++ build tools for native builds", "构建原生程序需要安装 MSVC C++ 生成工具"),

@@ -2,6 +2,7 @@ mod collections;
 mod compiler;
 mod desugar;
 mod doc;
+mod docs;
 mod lsp;
 mod math;
 mod mcp;
@@ -84,6 +85,7 @@ fn execute() -> project::Result<()> {
         Some("remove") => args.len() == 2,
         Some("search" | "publish") => matches!(args.len(), 1..=2),
         Some("doc") => matches!(args.len(), 1..=3),
+        Some("docs") => true,
         Some("new") => {
             args.len() == 2
                 || (args.len() == 4 && args[2] == "--template" && args[3] == "ai")
@@ -99,7 +101,7 @@ fn execute() -> project::Result<()> {
     let missing_command = raw_args.first().is_some_and(|arg| arg == "--json");
     if !valid_shape || option_as_path || missing_command {
         return Err(
-            "usage: zam <check|build|run|test|fmt|new|add|remove|update|search|publish|doc> [project|file] [--template ai]"
+            "usage: zam <check|build|run|test|fmt|new|add|remove|update|search|publish|doc|docs> [project|file] [--template ai]"
                 .into(),
         );
     }
@@ -185,6 +187,13 @@ fn execute() -> project::Result<()> {
         }
         // `zam doc [project|file] [输出目录]`：从 pub 声明与 `#` 注释生成 API 页面。
         Some("doc") => {
+            // `zam doc json`：想看手册，少写了一个 s。
+            if !input.exists() && args.get(1).is_some_and(|word| docs::lookup(word).is_ok()) {
+                return Err(format!(
+                    "{}: no such file or folder; zam docs {} prints the reference",
+                    args[1], args[1]
+                ));
+            }
             let project = project::Project::load(input)?;
             let page = doc::html(&project);
             let directory = Path::new(args.get(2).map(String::as_str).unwrap_or("docs"));
@@ -207,6 +216,8 @@ fn execute() -> project::Result<()> {
                 else { load(input)?.build(&project::cache_dir())? };
             project::run_artifact(&artifact, &program_args.unwrap_or_default())?;
         }
+        // `zam docs [主题|函数|错误码|几个词]`：给 AI 和人看的手册，与 MCP 的 docs 工具同一份。
+        Some("docs") => print!("{}", docs::lookup(&args[1..].join(" "))?),
         Some("demo") if args.len() == 1 => demo()?,
         Some("lsp") => lsp::run()?,
         Some("mcp") => mcp::run()?,
@@ -215,7 +226,7 @@ fn execute() -> project::Result<()> {
         Some("upgrade") => println!("zam {}: to get updates with one command, install Zamak with npm:\n  npm install -g @veyralux/zamak\nthen run `zam upgrade`. If you installed it with the install script, run the script again.", env!("CARGO_PKG_VERSION")),
         Some("--version") | Some("-V") => println!("{}", env!("CARGO_PKG_VERSION")),
         None | Some("--help") | Some("-h") => print!("{}", zh::help(env!("CARGO_PKG_VERSION"))),
-        _ => return Err("usage: zam <check|build|run|test|fmt|new|add|remove|update|search|publish|doc> [project|file]".into()),
+        _ => return Err("usage: zam <check|build|run|test|fmt|new|add|remove|update|search|publish|doc|docs> [project|file]".into()),
     }
     Ok(())
 }

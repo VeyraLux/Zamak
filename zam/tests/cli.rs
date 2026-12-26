@@ -30,6 +30,7 @@ fn help_lists_every_command_with_a_description_in_both_languages() {
         "search",
         "publish",
         "doc",
+        "docs",
         "lsp",
         "mcp",
         "upgrade",
@@ -88,6 +89,32 @@ fn invalid_arguments_fail_before_loading_or_writing_projects() {
         let error = String::from_utf8_lossy(&output.stderr);
         assert!(error.contains("usage:"), "{args:?}: {error}");
     }
+}
+
+/// `zam docs`：没有参数时是核心页，几个词直接连着写；查不到时退出码不为 0，标准输出留空。
+#[test]
+fn docs_prints_the_part_that_answers() {
+    let zam = |args: &[&str]| {
+        let output = Command::new(env!("CARGO_BIN_EXE_zam"))
+            .args(args)
+            .env("ZAMAK_LANG", "en")
+            .output()
+            .unwrap();
+        let text = |bytes: &[u8]| String::from_utf8_lossy(bytes).replace("\r\n", "\n");
+        let (stdout, stderr) = (text(&output.stdout), text(&output.stderr));
+        (output.status.success(), stdout, stderr)
+    };
+    let (ok, core, _) = zam(&["docs"]);
+    assert!(ok && core.starts_with("# Zamak\n"), "{core}");
+    let (ok, files, _) = zam(&["docs", "read", "a", "file"]);
+    assert!(ok && files.starts_with("# files\n"), "{files}");
+    let (ok, nothing, error) = zam(&["docs", "quux"]);
+    assert!(!ok && nothing.is_empty(), "{nothing}");
+    assert!(error.contains("nothing in the docs matches"), "{error}");
+    // `zam doc` 是给项目生成 API 页面的，写混了要指出来。
+    let (ok, _, error) = zam(&["doc", "json"]);
+    assert!(!ok);
+    assert!(error.contains("zam docs json prints"), "{error}");
 }
 
 /// `zam fmt` 是 AI 工作循环的第三步（见 `zam new --template ai` 生成的 AI.md），

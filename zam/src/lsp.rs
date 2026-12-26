@@ -479,14 +479,14 @@ const MAP_METHODS: &[&str] = &[
 ];
 
 #[derive(Clone)]
-struct Declaration {
-    kind: &'static str,
-    name: String,
+pub(crate) struct Declaration {
+    pub(crate) kind: &'static str,
+    pub(crate) name: String,
     line: usize,
     /// 声明那一行（去掉行尾的 `:`），悬停时显示。
-    signature: String,
+    pub(crate) signature: String,
     /// 结构体的字段、枚举的变体、类型里的方法。
-    members: Vec<(String, String)>,
+    pub(crate) members: Vec<(String, String)>,
 }
 
 fn indent(line: &str) -> usize {
@@ -669,6 +669,15 @@ pub(crate) fn std_functions(module: &str) -> Vec<(String, String)> {
             }
             Some((short, text))
         })
+        .collect()
+}
+
+/// 用 Zamak 写的标准库模块里 `pub` 的声明；内置（C 实现）的函数在 `std_functions`。
+pub(crate) fn std_items(module: &str) -> Vec<Declaration> {
+    let source = project::std_source(&format!("std/{module}")).unwrap_or_default();
+    declarations(source)
+        .into_iter()
+        .filter(|item| item.signature.starts_with("pub "))
         .collect()
 }
 

@@ -1,4 +1,5 @@
-//! The Zamak Book（`book/<语言>/src/*.md`）里的每段代码都要实际编译运行。
+//! The Zamak Book（`book/<语言>/src/*.md`）和给 AI 的手册（`zam/docs/*.md`）里的每段代码都要
+//! 实际编译运行。
 //!
 //! 围栏约定（写书时照这个标）：
 //! - ```zamak：完整程序，`zam run`；紧跟着（中间只隔空行）的 ```text 块是逐字的标准输出。
@@ -17,7 +18,36 @@ use std::{
     fs,
     path::{Path, PathBuf},
     process::Command,
+    sync::{Arc, Mutex, Weak},
 };
+
+/// 两个测试共用的工作目录和编译缓存：SQLite、Mbed TLS 这些 C 库只编译一次。都用完了才删。
+struct Work {
+    root: PathBuf,
+    cache: PathBuf,
+}
+
+impl Work {
+    fn shared() -> Arc<Work> {
+        static SHARED: Mutex<Weak<Work>> = Mutex::new(Weak::new());
+        let mut shared = SHARED.lock().unwrap();
+        shared.upgrade().unwrap_or_else(|| {
+            let root = std::env::temp_dir().join(format!("zam-book-{}", std::process::id()));
+            let _ = fs::remove_dir_all(&root);
+            let cache = root.join("cache");
+            fs::create_dir_all(&cache).unwrap();
+            let work = Arc::new(Work { root, cache });
+            *shared = Arc::downgrade(&work);
+            work
+        })
+    }
+}
+
+impl Drop for Work {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.root);
+    }
+}
 
 #[derive(Clone, Debug)]
 struct Block {
@@ -279,10 +309,7 @@ fn english_and_chinese_books_stay_in_sync() {
 
 #[test]
 fn every_book_example_runs() {
-    let work: PathBuf = std::env::temp_dir().join(format!("zam-book-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&work);
-    let cache = work.join("cache");
-    fs::create_dir_all(&cache).unwrap();
+    let work = Work::shared();
     let mut jobs: Vec<(String, Vec<Block>)> = Vec::new();
     for language in ["en", "zh-CN"] {
         for (name, blocks) in chapters(language) {
@@ -294,8 +321,8 @@ fn every_book_example_runs() {
         let handles: Vec<_> = jobs
             .iter()
             .map(|(name, blocks)| {
-                let (work, cache) = (&work, &cache);
-                scope.spawn(move || run_chapter(name, blocks, work, cache))
+                let work = &work;
+                scope.spawn(move || run_chapter(name, blocks, &work.root, &work.cache))
             })
             .collect();
         handles
@@ -303,6 +330,52 @@ fn every_book_example_runs() {
             .flat_map(|h| h.join().unwrap())
             .collect()
     });
-    let _ = fs::remove_dir_all(&work);
+    assert!(failures.is_empty(), "{}", failures.join("\n\n"));
+}
+
+/// `zam docs` 的内容：助手会照抄里面的例子，写错一处就错一片。每个主题单独算一章。
+#[test]
+fn every_docs_example_runs() {
+    let docs = Path::new(env!("CARGO_MANIFEST_DIR")).join("docs");
+    let mut jobs: Vec<(String, Vec<Block>)> = Vec::new();
+    for file in ["core.md", "topics.md"] {
+        let text = fs::read_to_string(docs.join(file)).unwrap();
+        for section in text.replace("\r\n", "\n").split("\n## ").skip(1) {
+            let (name, body) = section.split_once('\n').unwrap();
+            jobs.push((format!("{file} {name}"), blocks(body)));
+        }
+    }
+    let examples: usize = jobs.iter().map(|(_, blocks)| blocks.len()).sum();
+    assert!(examples > 40, "only {examples} examples were found");
+    // 能运行的例子都要写出结果；看不到结果的例子教不会人。
+    for (name, blocks) in &jobs {
+        for block in blocks {
+            let shown =
+                block.output.is_some() || block.has("check") || block.value("file").is_some();
+            assert!(shown, "{name}: an example has no output");
+        }
+    }
+    let work = Work::shared();
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let failures: Vec<String> = std::thread::scope(|scope| {
+        let handles: Vec<_> = (0..8)
+            .map(|_| {
+                scope.spawn(|| {
+                    let mut failures = Vec::new();
+                    loop {
+                        let index = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                        let Some((name, blocks)) = jobs.get(index) else {
+                            return failures;
+                        };
+                        failures.extend(run_chapter(name, blocks, &work.root, &work.cache));
+                    }
+                })
+            })
+            .collect();
+        handles
+            .into_iter()
+            .flat_map(|h| h.join().unwrap())
+            .collect()
+    });
     assert!(failures.is_empty(), "{}", failures.join("\n\n"));
 }
