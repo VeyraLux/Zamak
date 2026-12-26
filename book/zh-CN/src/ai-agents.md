@@ -31,7 +31,7 @@ zam new myapp --template ai
 这个循环很适合 AI 助手：`zam check` 不到一秒就能完成，也不需要 C 编译器；每条诊断都准确说明要改什么：
 
 ```json
-{"file":"main.zm","line":5,"column":5,"function":"main:main","code":"ZM301","category":"ownership","message":"use after move: names","suggestion":"borrow the value or move it only after the last use"}
+{"file":"main.zm","line":5,"column":5,"function":"main:main","code":"ZM301","category":"ownership","message":"use after move: names","suggestion":"to use a value again, write copy(x) where it was moved, or take it as a borrow, such as fn show(xs: &[i64])"}
 ```
 
 - `code` 标识错误的种类，含义永远不变。

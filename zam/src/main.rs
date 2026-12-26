@@ -605,17 +605,29 @@ fn with_python_hint(message: String) -> String {
         };
         return format!("{message}; {hint}");
     }
-    if message.contains("; the functions of ") || message.contains("; the closest names are ") {
+    if let Some((head, name)) = message.rsplit_once("unknown function ") {
+        // 模块里没有这个函数时，后面列着它有的函数；知道该怎么写就直接说。
+        let name = name.split("; ").next().unwrap_or(name);
+        return match python::function(name) {
+            Some(hint) => format!("{head}unknown function {name}; {hint}"),
+            None => message,
+        };
+    }
+    if message.contains("; the closest names are ") {
         return message;
     }
-    let name = after(&["unknown function ", "unknown variable "]);
+    let name = after(&["unknown variable "]);
     let hint = match name {
         // `let json = json.loads(text)?`：整个函数里 json 都是这个变量。
         Some(name) if message.contains("unknown variable ") && project::std_module(name) => {
             "a variable with the name of a standard library module hides the module in its whole function, so give the variable another name"
         }
         Some("self") => "methods take the value as a normal parameter, such as fn area(p: &Point)",
-        _ => return message,
+        Some(name) => match python::name(name) {
+            Some(hint) => hint,
+            None => return message,
+        },
+        None => return message,
     };
     format!("{message}; {hint}")
 }
@@ -747,6 +759,46 @@ fn classify(message: &str) -> (&'static str, &'static str, Option<&'static str>)
     {
         return ("ZM200", "type", None);
     }
+    if [
+        "Zamak has no ",
+        "two strings stand side by side",
+        "a + in front of a value",
+        "a struct has no base class",
+        "a variant has no number",
+        "an error type goes after ->",
+        "unknown decorator ",
+        "constant names are written in UPPER_CASE",
+        "expected use, const, struct, enum, fn or extern fn declaration; ",
+        "; put each statement on its own line",
+        "; write a if test else b",
+        "assign each variable on its own line",
+        "a short function is written fn(x): x + 1",
+        "; declare a variable with let ",
+        "; call it without the !",
+        "; leave out case and write only the value",
+    ]
+    .iter()
+    .any(|text| message.contains(text))
+    {
+        return ("ZM110", "syntax", None);
+    }
+    if [
+        " needs a type, such as ",
+        "takes a fixed number of parameters",
+        "cannot infer the type of None",
+        "into the arguments of ",
+        "let cannot take the rest",
+        "gives its values one at a time",
+        "declares no return type",
+        "has no self parameter",
+        "so it cannot be indexed",
+        "json.dumps takes a Json value",
+    ]
+    .iter()
+    .any(|text| message.contains(text))
+    {
+        return ("ZM200", "type", None);
+    }
     if message.contains("cannot assign to a slice") || message.contains("cannot delete a slice") {
         return ("ZM900", "unsupported", None);
     }
@@ -826,7 +878,7 @@ fn classify(message: &str) -> (&'static str, &'static str, Option<&'static str>)
         (
             "ZM301",
             "ownership",
-            Some("borrow the value or move it only after the last use"),
+            Some("to use a value again, write copy(x) where it was moved, or take it as a borrow, such as fn show(xs: &[i64])"),
         )
     } else if message.contains("borrow escape") {
         (
@@ -844,7 +896,7 @@ fn classify(message: &str) -> (&'static str, &'static str, Option<&'static str>)
         (
             "ZM424",
             "ownership",
-            Some("declare the owner with `let mut` before taking `&mut`"),
+            (!message.contains("; ")).then_some("declare the variable with `let mut` to change it"),
         )
     } else if message.contains("expected explicit borrow") {
         (
@@ -872,6 +924,8 @@ fn classify(message: &str) -> (&'static str, &'static str, Option<&'static str>)
                 "assign only to the loop's own key, or walk a copy of the keys: for k in list(d):",
             ),
         )
+    } else if message.starts_with("cannot assign immutable value ") && message.contains("; ") {
+        ("ZM302", "ownership", None)
     } else if message.contains("borrow") || message.contains("borrowed") {
         (
             "ZM421",
@@ -1051,22 +1105,25 @@ fn classify(message: &str) -> (&'static str, &'static str, Option<&'static str>)
         (
             "ZM202",
             "name",
-            Some("check the field name against the struct declaration"),
+            (!message.contains("; "))
+                .then_some("check the field name against the struct declaration"),
         )
     } else if message.contains("missing struct field ") {
         ("ZM202", "name", Some("give every field a value"))
     } else if message.contains("unknown variable ")
         || message.contains("unknown function ")
         || message.contains("unknown struct")
-        || message.contains("unknown type name")
+        || message.contains("unknown type ")
         || message.contains("reserved type name")
         || message.contains("unknown variant ")
-        || message.contains("unknown method .")
+        || message.contains("unknown method ")
     {
+        // 报错自己写了改法（分号后面那句）时，不再加一句笼统的。
+        let own_advice = message.contains("; ");
         (
             "ZM201",
             "name",
-            Some("check the name, declaration, and module import"),
+            (!own_advice).then_some("check the name, declaration, and module import"),
         )
     } else if message.contains("import takes a module name")
         || message.contains("a module keeps its own name")
@@ -1215,6 +1272,13 @@ fn identifier(text: &str, slash: bool) -> bool {
 }
 
 fn item(diagnostic: &Diagnostic) -> String {
+    // 改法写在报错的分号后面时，也放进 suggestion：读 JSON 的工具只看这一处就够了。
+    let advice = || {
+        diagnostic
+            .message
+            .split_once("; ")
+            .map(|(_, advice)| advice)
+    };
     format!(
         "{{\"file\":{},\"line\":{},\"column\":{},\"function\":{},\"code\":{},\"category\":{},\"message\":{},\"suggestion\":{}}}",
         text(Some(&diagnostic.file)),
@@ -1224,7 +1288,7 @@ fn item(diagnostic: &Diagnostic) -> String {
         text(Some(diagnostic.code)),
         text(Some(diagnostic.category)),
         text(Some(&diagnostic.message)),
-        text(diagnostic.suggestion),
+        text(diagnostic.suggestion.or_else(advice)),
     )
 }
 

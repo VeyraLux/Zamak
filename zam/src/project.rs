@@ -648,7 +648,6 @@ pub fn std_module(name: &str) -> bool {
 }
 
 /// 标准库模块里有没有这个函数。
-#[cfg(test)]
 pub fn std_function(module: &str, name: &str) -> bool {
     let id = format!("std/{module}");
     native::builtin(&format!("{id}:{name}")).is_some()
@@ -1073,6 +1072,25 @@ impl Project {
         Ok(format!("{target}:{name}"))
     }
 
+    /// 没有这个结构体或枚举：是 Python 的类就给出写法，否则列出名字相近的。
+    fn unknown_struct(&self, module: &str, name: &str) -> String {
+        let unknown = format!("unknown struct {name}");
+        if let Some(hint) = crate::python::function(name).or_else(|| crate::python::type_name(name))
+        {
+            return format!("{unknown}; {hint}");
+        }
+        if name.len() == 1 {
+            return format!(
+                "{unknown}; a type parameter is declared after the function name, such as fn first[{name}](xs: &[{name}]) -> {name}:"
+            );
+        }
+        let known = self.modules.get(module).into_iter();
+        let known = known.flat_map(|input| input.module.structs.keys());
+        match compiler::similar(name, known.map(String::as_str)) {
+            near if near.is_empty() => unknown,
+            near => format!("{unknown}; the closest names are {}", near.join(", ")),
+        }
+    }
     /// 模块里没有 `name` 时，报错末尾列出它有的函数；函数多的模块只列名字相近的。
     fn known_functions(&self, target: &str, name: &str) -> String {
         let prefix = format!("{target}:");
@@ -2050,7 +2068,7 @@ impl Project {
                     .modules
                     .get(target)
                     .and_then(|m| m.module.structs.get(short))
-                    .ok_or("unknown struct")?;
+                    .ok_or_else(|| self.unknown_struct(target, short))?;
                 if target != module && !declaration.public {
                     return Err("private struct".into());
                 }

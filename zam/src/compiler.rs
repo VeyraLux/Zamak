@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-enum Token {
+pub enum Token {
     Word(String),
     /// 字符串字面量，内容已经是最终的文字（转义解完，花括号就是花括号）。
     Text(String),
@@ -547,6 +547,24 @@ pub fn operator_method(op: &str) -> Option<&'static str> {
         ">" => "__gt__",
         ">=" => "__ge__",
         _ => return None,
+    })
+}
+
+/// `__iter__` 这类 Zamak 从来不会调用的方法名：写了也不起作用，所以报错。
+fn unused_method(name: &str) -> Option<String> {
+    name.strip_prefix("__")?.strip_suffix("__")?;
+    let operators = ["==", "+", "-", "*", "/", "//", "%", "<", "<=", ">", ">="];
+    let called = ["__neg__", "__str__", "__bool__", "__len__", "__contains__"];
+    let mut methods = operators
+        .iter()
+        .flat_map(|op| [operator_method(op), reflected_method(op)]);
+    if called.contains(&name) || methods.any(|method| method == Some(name)) {
+        return None;
+    }
+    crate::python::no_word(name).or_else(|| {
+        Some(format!(
+            "Zamak has no `{name}`; nothing would call it, so give it an ordinary name and call it yourself"
+        ))
     })
 }
 
@@ -1642,6 +1660,43 @@ pub fn sort_by_type(elem: Elem) -> u64 {
 }
 
 /// 方法名写错或元素类型不支持时，报错里列出能用的方法。
+/// 值的种类，供 `python::method` 查写法。
+fn kind_of(ty: Type) -> &'static str {
+    let ty = ty.borrowable().map_or(ty, |(owned, _)| owned);
+    match ty.container() {
+        Some(Type::List(Elem::Byte)) => "bytes",
+        Some(Type::List(_)) => "list",
+        Some(Type::Map(_, SET)) => "set",
+        Some(_) => "dict",
+        None if ty == Type::Owned => "string",
+        None if matches!(ty, Type::Int | Type::Float) => "number",
+        None => "",
+    }
+}
+/// 列表、字典、集合没有这个方法。别的语言的方法名直接给出写法，其他的列出能用的方法。
+fn no_method(container: Type, receiver: &str, method: &str) -> String {
+    let place = match receiver {
+        "" => "value".to_owned(),
+        receiver => receiver.replace("[..]", "[i]"),
+    };
+    match crate::python::method(kind_of(container), &place, method) {
+        Some(hint) => format!("unknown function {receiver}.{method}; {hint}"),
+        None => format!(
+            "unknown function {receiver}.{method}: {}",
+            supported_methods(container, method)
+        ),
+    }
+}
+/// 只有列表和字典有方法。
+fn only_containers(ty: Type, receiver: &str, method: &str) -> String {
+    let hint = crate::python::method(kind_of(ty), receiver, method)
+        .unwrap_or_else(|| "methods are only available on lists and maps".into());
+    let shown = match receiver {
+        "" => "this value",
+        receiver => receiver,
+    };
+    format!("type mismatch: {shown} has no method {method}; {hint}")
+}
 fn supported_methods(container: Type, method: &str) -> &'static str {
     match container {
         Type::List(Elem::Byte) => {
@@ -5233,6 +5288,13 @@ pub fn constructed(
     let mut args = Vec::new();
     for generic in &template.generics {
         let ty = *map.get(&type_param(generic)).ok_or_else(|| {
+            if name == OPTION && matches!(expr, Expr::Variant(..)) {
+                let shown = expected.map(|ty| type_text(ty.borrowable().map_or(ty, |(ty, _)| ty), structs));
+                return match shown {
+                    Some(shown) => format!("type mismatch: None does not fit {shown}; declare the type as {shown} | None to allow it"),
+                    None => "cannot infer the type of None; write the type it stands for, such as let x: i64 | None = None".into(),
+                };
+            }
             format!("cannot infer {generic} for {short}; annotate the type, such as let x: {short}[i64] = ...")
         })?;
         if ty.is_reference() || matches!(ty, Type::ArrayInt(_) | Type::Unit) {
@@ -6485,6 +6547,11 @@ pub fn is_always(condition: &Expr) -> bool {
 }
 
 /// `a = b = 0`。
+/// 别的语言的匿名函数：`(x) => x + 1`、`|x| x + 1`。
+const ARROW: &str =
+    "a short function is written fn(x): x + 1, with its parameters in parentheses and a colon";
+const REST: &str =
+    "let cannot take the rest of a list with *rest; write let first = xs[0] and let rest = xs[1:]";
 const ONE_ASSIGNMENT: &str =
     "expected one = in an assignment; assign each variable on its own line";
 /// `xs[i], xs[j] = xs[j], xs[i]` 改写成的内部方法。
@@ -6671,6 +6738,38 @@ pub fn literal_list(ty: Type, receiver: &Expr) -> Type {
     }
 }
 
+/// 枚举没有这个变体：列出它有的。
+fn unknown_variant(declaration: &Struct, short: &str, variant: &str) -> String {
+    let names = declaration
+        .variants
+        .iter()
+        .map(|(name, _, _)| name.as_str());
+    let names: Vec<&str> = names.collect();
+    format!(
+        "unknown variant {variant} of {short}; the variants of {short} are {}",
+        names.join(", ")
+    )
+}
+
+/// 结构体没有这个字段：列出它有的。`shown` 是报错里写的类型名，`name` 是声明的名字。
+fn unknown_field(declaration: &Struct, shown: &str, name: &str, field: &str) -> String {
+    if !declaration.variants.is_empty() {
+        return format!("unknown field {field}; {shown} is an enum, so read its values with match");
+    }
+    let names: Vec<&str> = declaration.fields.iter().map(|(n, _)| n.as_str()).collect();
+    if tuple_id(Type::Record(record_id(name))).is_some() {
+        let last = names.len().saturating_sub(1);
+        return format!("unknown field {field}; the last item of this tuple is t[{last}]");
+    }
+    if names.is_empty() {
+        return format!("unknown field {field}; {shown} has no fields");
+    }
+    format!(
+        "unknown field {field}; the fields of {shown} are {}",
+        names.join(", ")
+    )
+}
+
 /// 参数或字段 `name` 的默认值对不上它的类型时的报错。
 fn default_error(
     name: &str,
@@ -6683,9 +6782,9 @@ fn default_error(
     }
     if let Expr::Variant(owner, variant, _) = default {
         let known = |s: &Struct| s.variants.iter().any(|(v, _, _)| v == variant);
-        if structs.get(owner).is_some_and(|s| !known(s)) {
+        if let Some(declaration) = structs.get(owner).filter(|s| !known(s)) {
             let short = owner.rsplit(':').next().unwrap_or(owner);
-            return Some(format!("unknown variant {variant} of {short}"));
+            return Some(unknown_variant(declaration, short, variant));
         }
     }
     Some(format!(
@@ -7160,11 +7259,91 @@ impl Parser {
             }
             None | Some(Token::Dedent) => Ok(()),
             _ if self.ended_block() => Ok(()),
-            token => Err(format!(
-                "expected newline between statements, found {}",
-                shown(token)
-            )),
+            token => {
+                let next = self.tokens.get(self.position + 1);
+                let follows = |symbol| next == Some(&Token::Symbol(symbol));
+                let before = self.position.checked_sub(1).map(|at| &self.tokens[at]);
+                let hint = match token {
+                    Some(Token::Symbol(';')) => "; put each statement on its own line",
+                    Some(Token::Symbol('?')) => "; write a if test else b to choose a value",
+                    Some(Token::Symbol('=')) if follows('>') => return Err(ARROW.into()),
+                    Some(Token::Symbol('=')) => return Err(ONE_ASSIGNMENT.into()),
+                    Some(Token::Symbol(',')) if follows('*') => return Err(REST.into()),
+                    Some(Token::Symbol(':')) if follows(':') => {
+                        return Err("Zamak has no `::`; write a dot, such as math.sqrt(x)".into())
+                    }
+                    Some(Token::Symbol(':')) if follows('=') => match before {
+                        Some(Token::Word(name)) => {
+                            return Err(format!("Zamak has no `:=`; write let {name} = ..."))
+                        }
+                        _ => "",
+                    },
+                    Some(Token::Symbol('!')) if follows('(') => "; call it without the !",
+                    // `int x = 5`、`const x = 5`。
+                    Some(Token::Word(name)) if follows('=') => {
+                        return Err(format!(
+                            "expected newline between statements, found `{name}`; declare a variable with let {name} = ..."
+                        ))
+                    }
+                    _ => "",
+                };
+                Err(format!(
+                    "expected newline between statements, found {}{hint}",
+                    shown(token)
+                ))
+            }
         }
+    }
+    /// 语句（`start`）或值以别的语言的词开头：`raise`、`with open(...)`、`lambda x: x`。这些词不是
+    /// 保留字，后面跟着不能接在变量后面的东西才算。
+    fn foreign(&self, start: bool) -> Result<(), String> {
+        let (Some(Token::Word(word)), next) = (self.peek(), self.tokens.get(self.position + 1))
+        else {
+            return Ok(());
+        };
+        let used = match next {
+            Some(Token::Word(next)) => !matches!(
+                next.as_str(),
+                "and" | "or" | "in" | "not" | "is" | "if" | "else" | "catch" | "for" | "as"
+            ),
+            Some(Token::Text(_) | Token::Format(_) | Token::Number(_) | Token::Float(_)) => true,
+            Some(Token::Symbol(':')) => {
+                word == "lambda"
+                    || start
+                        && matches!(word.as_str(), "try" | "except" | "finally" | "loop" | "do")
+            }
+            Some(Token::Newline) | None => {
+                start && matches!(word.as_str(), "raise" | "yield" | "throw")
+            }
+            _ => false,
+        };
+        match crate::python::no_word(word) {
+            Some(error) if used => Err(error),
+            _ => Ok(()),
+        }
+    }
+    /// 顶层这一行不是声明：说出该怎么写。
+    fn stray(&self) -> String {
+        let expected = "expected use, const, struct, enum, fn or extern fn declaration";
+        let Some(Token::Word(word)) = self.peek() else {
+            return expected.into();
+        };
+        if let Some(error) = crate::python::no_word(word) {
+            return error;
+        }
+        let next = |offset: usize| self.tokens.get(self.position + offset);
+        let main = word == "main" && next(1) == Some(&Token::Symbol('('));
+        let guard = word == "if" && next(1) == Some(&Token::Word("__name__".into()));
+        if main || guard {
+            return format!("{expected}; zam runs fn main() on its own, so delete this line");
+        }
+        if matches!(next(1), Some(Token::Symbol('=' | ':'))) {
+            return format!(
+                "{expected}; write const {} = ... for a constant, or let {word} = ... inside fn main():",
+                word.to_uppercase()
+            );
+        }
+        format!("{expected}; put statements inside a function, such as fn main():")
     }
     /// 刚读完一个缩进块：后面的记号属于下一条语句，不能再接着当运算符读。
     fn ended_block(&self) -> bool {
@@ -7269,6 +7448,45 @@ impl Parser {
             name.push_str(&self.word()?);
         }
         Ok(name)
+    }
+    /// 类型名是别的语言的（`int`、`List[str]`、`Vec<i64>`）时报错。
+    fn known_type(&self, name: &str) -> Result<(), String> {
+        let angle = self.peek() == Some(&Token::Symbol('<'));
+        let declared = || {
+            let keywords = ["struct", "enum", "interface", "type"];
+            self.type_params.iter().any(|param| param == name)
+                || self.tokens.windows(2).any(|pair| {
+                    matches!(&pair[0], Token::Word(word) if keywords.contains(&word.as_str()))
+                        && matches!(&pair[1], Token::Word(word) if word == name)
+                })
+        };
+        if (angle || crate::python::foreign_type(name)) && !declared() {
+            return Err(format!("unknown type {name}"));
+        }
+        Ok(())
+    }
+    /// 从 `start` 开始的类型里有不认识的名字：把整个类型换成 Zamak 的写法。里层的类型先报错，
+    /// 一层层往外都换一遍，最后说的是最外面的那个。
+    fn unknown_type(&mut self, mut start: usize, error: String) -> String {
+        while matches!(self.tokens.get(start), Some(Token::Symbol('&')))
+            || self.tokens.get(start) == Some(&Token::Word("mut".into()))
+        {
+            start += 1;
+        }
+        let mut end = start;
+        let zamak = crate::python::zamak_type(&self.tokens, &mut end);
+        // 里层已经给出改法，外层却换不出来：留着里层的。
+        if zamak.is_none() && error.contains("; ") {
+            return error;
+        }
+        let name = match self.tokens.get(start) {
+            Some(Token::Word(name)) => name.clone(),
+            _ => String::new(),
+        };
+        self.position = if zamak.is_some() { end } else { start + 1 };
+        let source = self.snippet(start);
+        self.position = start;
+        crate::python::unknown_type(&source, &name, zamak.as_deref())
     }
     /// 首字母大写的类型名是结构体：记下名字，返回它的 id。
     fn record(&mut self, name: &str) -> Option<u64> {
@@ -7383,6 +7601,14 @@ impl Parser {
         })
     }
     fn ty(&mut self) -> Result<Type, String> {
+        let start = self.position;
+        self.any_type()
+            .map_err(|error| match error.starts_with("unknown type ") {
+                true => self.unknown_type(start, error),
+                false => error,
+            })
+    }
+    fn any_type(&mut self) -> Result<Type, String> {
         if self.keyword("None") {
             return Err(
                 "write None last, as in i64 | None; a function that returns nothing has no ->"
@@ -7478,13 +7704,17 @@ impl Parser {
             let key = match self.peek() {
                 Some(Token::Symbol('(')) => self.ty().map(key_elem)?,
                 Some(Token::Symbol(_)) => None,
-                _ => match self.word()?.as_str() {
-                    "i64" => Some(Elem::Int),
-                    "f64" => Some(Elem::Float),
-                    "bool" => Some(Elem::Bool),
-                    "string" => Some(Elem::Str),
-                    _ => None,
-                },
+                _ => {
+                    let name = self.word()?;
+                    self.known_type(&name)?;
+                    match name.as_str() {
+                        "i64" => Some(Elem::Int),
+                        "f64" => Some(Elem::Float),
+                        "bool" => Some(Elem::Bool),
+                        "string" => Some(Elem::Str),
+                        _ => None,
+                    }
+                }
             }
             .ok_or(BAD_KEY)?;
             if self.peek() == Some(&Token::Symbol('|')) {
@@ -7503,6 +7733,7 @@ impl Parser {
                 Some(value) => value,
                 None => {
                     let name = self.type_name()?;
+                    self.known_type(&name)?;
                     let value = match self.applied(&name)? {
                         Some(id) => Elem::Record(id),
                         None => self.elem(&name).ok_or(BAD_MAP_VALUE)?,
@@ -7528,6 +7759,7 @@ impl Parser {
                 });
             }
             let element = self.type_name()?;
+            self.known_type(&element)?;
             if !self.symbol(';') {
                 let elem = match self.applied(&element)? {
                     Some(id) => Elem::Record(id),
@@ -7562,6 +7794,7 @@ impl Parser {
             return Ok(Type::ArrayInt(length));
         }
         let name = self.type_name()?;
+        self.known_type(&name)?;
         if let Some(id) = self.applied(&name)? {
             return Ok(match ty {
                 Type::Owned => Type::Record(id),
@@ -7580,9 +7813,7 @@ impl Parser {
             _ => match (self.record(&name), ty) {
                 (Some(id), Type::Owned) => Ok(Type::Record(id)),
                 (Some(id), _) => Ok(Type::RecordRef(id, ty == Type::Mutable)),
-                (None, _) => {
-                    Err("unsupported type; expected string, i64, f64, bool or a struct".into())
-                }
+                (None, _) => Err(format!("unknown type {name}")),
             },
         }
     }
@@ -7800,6 +8031,7 @@ impl Parser {
         Ok(base)
     }
     fn atom(&mut self) -> Result<Expr, String> {
+        self.foreign(false)?;
         // `fn(x: i64) -> i64: x * 2`、`fn(a, b): a < b`：匿名函数，冒号后是一个表达式。
         if self.keyword("fn") {
             self.expect('(')?;
@@ -7837,6 +8069,9 @@ impl Parser {
             } else {
                 None
             };
+            if self.peek() == Some(&Token::Symbol('=')) {
+                return Err(ARROW.into());
+            }
             if !self.symbol(':') {
                 return Err(
                     "expected ':' and an expression after the parameters of fn(...)".into(),
@@ -7909,6 +8144,15 @@ impl Parser {
                     return Ok(Expr::Float(-text.parse::<f64>().expect("lexed float")));
                 }
             }
+            let twice = self.position > 1 && self.tokens[self.position - 2] == Token::Symbol('-');
+            if twice
+                && matches!(
+                    self.peek(),
+                    None | Some(Token::Newline | Token::Symbol(')'))
+                )
+            {
+                return Err("Zamak has no `--`; write x -= 1 on its own line".into());
+            }
             let operand = self.atom()?;
             let operand = self.power_tail(operand)?;
             return Ok(Expr::Unary('-', Box::new(operand)));
@@ -7920,6 +8164,28 @@ impl Parser {
         }
         if self.peek() == Some(&Token::Symbol('*')) {
             return Err("* unpacks a list only in print(...), [...] and {...}".into());
+        }
+        let before = |back: usize| self.position.checked_sub(back).map(|at| &self.tokens[at]);
+        if self.peek() == Some(&Token::Symbol('|')) {
+            return Err(ARROW.into());
+        }
+        if self.peek() == Some(&Token::Symbol('>')) && before(1) == Some(&Token::Symbol('<')) {
+            return Err("Zamak has no `<>`; write != to compare two values".into());
+        }
+        if self.peek() == Some(&Token::Symbol('+')) {
+            return Err(match before(1) {
+                Some(Token::Symbol('+')) => {
+                    "Zamak has no `++`; write x += 1 on its own line".into()
+                }
+                _ => "a + in front of a value does nothing; leave it out".into(),
+            });
+        }
+        // `a === b`。
+        if self.peek() == Some(&Token::Symbol('='))
+            && before(1) == Some(&Token::Symbol('='))
+            && matches!(before(2), Some(Token::Symbol('=' | '!')))
+        {
+            return Err("Zamak has no `===`; write == or != to compare two values".into());
         }
         if self.peek() == Some(&Token::Symbol('!')) {
             return Err(
@@ -7992,14 +8258,23 @@ impl Parser {
                 }
                 _ => unreachable!("matched above"),
             };
+            let raw = |token: Option<&Token>| {
+                matches!(token, Some(Token::Text(_) | Token::Format(_)))
+                    || matches!(token, Some(Token::Word(word)) if word == "$raw")
+            };
+            if raw(self.peek()) {
+                return Err("two strings stand side by side; put + between them to join them, or a comma to keep them apart".into());
+            }
             // `"a,b".split(",")`、`", ".join(words)`：字面量上调用字符串方法。
             if self.member_follows() {
                 self.take();
                 let method = self.member()?;
                 if !self.symbol('(') {
-                    return Err(format!(
-                        "expected ( after .{method}; a string has methods such as \"a,b\".split(\",\")"
-                    ));
+                    let hint =
+                        crate::python::method("string", "text", &method).unwrap_or_else(|| {
+                            "a string has methods such as \"a,b\".split(\",\")".into()
+                        });
+                    return Err(format!("expected ( after .{method}; {hint}"));
                 }
                 let args = self.arguments()?;
                 return self.after_call(Expr::Chain(Box::new(value), method, args));
@@ -9206,6 +9481,9 @@ impl Parser {
                 "function names must start with a lowercase letter: {name}; uppercase names are for structs and enums"
             ));
         }
+        if let Some(error) = owner.and_then(|_| unused_method(&name)) {
+            return Err(error);
+        }
         // `i64(x)`、`f64(n)` 是内建的数值转换。
         if matches!(name.as_str(), "i64" | "f64") {
             return Err(format!("reserved type name {name}"));
@@ -9351,9 +9629,21 @@ impl Parser {
                 if let Some(ty) = receiver {
                     params.push(("self".to_owned(), ty));
                 } else {
+                    if self.symbol('*') {
+                        return Err(match self.symbol('*') {
+                            true => "a function takes a fixed number of parameters; take a dict instead of **, such as options: &{string: string}",
+                            false => "a function takes a fixed number of parameters; take a list instead of *, such as values: &[i64]",
+                        }
+                        .into());
+                    }
                     let param = self.word()?;
                     if param == "self" {
                         return Err("self can only be the first parameter of a method declared inside a struct or enum".into());
+                    }
+                    if matches!(self.peek(), Some(Token::Symbol(',' | ')' | '='))) {
+                        return Err(format!(
+                            "parameter {param} needs a type, such as {param}: i64"
+                        ));
                     }
                     self.expect(':')?;
                     // `handler: kept fn(i64)`：函数会被保存下来（比如界面的回调），只收不捕获局部变量的
@@ -9417,6 +9707,9 @@ impl Parser {
                 (ty, error)
             }
         } else {
+            if self.peek() == Some(&Token::Symbol('!')) {
+                return Err("an error type goes after ->; write -> !string".into());
+            }
             (Type::Unit, None)
         };
         Ok((params, result, error))
@@ -9878,8 +10171,20 @@ impl Parser {
                         .expr()
                         .map_err(|error| format!("in interpolation {{{source}}}: {error}"))?;
                     if inner.position != count {
+                        let hint = match &inner.tokens[inner.position..count] {
+                            [Token::Symbol('!'), Token::Word(kind)] => {
+                                let value = source.trim_end_matches(kind.as_str());
+                                let value = value.trim_end_matches('!');
+                                format!("; leave out !{kind} and write {{{value}}}")
+                            }
+                            [Token::Symbol('=')] => {
+                                let value = source.trim_end_matches('=');
+                                format!("; write {value}={{{value}}}")
+                            }
+                            _ => String::new(),
+                        };
                         return Err(format!(
-                            "unsupported interpolation {{{source}}}: expected one expression"
+                            "unsupported interpolation {{{source}}}: expected one expression{hint}"
                         ));
                     }
                     self.temps = inner.temps;
@@ -10002,6 +10307,7 @@ impl Parser {
         if self.keyword("pass") {
             return Ok(None);
         }
+        self.foreign(true)?;
         match self.peek() {
             Some(Token::Indent) => {
                 return Err(
@@ -10136,6 +10442,9 @@ impl Parser {
                 return Ok(Some(Instruction::Unpack(names, mutable, value)));
             }
             let annotation = if self.symbol(':') {
+                if self.peek() == Some(&Token::Symbol('=')) {
+                    return Err(format!("Zamak has no `:=`; write let {local} = ..."));
+                }
                 Some(self.ty()?)
             } else {
                 None
@@ -10270,7 +10579,10 @@ impl Parser {
             } else if let Expr::Call(callee, args) = &expr {
                 if matches!(callee.as_str(), "println" | "io.println" | "fmt.println") {
                     print_instruction(callee, args.clone())?
-                } else if result != Type::Unit && last.unwrap_or_else(|| self.at_end()) {
+                } else if result != Type::Unit
+                    && last.unwrap_or_else(|| self.at_end())
+                    && (callee != "print" || self.own.contains(callee))
+                {
                     self.implicit.insert(position);
                     Instruction::Return(Some(expr))
                 } else {
@@ -10430,8 +10742,12 @@ impl Parser {
             let name = self.type_name()?;
             let variant = name.rsplit('.').next().unwrap_or(&name).to_owned();
             if !variant.starts_with(char::is_uppercase) {
+                let hint = match name == "case" {
+                    true => "; leave out case and write only the value, such as 1: or _:",
+                    false => "",
+                };
                 return Err(format!(
-                    "expected an enum variant such as Circle(r), or _, in a match arm; found {name}"
+                    "expected an enum variant such as Circle(r), or _, in a match arm; found {name}{hint}"
                 ));
             }
             let mut bindings = Vec::new();
@@ -10790,6 +11106,11 @@ fn own_functions(tokens: &[Token]) -> BTreeSet<String> {
     names
 }
 
+fn decorator(name: &str) -> String {
+    crate::python::no_word(&format!("@{name}"))
+        .unwrap_or_else(|| format!("unknown decorator @{name}; the only decorator is @wrapping"))
+}
+
 pub fn parse(source: &str) -> Result<Module, String> {
     let (tokens, lines, flat) = lex(source)?;
     let mentions = mentions(&tokens)
@@ -10897,11 +11218,9 @@ pub fn parse(source: &str) -> Result<Module, String> {
             // `@wrapping` 写在 fn 的上一行：这个函数里的算术局部关闭溢出检查。
             let mut wrapping = false;
             while p.symbol('@') {
-                let name = p.word()?;
+                let name = p.type_name()?;
                 if name != "wrapping" {
-                    return Err(format!(
-                        "unknown decorator @{name}; the only decorator is @wrapping"
-                    ));
+                    return Err(decorator(&name));
                 }
                 wrapping = true;
                 p.separator()?;
@@ -11055,6 +11374,11 @@ pub fn parse(source: &str) -> Result<Module, String> {
                 let generics = p.generics()?;
                 p.type_params = generics.clone();
                 p.owner_generics = generics.clone();
+                if p.peek() == Some(&Token::Symbol('(')) {
+                    return Err(format!(
+                        "a struct has no base class; write struct {name}: with one field per line, such as x: i64"
+                    ));
+                }
                 p.colon("struct")?;
                 let mut fields = Vec::new();
                 let mut defaults = Vec::new();
@@ -11082,6 +11406,10 @@ pub fn parse(source: &str) -> Result<Module, String> {
                         p.separator()?;
                         continue;
                     }
+                    if p.symbol('@') {
+                        return Err(decorator(&p.type_name()?));
+                    }
+                    p.foreign(true)?;
                     let field = p.word()?;
                     if !names.insert(field.clone()) {
                         return Err(format!("duplicate field {name}.{field}"));
@@ -11201,6 +11529,11 @@ pub fn parse(source: &str) -> Result<Module, String> {
                             p.expect(',')?;
                         }
                     }
+                    if p.peek() == Some(&Token::Symbol('=')) {
+                        return Err(format!(
+                            "a variant has no number of its own; write {variant} alone, and give each variant a value with match"
+                        ));
+                    }
                     variants.push((variant, first, fields.len() - first));
                     p.separator()?;
                 }
@@ -11306,9 +11639,7 @@ pub fn parse(source: &str) -> Result<Module, String> {
                 p.suspects.clear();
                 (name, function)
             } else {
-                return Err(
-                    "expected use, const, struct, enum, fn or extern fn declaration".into(),
-                );
+                return Err(p.stray());
             };
             if module.structs.contains_key(&name) {
                 return Err(format!("duplicate declaration {name}"));
@@ -11474,17 +11805,28 @@ pub fn field_path(
             ty = item_type(ty).ok_or("this value is not a list or map, so it cannot be indexed")?;
             continue;
         }
-        let structure = structs
+        let (owner, structure) = structs
             .iter()
             .find(|(name, _)| ty == Type::Record(record_id(name)))
-            .ok_or("field access requires a struct")?
-            .1;
+            .ok_or_else(|| {
+                let kind = kind_of(ty);
+                let hint = match kind {
+                    "dict" => Some(format!("write the key in brackets, such as d[\"{field}\"]")),
+                    _ if field == "len" => Some("write len(x)".into()),
+                    kind => crate::python::method(kind, "x", field),
+                };
+                format!(
+                    "type mismatch: {} has no field {field}; {}",
+                    type_text(ty, structs),
+                    hint.unwrap_or_else(|| "only structs have fields".into())
+                )
+            })?;
         let (index, (_, field_ty)) = structure
             .fields
             .iter()
             .enumerate()
             .find(|(_, (name, _))| name == field)
-            .ok_or_else(|| format!("unknown field {field}"))?;
+            .ok_or_else(|| unknown_field(structure, &type_text(ty, structs), owner, field))?;
         indices.push(index);
         ty = *field_ty;
     }
@@ -12040,7 +12382,10 @@ impl<'a> Checker<'a> {
         if let Some((place, replaces)) = change {
             if !by_ref.unwrap_or(self.writable(&root)) {
                 let name = if stepped(path) { &root } else { path };
-                return Err(format!("cannot mutably borrow immutable value {name}"));
+                let hint = self.immutable(&root);
+                return Err(format!(
+                    "cannot mutably borrow immutable value {name}{hint}"
+                ));
             }
             self.writable_path(path)?;
             self.write(place, replaces)?;
@@ -12176,7 +12521,7 @@ impl<'a> Checker<'a> {
             .variants
             .iter()
             .find(|(other, _, _)| other == variant)
-            .ok_or_else(|| format!("unknown variant {variant} of {short}"))?;
+            .ok_or_else(|| unknown_variant(declaration, short, variant))?;
         if pattern.1.len() != *count {
             return Err(format!(
                 "type mismatch: {short}.{variant} has {count} field(s), but the pattern binds {}",
@@ -12218,7 +12563,7 @@ impl<'a> Checker<'a> {
                 None => wildcard = true,
                 Some(variant) => {
                     if !declaration.variants.iter().any(|(v, _, _)| v == variant) {
-                        return Err(format!("unknown variant {variant} of {short}"));
+                        return Err(unknown_variant(declaration, short, variant));
                     }
                     if !seen.insert(variant) {
                         return Err(format!("duplicate match arm {variant}"));
@@ -12279,14 +12624,10 @@ impl<'a> Checker<'a> {
             ));
         }
         let Some(container) = target.container() else {
-            return Err(format!(
-                "type mismatch: {receiver} has no method {method}; methods are only available on lists and maps"
-            ));
+            return Err(only_containers(target, &receiver, method));
         };
-        let (mutable, params, result) = method_signature(target, method).ok_or_else(|| {
-            let supported = supported_methods(container, method);
-            format!("unknown function {receiver}.{method}: {supported}")
-        })?;
+        let (mutable, params, result) = method_signature(target, method)
+            .ok_or_else(|| no_method(container, &receiver, method))?;
         self.ordered_list(container, method)?;
         // `bags[0].items.append(1)` 改的是元素里的字段，同 `AssignIndexField`。
         if mutable && !field.is_empty() {
@@ -12490,13 +12831,8 @@ impl<'a> Checker<'a> {
     /// 调用结果上的方法不存在：列出能用的方法。
     fn chain_error(&self, ty: Type, method: &str) -> String {
         match ty.container() {
-            Some(container) => format!(
-                "unknown function .{method}: {}",
-                supported_methods(container, method)
-            ),
-            None => format!(
-                "type mismatch: this value has no method {method}; methods are only available on lists and maps"
-            ),
+            Some(container) => no_method(container, "", method),
+            None => only_containers(ty, "", method),
         }
     }
     /// 只读使用一个值时它的 owned 类型：`&x`、`&xs[i]` 与借用参数都换成被借用的类型。
@@ -12561,16 +12897,10 @@ impl<'a> Checker<'a> {
         }
         let ty = self.place(path)?.1;
         let Some(container) = ty.container() else {
-            let message = "methods are only available on lists and maps";
-            return Err(format!(
-                "type mismatch: {path} has no method {method}; {message}"
-            ));
+            return Err(only_containers(ty, path, method));
         };
         self.ordered_list(container, method)?;
-        method_signature(ty, method).ok_or_else(|| {
-            let supported = supported_methods(container, method);
-            format!("unknown function {path}.{method}: {supported}")
-        })
+        method_signature(ty, method).ok_or_else(|| no_method(container, path, method))
     }
     /// 列表的 sort、sorted、min、max 用 `<` 比较元素，同 Python；没有顺序的元素说清原因和改法。
     /// 其他容器与方法不用查。
@@ -12606,11 +12936,50 @@ impl<'a> Checker<'a> {
         let binding = self
             .locals
             .get(name)
-            .ok_or_else(|| format!("unknown variable {name}"))?;
+            .ok_or_else(|| self.unknown_variable(name))?;
         if !binding.live && !self.reuse(name) {
             return Err(format!("use after move: {name}"));
         }
         Ok(binding)
+    }
+    /// 改不了的变量该怎么改：借来的参数要写成 `&mut`，借来的循环变量要走 `&mut xs`。普通变量
+    /// 写 `let mut` 就行，由 `zam` 的帮助去说。
+    fn immutable(&self, name: &str) -> String {
+        let Some(binding) = self.locals.get(name) else {
+            return String::new();
+        };
+        if name == "self" {
+            return "; write &mut self in the parameters, so the method can change it".into();
+        }
+        let Some((owned, Some(false))) = binding.ty.borrowable() else {
+            return String::new();
+        };
+        match binding
+            .origin
+            .as_deref()
+            .and_then(|origin| origin.split_once(".["))
+        {
+            Some((list, _)) if list.starts_with('$') => {
+                "; to change the items, put them in a let mut variable first and loop over &mut xs"
+                    .into()
+            }
+            Some((list, _)) => format!("; to change the items, write for {name} in &mut {list}:"),
+            None => {
+                let shown = type_text(owned, self.structs);
+                format!("; it is a shared borrow, so declare the parameter as {name}: &mut {shown} and pass &mut")
+            }
+        }
+    }
+    fn unknown_variable(&self, name: &str) -> String {
+        let unknown = format!("unknown variable {name}");
+        // 方法里直接写了字段名。
+        let field = self.locals.contains_key("self") && self.place(&format!("self.{name}")).is_ok();
+        match field {
+            true => {
+                format!("{unknown}; a method reads its fields through self, so write self.{name}")
+            }
+            false => unknown,
+        }
     }
     /// 构造表达式的类型编号与（实例化后的）声明：泛型结构体与枚举按期望类型或字段推断类型实参。
     fn constructor(
@@ -13093,12 +13462,18 @@ impl<'a> Checker<'a> {
             }
             _ => return Ok(None),
         };
+        let place = match &receiver {
+            Expr::Borrow(path, _) | Expr::Variable(path) => path.clone(),
+            Expr::Field(path, field) => format!("{path}.{field}"),
+            _ => "text".into(),
+        };
         string_method(self.functions, receiver, method, args)
             .map(Some)
             .ok_or_else(|| {
-                format!(
-                    "unknown method .{method} for a string; string methods are the std/string functions, such as s.len(), s.upper(), s.split(\",\") or s.contains(\"x\")"
-                )
+                let hint = crate::python::method("string", &place, method).unwrap_or_else(|| {
+                    "string methods are the std/string functions, such as s.len(), s.upper(), s.split(\",\") or s.contains(\"x\")".into()
+                });
+                format!("unknown method .{method} for a string; {hint}")
             })
     }
     fn ty(&self, expr: &Expr) -> Result<Type, String> {
@@ -13224,7 +13599,7 @@ impl<'a> Checker<'a> {
             },
             Expr::MapLit(entries) => {
                 let Some((key, value)) = entries.first() else {
-                    return Err("type mismatch: an empty map literal needs a type annotation, such as let m: {string: i64} = {}".into());
+                    return Err("type mismatch: an empty map literal needs a type annotation, such as let m: {string: i64} = {}, or let s: {i64} = set() for a set".into());
                 };
                 let elem = |ty| match ty {
                     Type::Int => Some(Elem::Int),
@@ -13472,6 +13847,9 @@ impl<'a> Checker<'a> {
     /// 二元运算两边一个是 i64、一个是 f64 时的报错：没有隐式转换。
     fn mixed(&self, op: &str, left: &Expr, right: &Expr) -> Option<String> {
         let types = (self.ty(left).ok()?, self.ty(right).ok()?);
+        if op == "+" && matches!(types.0, Type::Int | Type::Float) && is_text(types.1) {
+            return Some("type mismatch: + adds two numbers or joins two strings; write f\"{n}{s}\" to join a number and a string".into());
+        }
         if !matches!(types, (Type::Int, Type::Float) | (Type::Float, Type::Int)) {
             return None;
         }
@@ -13499,11 +13877,15 @@ impl<'a> Checker<'a> {
             Expr::Variable(name) if is_text(self.binding(name)?.ty) => Ok(()),
             Expr::Field(_, _) if self.ty(expr)? == Type::Owned => Ok(()),
             Expr::Borrow(_, _) => self.expr(expr, Type::Shared, &mut loans.clone()),
-            Expr::Index(local, index) if self.ty(expr)? == Type::Owned && self.place(local)?.1.container().is_some() => self.expr(
-                &Expr::BorrowIndex(local.clone(), index.clone(), String::new(), false),
-                Type::Shared,
-                &mut loans.clone(),
-            ),
+            Expr::Index(local, index)
+                if self.ty(expr)? == Type::Owned && self.place(local)?.1.container().is_some() =>
+            {
+                self.expr(
+                    &Expr::BorrowIndex(local.clone(), index.clone(), String::new(), false),
+                    Type::Shared,
+                    &mut loans.clone(),
+                )
+            }
             Expr::IndexField(local, index, field) if self.ty(expr)? == Type::Owned => self.expr(
                 &Expr::BorrowIndex(local.clone(), index.clone(), field.clone(), false),
                 Type::Shared,
@@ -13511,8 +13893,7 @@ impl<'a> Checker<'a> {
             ),
             _ if self.ty(expr)? == Type::Owned => self.expr(expr, Type::Owned, loans),
             _ => Err(
-                "type mismatch: expected a string; to join other values, interpolate them as in \"{s}{n}\""
-                    .into(),
+                "type mismatch: expected a string; to join other values, write f\"{s}{n}\"".into(),
             ),
         }
     }
@@ -13752,7 +14133,7 @@ impl<'a> Checker<'a> {
                     .variants
                     .iter()
                     .find(|(other, _, _)| other == variant)
-                    .ok_or_else(|| format!("unknown variant {variant} of {short}"))?;
+                    .ok_or_else(|| unknown_variant(declaration, short, variant))?;
                 if args.len() != *count {
                     return Err(format!(
                         "argument count mismatch for {short}.{variant}: it takes {count} value(s)"
@@ -13807,7 +14188,7 @@ impl<'a> Checker<'a> {
                 }
                 Ok(())
             }
-            Expr::Record(_, fields) => {
+            Expr::Record(name, fields) => {
                 let (id, declaration) = self.constructor(expr, Some(expected))?;
                 if expected != Type::Record(id) {
                     return Err(self.mismatch(Type::Record(id), expected));
@@ -13821,7 +14202,10 @@ impl<'a> Checker<'a> {
                     let ty = declaration
                         .iter()
                         .find(|(n, _)| n == field)
-                        .ok_or_else(|| format!("unknown field {field}"))?
+                        .ok_or_else(|| {
+                            let short = name.rsplit(':').next().unwrap_or(name);
+                            unknown_field(&self.structs[name], short, name, field)
+                        })?
                         .1;
                     self.expr(value, ty, loans)?;
                 }
@@ -13848,7 +14232,10 @@ impl<'a> Checker<'a> {
             }
             Expr::MapLit(entries) => {
                 let Type::Map(key, value) = expected else {
-                    return Err("type mismatch: unexpected map literal".into());
+                    return Err(match self.ty(expr) {
+                        Ok(found) => self.mismatch(found, expected),
+                        Err(error) => error,
+                    });
                 };
                 // 键复制一份放进字典，值移进去。算值的时候键还借着。
                 for (k, v) in entries {
@@ -13869,7 +14256,10 @@ impl<'a> Checker<'a> {
             }
             Expr::Array(values) => {
                 if !matches!(expected, Type::ArrayInt(n) if n == values.len()) {
-                    return Err("array length or element type mismatch".into());
+                    return Err(match self.ty(expr) {
+                        Ok(found @ Type::List(_)) => self.mismatch(found, expected),
+                        _ => "array length or element type mismatch".into(),
+                    });
                 }
                 for value in values {
                     self.expr(value, Type::Int, loans)?;
@@ -14101,7 +14491,7 @@ impl<'a> Checker<'a> {
                     (Type::Float, Type::Int) => Err(format!(
                         "type mismatch: {name} is f64 but i64 is expected; convert with i64({name})"
                     )),
-                    _ => Err("type mismatch".into()),
+                    (found, expected) => Err(self.mismatch(found, expected)),
                 }
             }
             Expr::Unary(op, value) => {
@@ -14113,7 +14503,7 @@ impl<'a> Checker<'a> {
                     '~' => Type::Int,
                     'f' => {
                         if expected != Type::Float {
-                            return Err("type mismatch".into());
+                            return Err(self.mismatch(Type::Float, expected));
                         }
                         return self.expr(value, Type::Int, loans);
                     }
@@ -14123,7 +14513,7 @@ impl<'a> Checker<'a> {
                     return Err("type mismatch: ~ requires an i64 operand".into());
                 }
                 if expected != ty {
-                    return Err("type mismatch".into());
+                    return Err(self.mismatch(ty, expected));
                 }
                 self.expr(value, ty, loans)
             }
@@ -14182,6 +14572,9 @@ impl<'a> Checker<'a> {
                 if matches!(left_ty, Some(Type::Record(_))) && !define.is_empty() {
                     return Err(format!("type mismatch: {op} needs numbers{define}"));
                 }
+                if op == "%" && left_ty == Some(Type::Owned) {
+                    return Err("type mismatch: % needs numbers, but the left side is a string; to put values into a string, write f\"{name}: {count}\"".into());
+                }
                 // `5 - p`：左边不是结构体，右边的结构体没有合适的反射方法（Python 的 __rsub__）。
                 if !matches!(op.as_str(), "==" | "!=")
                     && !matches!(left_ty, Some(Type::Record(_) | Type::RecordRef(..)))
@@ -14209,7 +14602,7 @@ impl<'a> Checker<'a> {
                 };
                 if let (true, Some(ty)) = (matches!(op.as_str(), "==" | "!="), shared) {
                     if expected != Type::Bool {
-                        return Err("type mismatch".into());
+                        return Err(self.mismatch(Type::Bool, expected));
                     }
                     self.read(left, ty, loans)?;
                     return self.read(right, ty, loans);
@@ -14221,7 +14614,7 @@ impl<'a> Checker<'a> {
                         ));
                     }
                     if expected != Type::Int {
-                        return Err("type mismatch".into());
+                        return Err(self.mismatch(Type::Int, expected));
                     }
                     self.expr(left, Type::Int, loans)?;
                     return self.expr(right, Type::Int, loans);
@@ -14246,7 +14639,7 @@ impl<'a> Checker<'a> {
                         (Type::Int, Type::Float) => "type mismatch: this i64 expression is used as f64; convert it with f64(...)".into(),
                         (Type::Float, Type::Int) if op == "/" => "type mismatch: / always gives f64 (as in Python); use // for integer division".into(),
                         (Type::Float, Type::Int) => "type mismatch: this f64 expression is used as i64; convert it with i64(...)".into(),
-                        _ => "type mismatch".into(),
+                        _ => self.mismatch(ty, expected),
                     });
                 }
                 if matches!(op.as_str(), "&&" | "||") {
@@ -14328,7 +14721,10 @@ impl<'a> Checker<'a> {
                     return Err(format!("borrow type mismatch for {name}"));
                 }
                 if requested && !by_ref.unwrap_or(self.writable(&root)) {
-                    return Err(format!("cannot mutably borrow immutable value {name}"));
+                    let hint = self.immutable(&root);
+                    return Err(format!(
+                        "cannot mutably borrow immutable value {name}{hint}"
+                    ));
                 }
                 if requested {
                     self.writable_path(name)?;
@@ -14753,9 +15149,14 @@ impl<'a> Checker<'a> {
     /// 类型对不上时的报错：说出值是什么、这里要什么（借用参数说它借的类型）。
     fn mismatch(&self, found: Type, expected: Type) -> String {
         let wanted = expected.borrowable().map_or(expected, |(owned, _)| owned);
+        let shown = type_text(found, self.structs);
+        // `grid[r, c]`：列表里的列表要一层一层取。
+        let hint = match wanted == Type::Int && shown.starts_with("(i64, ") {
+            true => "; to index a list inside a list, write grid[row][column]",
+            false => "",
+        };
         format!(
-            "type mismatch: this value is {}, but {} is expected",
-            type_text(found, self.structs),
+            "type mismatch: this value is {shown}, but {} is expected{hint}",
             type_text(wanted, self.structs)
         )
     }
@@ -14967,7 +15368,12 @@ impl<'a> Checker<'a> {
         // Nested calls inherit outer loans; their own loans end when they return.
         let mut frame = loans.clone();
         for (arg, (_, ty)) in args.iter().zip(&callee.params) {
-            self.expr(arg, *ty, &mut frame)?;
+            self.expr(arg, *ty, &mut frame).map_err(|error| {
+                match name == "std/json:dumps" && error.contains("Json is expected") {
+                    true => "json.dumps takes a Json value; write json.encode(x)? for a list, dict or struct".into(),
+                    false => error,
+                }
+            })?;
         }
         Ok(())
     }
@@ -15639,14 +16045,8 @@ impl<'a> Checker<'a> {
                 Instruction::AssignField(local, field, expr) => {
                     self.binding(local)?;
                     if !self.writable(local) {
-                        return Err(format!(
-                            "cannot assign immutable value {local}{}",
-                            if self.locals[local].ty.is_reference() {
-                                "; it is a shared borrow, declare the parameter as &mut and pass &mut"
-                            } else {
-                                ""
-                            }
-                        ));
+                        let hint = self.immutable(local);
+                        return Err(format!("cannot assign immutable value {local}{hint}"));
                     }
                     self.write(&format!("{local}.{field}"), true)?;
                     let ty = self.ty(&Expr::Field(local.clone(), field.clone()))?;
@@ -15679,15 +16079,21 @@ impl<'a> Checker<'a> {
                     self.locals.insert(local.clone(), binding);
                 }
                 Instruction::Assign(local, expr) => {
-                    let binding = self
-                        .locals
-                        .get(local)
-                        .ok_or_else(|| format!("unknown variable {local}"))?;
+                    let binding = self.locals.get(local).ok_or_else(|| {
+                        let unknown = self.unknown_variable(local);
+                        match unknown.contains("; ") || local.starts_with('$') {
+                            true => unknown,
+                            false => format!(
+                                "{unknown}; a new variable starts with let, such as let {local} = ..., or let mut {local} = ... if its value changes later"
+                            ),
+                        }
+                    })?;
                     let by_ref = binding.ty.is_reference();
                     if !(binding.mutable
                         || binding.ty.borrowable().is_some_and(|b| b.1 == Some(true)))
                     {
-                        return Err(format!("cannot assign immutable value {local}"));
+                        let hint = self.immutable(local);
+                        return Err(format!("cannot assign immutable value {local}{hint}"));
                     }
                     // 通过 `&mut` 参数赋值时写的是被借用的值。
                     let ty = if by_ref {

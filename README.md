@@ -238,7 +238,7 @@ error[ZM301]: use after move: names
   |
 8 |     println(names)
   |     ^^^^^^^^^^^^^^
-  = help: borrow the value or move it only after the last use
+  = help: to use a value again, write copy(x) where it was moved, or take it as a borrow, such as fn show(xs: &[i64])
 ```
 
 `zam check --json` reports the same thing as one line of JSON, always in English, which is what an agent reads. On a system set to Chinese the text diagnostic is Chinese; set `ZAMAK_LANG` to `en` or `zh` to choose.

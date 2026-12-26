@@ -1,3 +1,6 @@
+mod common;
+
+use common::Case;
 use std::{fs, process::Command};
 
 #[test]
@@ -888,30 +891,115 @@ fn errors_inside_generic_copies_point_at_the_users_call() {
     fs::remove_dir_all(root).unwrap();
 }
 
+/// 别的语言的写法、报错里的建议、照着建议改好的写法。改好的要能通过检查：建议不能把人带进另一条报错。
+const FOREIGN: &[(&str, &str, &str)] = &[
+    // 关键字与顶层
+    ("def add(a, b): return a + b\nfn main(): pass", "write fn, with a type for each parameter", "fn add(a: i64, b: i64) -> i64: a + b\nfn main(): pass"),
+    ("class Point:\n    x: i64\nfn main(): pass", "write struct Point:", "struct Point:\n    x: i64\nfn main(): pass"),
+    ("let f = lambda x: x + 1", "write fn(x): x + 1", "let xs = [3, 1]\nprint(sorted(xs, key=fn(x): x + 1))"),
+    ("let f = (x) => x + 1", "written fn(x): x + 1", "print(sorted([3, 1], key=fn(x): x + 1))"),
+    ("try:\n    print(1)\nexcept:\n    print(2)", "put catch after the call", "let n = int(\"5\") catch e: 0"),
+    ("raise ValueError(\"x\")", "write fail \"message\"", "fn load() -> i64!string: fail \"message\"\nfn main(): pass"),
+    ("with open(\"f\") as f:\n    print(f.read())", "gives the text of a file", "print(fs.read(\"f\") catch e: \"\")"),
+    ("NAME = \"x\"\nfn main(): print(NAME)", "write const NAME = ...", "const NAME = \"x\"\nfn main(): print(NAME)"),
+    ("fn main(): pass\nif __name__ == \"__main__\":\n    main()", "delete this line", "fn main(): pass"),
+    ("var x = 5", "write let x = 5", "let x = 5"),
+    ("x = 5", "a new variable starts with let", "let x = 5"),
+    ("x := 5", "write let x = ...", "let x = 5"),
+    ("int x = 5", "declare a variable with let x = ...", "let x = 5"),
+    ("let mut n = 0\nn++", "write x += 1 on its own line", "let mut n = 0\nn += 1"),
+    ("print(1); print(2)", "put each statement on its own line", "print(1)\nprint(2)"),
+    ("let n = true ? 1 : 2", "write a if test else b", "let n = 1 if true else 2"),
+    ("print(1 === 1)", "write == or !=", "print(1 == 1)"),
+    ("match 1:\n    case 1: print(1)\n    case _: print(2)", "leave out case", "match 1:\n    1: print(1)\n    _: print(2)"),
+    // 声明
+    ("fn show(x): print(x)\nfn main(): show(1)", "parameter x needs a type", "fn show(x: i64): print(x)\nfn main(): show(1)"),
+    ("fn total(*xs): pass\nfn main(): pass", "such as values: &[i64]", "fn total(values: &[i64]): pass\nfn main(): pass"),
+    ("fn main()!string: pass", "write -> !string", "fn main() -> !string: pass"),
+    ("struct P:\n    n: i64\n    @staticmethod\n    fn make() -> P: P(1)\nfn main(): print(P.make())", "leave this line out", "struct P:\n    n: i64\n    fn make() -> P: P(1)\nfn main(): print(P.make())"),
+    ("struct P:\n    n: i64\n    fn __init__(self, n: i64): self.n = n\nfn main(): print(P(1))", "Point(1, 2) fills the fields in order", "struct P:\n    n: i64\nfn main(): print(P(1))"),
+    ("struct P:\n    n: i64\n    fn __repr__(&self) -> string: \"p\"\nfn main(): print(P(1))", "name it __str__", "struct P:\n    n: i64\n    fn __str__(&self) -> string: \"p\"\nfn main(): print(P(1))"),
+    ("struct Q(P):\n    n: i64\nfn main(): pass", "a struct has no base class", "struct Q:\n    n: i64\nfn main(): pass"),
+    ("enum Color:\n    Red = 1\nfn main(): pass", "write Red alone", "enum Color:\n    Red\nfn main(): pass"),
+    // 类型
+    ("let xs: list[int] = []", "Zamak writes it as [i64]", "let xs: [i64] = []"),
+    ("let d: Dict[str, List[float]] = {}", "Zamak writes it as {string: [f64]}", "let d: {string: [f64]} = {}"),
+    ("let n: Optional[int] = None", "Zamak writes it as i64 | None", "let n: i64 | None = None"),
+    ("let xs: Vec<i64> = []", "Zamak writes it as [i64]", "let xs: [i64] = []"),
+    ("fn run(f: Callable[[int], str]): pass\nfn main(): pass", "Zamak writes it as fn(i64) -> string", "fn run(f: fn(i64) -> string): pass\nfn main(): pass"),
+    ("let line = None", "such as let x: i64 | None = None", "let x: i64 | None = None"),
+    ("let xs = [1, None]", "declare the type as i64 | None", "let xs: [i64 | None] = [1, None]"),
+    // 函数、方法与字段
+    ("print(sqrt(2.0))", "such as math.sqrt(...)", "print(math.sqrt(2.0))"),
+    ("let c = Counter([\"a\"])", "count with a dict", "let mut counts: {string: i64} = {}\ncounts[\"a\"] = counts.get(\"a\", 0) + 1"),
+    ("let text = open(\"f\")", "gives the text of a file", "let text = fs.read(\"f\") catch e: \"\""),
+    ("console.log(1)", "write print(x)", "print(1)"),
+    ("let s = \"{}\".format(3)", "write the values inside an f-string", "let s = f\"{3}\""),
+    ("let s = \"%d\" % 3", "to put values into a string, write f", "let s = f\"{3}\""),
+    ("let s = \"n: \" + 3", "write f\"{s}{n}\"", "let s = f\"n: {3}\""),
+    ("print(f\"{1!r}\")", "leave out !r and write {1}", "print(f\"{1}\")"),
+    ("let xs = [1]\nprint(xs.length)", "write len(x)", "let xs = [1]\nprint(len(xs))"),
+    ("let xs = [1]\nprint(xs.map(fn(x): x + 1))", "write [f(x) for x in xs]", "let xs = [1]\nprint([x + 1 for x in xs])"),
+    ("let d = {\"a\": 1}\nprint(d.a)", "write the key in brackets, such as d[\"a\"]", "let d = {\"a\": 1}\nprint(d[\"a\"])"),
+    ("let g = [[1, 2]]\nprint(g[0, 1])", "write grid[row][column]", "let g = [[1, 2]]\nprint(g[0][1])"),
+    ("fn main() -> !string: print(json.dumps([1])?)", "write json.encode(x)?", "fn main() -> !string: print(json.encode([1])?)"),
+    ("struct P:\n    n: i64\n    fn show(&self): print(n)\nfn main(): P(1).show()", "write self.n", "struct P:\n    n: i64\n    fn show(&self): print(self.n)\nfn main(): P(1).show()"),
+    ("struct P:\n    n: i64\n    fn up(self): self.n = 2\nfn main(): pass", "write &mut self in the parameters", "struct P:\n    n: i64\n    fn up(&mut self): self.n = 2\nfn main(): pass"),
+    ("fn add(xs: &[i64]): xs.append(1)\nfn main(): pass", "declare the parameter as xs: &mut [i64]", "fn add(xs: &mut [i64]): xs.append(1)\nfn main(): pass"),
+];
+
+/// 从 Python、Rust、JavaScript 带来的写法：报错给出 Zamak 的写法，中文报错也有翻译。
 #[test]
-fn python_habits_get_the_zamak_spelling() {
-    // 常见的 Python 写法：报错末尾给出 Zamak 的写法，记号按源码样子显示。
-    let path = std::env::temp_dir().join(format!("zam-python-{}.zm", std::process::id()));
-    for (line, hint) in [
-        ("let line = None", "Option.None"),
-        ("let t = s + n", "interpolate them"),
-    ] {
-        let source = format!(
-            "fn main():\n    let mut xs: [i64] = [1, 2]\n    let s = \"abc\"\n    let n = 7\n    {line}\n"
-        );
-        fs::write(&path, &source).unwrap();
+fn foreign_spellings_name_a_fix_that_works() {
+    let path = std::env::temp_dir().join(format!("zam-foreign-{}.zm", std::process::id()));
+    let check = |source: &str, language: &str| {
+        let source = match source.contains("fn main()") {
+            true => format!("{source}\n"),
+            false => format!("fn main():\n    {}\n", source.replace('\n', "\n    ")),
+        };
+        fs::write(&path, source).unwrap();
         let output = Command::new(env!("CARGO_BIN_EXE_zam"))
             .arg("check")
             .arg(&path)
-            .env("ZAMAK_LANG", "en")
+            .env("ZAMAK_LANG", language)
             .output()
             .unwrap();
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        assert!(!output.status.success(), "accepted {line}");
-        assert!(stderr.contains(hint), "{line}: {stderr}");
-        assert!(!stderr.contains("Some("), "{line}: {stderr}");
+        let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
+        (output.status.success(), stderr)
+    };
+    for (wrong, hint, right) in FOREIGN {
+        let (accepted, stderr) = check(wrong, "en");
+        assert!(!accepted, "accepted {wrong}");
+        assert!(stderr.contains(hint), "{wrong}\n{stderr}");
+        assert!(!stderr.contains("ZM999"), "{wrong}\n{stderr}");
+        let (_, translated) = check(wrong, "zh");
+        assert!(!translated.contains(hint), "{wrong}\n{translated}");
+        let (accepted, stderr) = check(right, "en");
+        assert!(accepted, "{right}\n{stderr}");
     }
     let _ = fs::remove_file(path);
+}
+
+/// Python 会替你调用、Zamak 用不上的方法名：说出来，不能悄悄没有作用。
+#[test]
+fn methods_that_nothing_calls_are_rejected() {
+    let case = Case::new("diagnostics", "methods");
+    for name in [
+        "__iter__",
+        "__getitem__",
+        "__hash__",
+        "__enter__",
+        "__call__",
+    ] {
+        let output = case.run(&format!(
+            "struct P:\n    n: i64\n    fn {name}(&self) -> i64: self.n\nfn main(): print(P(1))\n"
+        ));
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            stderr.contains(&format!("Zamak has no `{name}`")),
+            "{stderr}"
+        );
+    }
 }
 
 #[test]

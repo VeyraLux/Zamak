@@ -9,6 +9,7 @@ and this file is the source for the text of each GitHub release.
 
 ### Breaking changes
 
+- **A struct method with a double-underscore name that nothing calls is an error**, such as `__iter__`, `__hash__`, or `__repr__`. It used to compile and have no effect. Name it `__str__` if it decides how the value prints, or give it an ordinary name and call it yourself.
 - **Values are worked out in Python's order.** `xs[f()] = g()` calls `g` first and then `f`, `area(height=f(), width=g())` calls them as written, `print(xs, xs.pop())` works out both values before it writes, and `x in [a, f()]` always calls `f`. They used to run in another order, so a program whose calls depend on each other could give a different result from Python: `xs[len(xs) - 1] = xs.pop()` stopped with `list index out of bounds`. About 1,300 random programs now print the same as under CPython 3.13. See `examples/values/order.zm`.
 - **A power that has no `f64` result stops the program**, as in Python, instead of giving `inf` or `nan`: `0.0 ** -1.0`, `1e200 ** 2`, and `(-8.0) ** 0.5`, which is a complex number in Python.
 - **An `Option` prints as the value inside or `None`**, as in Python: `print(d.get("a"))` shows `1` or `None`, and a list shows `[1, None]`. They used to print as `Option.Some(1)` and `Option.None`. The outer layer of a nested `Option` still shows, as in `Option.Some(None)`.
@@ -33,6 +34,7 @@ and this file is the source for the text of each GitHub release.
 
 ### New
 
+- **Errors show the Zamak spelling for code written the way of another language.** `x: Dict[str, List[int]]` answers `Zamak writes it as {string: [i64]}`, `lambda x: x + 1` answers `write fn(x): x + 1`, and `xs.map(f)`, `open(path)`, `"%d" % n`, `x := 5`, `raise`, `class`, `println!`, and about 250 other names each say what to write. An unknown field or enum variant lists the ones that exist, and changing a borrowed parameter shows the declaration that allows it. In `zam check --json`, `suggestion` now holds the fix for these errors too.
 - **`len(x)` and `v in x` call a struct's `__len__` and `__contains__`**, as in Python. They used to look only for methods named `len` and `contains`, which still work.
 - **Arguments can use the value that the call changes**, as in `stack.push(stack.pop() + stack.pop())` and `grow(&mut xs, len(xs))`. The compiler works out the arguments first; it used to report a borrow conflict. A function that changes an outer variable can be called more than once in a statement, as in `bump() + bump()`.
 - `x in range(n)`, `x in range(a, b, step)`, and `not in` test a number without building a list.
@@ -518,6 +520,7 @@ this preview.
 
 ### 不兼容
 
+- **结构体里没有东西会调用的双下划线方法会报错**，例如 `__iter__`、`__hash__`、`__repr__`。以前能编译，但不起作用。决定显示内容的方法叫 `__str__`；其他的换个普通名字，自己调用。
 - **求值的先后同 Python。** `xs[f()] = g()` 先调用 `g` 再调用 `f`；`area(height=f(), width=g())` 按书写的顺序调用；`print(xs, xs.pop())` 求完两个值才打印；`x in [a, f()]` 一定会调用 `f`。以前的先后不一样，几个调用互相影响时，结果就可能和 Python 不同：`xs[len(xs) - 1] = xs.pop()` 会停在 `列表下标越界`。约 1300 段随机程序的输出现在和 CPython 3.13 一致。见 `examples/values/order.zm`。
 - **乘方的结果不是 `f64` 时程序停下**，同 Python，不再给出 `inf` 或 `nan`：`0.0 ** -1.0`、`1e200 ** 2`，以及 `(-8.0) ** 0.5`（在 Python 里是复数）。
 - **`Option` 打印成里面的值或者 `None`**，同 Python：`print(d.get("a"))` 显示 `1` 或 `None`，列表显示 `[1, None]`。以前显示 `Option.Some(1)` 和 `Option.None`。嵌套的 `Option` 仍然显示外面那层，例如 `Option.Some(None)`。
@@ -542,6 +545,7 @@ this preview.
 
 ### 新增
 
+- **按别的语言的习惯写代码时，报错给出 Zamak 的写法。** `x: Dict[str, List[int]]` 会得到“Zamak 写成 {string: [i64]}”，`lambda x: x + 1` 会得到“写 fn(x): x + 1”，`xs.map(f)`、`open(path)`、`"%d" % n`、`x := 5`、`raise`、`class`、`println!` 等约 250 个名字也各有对应的改法。字段或枚举变体写错时列出有哪些，修改借来的参数时给出允许修改的声明。`zam check --json` 的 `suggestion` 现在也包含这些改法。
 - **`len(x)`、`v in x` 会调用结构体的 `__len__`、`__contains__`**，同 Python。以前只认叫 `len`、`contains` 的方法，这两个名字仍然能用。
 - **实参可以用到这次调用要改的值**，例如 `stack.push(stack.pop() + stack.pop())`、`grow(&mut xs, len(xs))`。编译器先把实参求好；以前会报借用冲突。会改外面变量的函数也能在一条语句里调用几次，例如 `bump() + bump()`。
 - `x in range(n)`、`x in range(a, b, step)` 和 `not in` 判断一个数在不在范围里，不建列表。

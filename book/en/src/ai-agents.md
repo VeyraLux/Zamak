@@ -31,7 +31,7 @@ The files tell the agent to work in small, checked steps:
 This loop suits agents because `zam check` takes a fraction of a second and needs no C compiler, and because each diagnostic says exactly what to change:
 
 ```json
-{"file":"main.zm","line":5,"column":5,"function":"main:main","code":"ZM301","category":"ownership","message":"use after move: names","suggestion":"borrow the value or move it only after the last use"}
+{"file":"main.zm","line":5,"column":5,"function":"main:main","code":"ZM301","category":"ownership","message":"use after move: names","suggestion":"to use a value again, write copy(x) where it was moved, or take it as a borrow, such as fn show(xs: &[i64])"}
 ```
 
 - `code` identifies the kind of error and never changes meaning.

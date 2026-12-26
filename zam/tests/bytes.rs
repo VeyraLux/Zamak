@@ -77,7 +77,7 @@ fn bytes_misuse_is_rejected_with_a_clear_message() {
         ),
         (
             "fn main():\n    let b = b\"a\"\n    println(b.upper())\n",
-            "bytes support len, push",
+            "turn the bytes into a string first with b.decode()?",
         ),
         (
             "fn main():\n    let b = b\"a\"\n    let s: string = b\n",

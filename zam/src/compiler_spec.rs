@@ -155,9 +155,12 @@ pub fn parse(text: &str) -> Result<Spec, String> {
     if let Some(&c) = chars.get(at) {
         if c.is_ascii_alphabetic() || c == '%' {
             if !"dxXobfFeEgG%s".contains(c) {
-                return Err(format!(
-                    "unsupported format type {c:?}; use d, x, X, o or b for integers, f, e, g or % for f64, or s for strings"
-                ));
+                return Err(match c {
+                    'c' => "unsupported format type 'c'; write {chr(n)} for a character".into(),
+                    _ => format!(
+                        "unsupported format type {c:?}; use d, x, X, o or b for integers, f, e, g or % for f64, or s for strings"
+                    ),
+                });
             }
             spec.kind = Some(c);
             at += 1;
@@ -165,6 +168,14 @@ pub fn parse(text: &str) -> Result<Spec, String> {
     }
     if at != chars.len() {
         let rest: String = chars[at..].iter().collect();
+        if let Some(width) = rest
+            .strip_prefix('{')
+            .and_then(|rest| rest.split('}').next())
+        {
+            return Err(format!(
+                "unsupported format {rest:?}; for a width in a variable, write {{str(x).rjust({width})}} or {{str(x).ljust({width})}}"
+            ));
+        }
         return Err(format!(
             "unsupported format {rest:?}; write a width such as {{x:5}}, an alignment such as {{x:>5}}, or decimals such as {{x:.2f}}"
         ));
@@ -236,11 +247,14 @@ pub fn check(text: &str, ty: Type) -> Result<Spec, String> {
             )
         }
         _ => {
-            if spec.precision.is_some() {
-                return Err(
-                    "only an f64 takes decimals in a format, such as {x:.2f}; drop the precision for other values"
+            if let Some(p) = spec.precision {
+                return Err(match ty {
+                    Type::Owned | Type::Shared => format!(
+                        "only an f64 takes decimals in a format, such as {{x:.2f}}; cut a string with a slice, such as {{s[:{p}]}}"
+                    ),
+                    _ => "only an f64 takes decimals in a format, such as {x:.2f}; drop the precision for other values"
                         .into(),
-                );
+                });
             }
             if let Some(kind) = spec.kind.filter(|&k| k != 's') {
                 return Err(format!(

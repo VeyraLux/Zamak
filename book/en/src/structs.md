@@ -200,6 +200,8 @@ True
 | `len(x)`, `v in x` | `__len__`, `__contains__` |
 | `if x:`, `not x`, `x or y` | `__bool__`, or `__len__` when there's no `__bool__` |
 
+Any other name with double underscores, such as `__iter__` or `__repr__`, is an error, because nothing would call it.
+
 A struct without `__eq__` compares field by field, and one without `__str__` prints its fields. `in`, `count`, and `==` on lists, tuples, and maps use `__eq__` too, and `sorted` uses `__lt__`.
 
 When the left operand has no method that takes the right one, the operator asks the right operand, as Python does: `3.0 * v` calls `v.__rmul__(3.0)`. The other reflected methods are `__radd__`, `__rsub__`, `__rtruediv__`, `__rfloordiv__`, and `__rmod__`. A comparison asks the mirrored question, so `0.5 < v` calls `v.__gt__(0.5)`.

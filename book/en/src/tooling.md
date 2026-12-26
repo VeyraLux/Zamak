@@ -41,7 +41,7 @@ error[ZM301]: use after move: names
   |
 5 |     println(names)
   |     ^^^^^^^^^^^^^^
-  = help: borrow the value or move it only after the last use
+  = help: to use a value again, write copy(x) where it was moved, or take it as a borrow, such as fn show(xs: &[i64])
 ```
 
 - The code, such as `ZM301`, never changes meaning, so you can search for it. [Appendix D](appendix-diagnostics.md) lists the codes.
@@ -58,7 +58,7 @@ zam check --json main.zm
 ```
 
 ```json
-{"command":"check","ok":false,"diagnostics":[{"file":"main.zm","line":5,"column":5,"function":"main:main","code":"ZM301","category":"ownership","message":"use after move: names","suggestion":"borrow the value or move it only after the last use"}]}
+{"command":"check","ok":false,"diagnostics":[{"file":"main.zm","line":5,"column":5,"function":"main:main","code":"ZM301","category":"ownership","message":"use after move: names","suggestion":"to use a value again, write copy(x) where it was moved, or take it as a borrow, such as fn show(xs: &[i64])"}]}
 ```
 
 `zam build --json` reports build errors the same way. The JSON is always in English, whatever the system language, so tools can rely on the text.

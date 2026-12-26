@@ -1439,7 +1439,7 @@ fn equality_infers_constructors_and_generic_function_values() {
         "True\nFalse\nTrue\nTrue\nFalse\nTrue\n"
     );
     let output = case.run("fn main():\n    println(Option.None == Option.None)\n");
-    assert!(String::from_utf8_lossy(&output.stderr).contains("cannot infer T for Option"));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("cannot infer the type of None"));
 
     // 泛型函数按期望的函数类型生成副本，当实参、绑定、列表元素都行。
     let source = "fn identity[T](x: T) -> T: x\n\nfn largest[T](items: &[T]) -> T:\n    let mut best = items[0]\n    for item in items:\n        if item > best: best = item\n    best\n\nfn apply(f: fn(i64) -> i64, x: i64) -> i64: f(x)\n\nfn pick(lists: &[[i64]], f: fn(&[i64]) -> i64) -> [i64]:\n    let mut out: [i64] = []\n    for list in lists:\n        out.push(f(list))\n    out\n\nfn main():\n    println(apply(identity, 7))\n    let f: fn(string) -> string = identity\n    println(f(\"hi\"))\n    let grid: [[i64]] = [[1, 9], [4, 2]]\n    println(pick(&grid, largest))\n    let steps: [fn(f64) -> f64] = [identity]\n    println(steps.len())\n";

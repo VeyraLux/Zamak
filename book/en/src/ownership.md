@@ -40,7 +40,7 @@ error[ZM301]: use after move: names
   |
 5 |     println(names)
   |     ^^^^^^^^^^^^^^
-  = help: borrow the value or move it only after the last use
+  = help: to use a value again, write copy(x) where it was moved, or take it as a borrow, such as fn show(xs: &[i64])
 ```
 
 Moving is cheap: it copies a pointer, not the elements. And because only one variable owns the list, Zamak knows exactly when to free it.
@@ -93,7 +93,7 @@ error[ZM301]: use after move: numbers
   |
 7 |     println(numbers)
   |     ^^^^^^^^^^^^^^^^
-  = help: borrow the value or move it only after the last use
+  = help: to use a value again, write copy(x) where it was moved, or take it as a borrow, such as fn show(xs: &[i64])
 ```
 
 Most functions only need to look at their argument, so they take a borrow instead: `items: &[i64]`. With a borrow, the caller keeps ownership. The next chapter, [Borrowing](borrowing.md), covers this in detail. Take ownership only when the function keeps the value, for example by storing it in a struct it returns.

@@ -176,7 +176,9 @@ Zamak 是静态类型、编译到原生可执行文件的小语言，支持 Wind
 
 ## 常见诊断（照文本改代码）
 
-- Python 习惯写法在报错末尾带 Zamak 写法：未知函数/变量（`len`、`range`、`str`、`int`、`float`、`sum`、`sorted`、`input`、`True`/`False`/`None`、`self`）由 `main.rs::with_python_hint` 补；语法位置（`x in s`、`a if c else b`、`xs[1:]`、`f"..."`、`**`、括号里的 `//`）由解析器 `python_hint` / `python_hint_before` 与 `lex` 补；记号在报错里经 `compiler::shown` 按源码样子显示。
+- 别的语言的写法（Python、Rust、JS）在报错的分号后面给出能照抄的 Zamak 写法。大多数写在 `python.rs` 的表里，一行一条，中英文并排，加一条只改表：`WORDS`（开头的词：`def`、`lambda`、`@property`、`__init__`，整句是 ``Zamak has no `词`; 建议``）、`FUNCTIONS`（没有的函数；标准库里有同名函数时自动说 `math.sqrt(...)`）、`NAMES`（`null`、`this`）、`TYPES`/`SAME`（类型名）、`METHODS`（按接收者的种类分，`%` 是接收者）、`MODULES`。`python::tests` 检查建议里提到的 `模块.函数` 真的存在，`tests/diagnostics.rs` 的 `FOREIGN` 表检查“错的写法 → 建议 → 改好的写法能编译”，新加的建议在那里补一行。
+- 接到表上的地方：语句和值的开头是 `Parser::foreign`（后面跟着不能接在变量后面的记号才算，所以叫 `loop`、`type` 的变量照样能用），顶层是 `Parser::stray`，两条语句之间是 `Parser::separator`；类型是 `Parser::known_type` 先报 `unknown type 名字`，`Parser::ty` 再用 `python::zamak_type` 把整个类型换写（`Dict[str, List[int]]` → `{string: [i64]}`），一层层往外都换，最后说的是最外面那个；方法是 `no_method`/`only_containers`；函数和变量名在 `main.rs::with_python_hint` 接上。双下划线方法里用不上的由 `unused_method` 报错。
+- 报错自己写了改法（有 `; `）时 `classify` 不再加笼统的 help；`--json` 的 `suggestion` 这时取分号后面那段，所以每条能改的报错都有 `suggestion`。语法位置（`xs[1:]`、`**`、括号里的 `//`）的提示仍在解析器 `python_hint`/`python_hint_before` 与 `lex`；记号在报错里经 `compiler::shown` 按源码样子显示。
 
 - `fallible call f must be handled with ?` → 调用处漏了 `?` 或 `catch`。
 - `? cannot propagate the error of f from this function` → 当前函数签名缺少 `!E`，或错误类型不同。

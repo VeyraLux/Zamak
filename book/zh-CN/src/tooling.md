@@ -58,7 +58,7 @@ zam check --json main.zm
 ```
 
 ```json
-{"command":"check","ok":false,"diagnostics":[{"file":"main.zm","line":5,"column":5,"function":"main:main","code":"ZM301","category":"ownership","message":"use after move: names","suggestion":"borrow the value or move it only after the last use"}]}
+{"command":"check","ok":false,"diagnostics":[{"file":"main.zm","line":5,"column":5,"function":"main:main","code":"ZM301","category":"ownership","message":"use after move: names","suggestion":"to use a value again, write copy(x) where it was moved, or take it as a borrow, such as fn show(xs: &[i64])"}]}
 ```
 
 `zam build --json` 以同样的方式报告构建错误。不论系统语言是什么，JSON 始终是英文，工具可以放心依赖其中的文字。

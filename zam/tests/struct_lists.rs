@@ -94,7 +94,7 @@ fn checker_rejects_struct_list_misuse() {
         ("let p = items[0]\n    items.clear()", "borrow conflict"),
         (
             "for it in &items:\n        it.qty = 1",
-            "cannot assign immutable value it; it is a shared borrow",
+            "cannot assign immutable value it; to change the items, write for it in &mut items:",
         ),
         (
             "for it in &items:\n        items.push(Item(name: \"x\", qty: 1))",
