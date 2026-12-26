@@ -114,3 +114,21 @@ fn main():
     let source = "struct V:\n    x: f64\n\n    fn scale(&self, k: f64) -> f64:\n        self.x * k\n\n    fn scale(&self, k: i64) -> f64:\n        self.x\nfn main():\n    println(V(x: 1.0).scale(2.0))\n";
     rejected(&case.run(source), "duplicate method", source);
 }
+
+/// `len(x)`、`v in x` 调用结构体的 `__len__`、`__contains__`，同 Python；自己取名 `len`、`contains` 也行。
+#[test]
+fn len_and_in_call_the_structs_methods() {
+    let case = Case::new("operators", "containers");
+    for (len, contains) in [("__len__", "__contains__"), ("len", "contains")] {
+        let output = case.run(&format!(
+            "struct Bag:\n    items: [i64]\n    fn {len}(&self) -> i64: len(self.items)\n    fn {contains}(&self, item: i64) -> bool: item in self.items\nfn main():\n    let bag = Bag([1, 2, 3])\n    print(len(bag), 2 in bag, 9 in bag, 9 not in bag)\n"
+        ));
+        // 与 CPython 3.13 对同一段程序的输出相同。
+        assert_eq!(
+            String::from_utf8_lossy(&output.stdout),
+            "3 True False True\n",
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+}

@@ -482,8 +482,15 @@ pub fn record_method_explicit<'f>(
     let template = instance_of(id).map(|(template, _, _)| template);
     let owner = template.as_ref().unwrap_or(owner);
     let owner_generics = structs.get(owner).map_or(0, |s| s.generics.len());
-    // 改写过的列表方法名对结构体来说还是原来的名字。
-    let method = if method == "$pop_at" { "pop" } else { method };
+    let defined = |method: &str| functions.contains_key(&format!("{owner}.{method}"));
+    let method = match method {
+        // 改写过的列表方法名对结构体来说还是原来的名字。
+        "$pop_at" => "pop",
+        // `len(x)`、`v in x` 也认 Python 的方法名。
+        "len" if !defined("len") && defined("__len__") => "__len__",
+        "contains" if !defined("contains") && defined("__contains__") => "__contains__",
+        method => method,
+    };
     let name = format!("{owner}.{method}");
     let short = owner.rsplit(':').next().unwrap_or(owner);
     // 方法自己有类型参数（`fn add[C: Control](&self, child: &C)`）时，接收者不是泛型实例也要生成副本。

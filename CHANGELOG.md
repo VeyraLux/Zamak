@@ -33,6 +33,7 @@ and this file is the source for the text of each GitHub release.
 
 ### New
 
+- **`len(x)` and `v in x` call a struct's `__len__` and `__contains__`**, as in Python. They used to look only for methods named `len` and `contains`, which still work.
 - **Arguments can use the value that the call changes**, as in `stack.push(stack.pop() + stack.pop())` and `grow(&mut xs, len(xs))`. The compiler works out the arguments first; it used to report a borrow conflict. A function that changes an outer variable can be called more than once in a statement, as in `bump() + bump()`.
 - `x in range(n)`, `x in range(a, b, step)`, and `not in` test a number without building a list.
 - The index of a compound assignment can call functions, as in `grid[next_row()][0] += 1`. It's worked out once.
@@ -541,6 +542,7 @@ this preview.
 
 ### 新增
 
+- **`len(x)`、`v in x` 会调用结构体的 `__len__`、`__contains__`**，同 Python。以前只认叫 `len`、`contains` 的方法，这两个名字仍然能用。
 - **实参可以用到这次调用要改的值**，例如 `stack.push(stack.pop() + stack.pop())`、`grow(&mut xs, len(xs))`。编译器先把实参求好；以前会报借用冲突。会改外面变量的函数也能在一条语句里调用几次，例如 `bump() + bump()`。
 - `x in range(n)`、`x in range(a, b, step)` 和 `not in` 判断一个数在不在范围里，不建列表。
 - 复合赋值的下标可以调用函数，例如 `grid[next_row()][0] += 1`，只求一次。
