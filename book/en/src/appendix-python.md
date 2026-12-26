@@ -24,6 +24,16 @@ Zamak keeps Python's names and rules wherever it can. This appendix lists what s
 - `True` and `False` are the boolean values; `true` and `false` work too.
 - Values print as they do in Python: `True`, `['a', 'b']`, `{'n': 1}`, `(1,)`, and `Point(x=1, y=2)` for a struct, as for a dataclass.
 
+## Where the result still differs
+
+We run 587 kinds of expressions in Zamak and in CPython 3.13 and compare what they print. These compile and print something else:
+
+- **Text outside ASCII.** `upper`, `lower`, `title`, and the other case methods change only ASCII letters, so `"é".upper()` is `"é"`. `isdigit`, `isalpha`, `islower`, and similar tests are exact only for ASCII text: `"²".isdigit()` is `False`.
+- **Ranges print as lists.** `print(range(3))` prints `[0, 1, 2]`.
+- **A list has one type of item**, so a whole number in a list of decimals is a decimal: `print([1.0, 2])` prints `[1.0, 2.0]`. The `sum` of an empty `[f64]` is `0.0`. A `sum` over both kinds of numbers can differ in the last digit: `sum([0.1, 7, 0.8, 7])` is `14.9`, and Python gives `14.899999999999999`.
+
+Integers have 64 bits. A result that doesn't fit stops the program.
+
 ## Written differently
 
 | Python | Zamak | Why |
