@@ -312,6 +312,12 @@ fn constants_fold_and_inline() {
     .unwrap();
     let output = run_project("use config\nfn main():\n    for t in config.TAGS:\n        println(t)\n    println(config.TAGS[1])\n");
     assert_eq!(stdout(&output), "a\nb\nb\n");
+    // 字符串常量同样能取下标、切片、调方法和遍历，结果和 Python 一样。
+    let output = run_project("use config\nconst WORD = \"héllo\"\nfn main():\n    let at = 1\n    print(WORD[0], WORD[-1], WORD[at], WORD[1:3], WORD[::-1], WORD[0].upper())\n    print(config.NAME.upper(), WORD.split(\"l\"), WORD.find(\"o\"), WORD.title()[0])\n    for c in WORD: print(c, end=\".\")\n    for i, c in enumerate(config.NAME): print(i, c, end=\" \")\n    print(config.NAME[0], config.NAME.replace(\"z\", \"Z\"), [c for c in config.NAME])\n");
+    assert_eq!(
+        stdout(&output),
+        "h o é él olléh H\nZAMAK ['hé', '', 'o'] 4 H\nh.é.l.l.o.0 z 1 a 2 m 3 a 4 k z Zamak ['z', 'a', 'm', 'a', 'k']\n"
+    );
     let output = run_project("use config\nfn main(): println(config.SECRET)\n");
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(

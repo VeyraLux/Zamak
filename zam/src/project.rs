@@ -1605,7 +1605,7 @@ impl Project {
         locals: &BTreeSet<String>,
         body: &mut Block,
     ) -> Result<()> {
-        // `for n in NAMES`（NAMES 是列表或字典常量）：循环的对象是名字，换成循环前的隐藏局部变量，
+        // `for n in NAMES`（NAMES 是字符串、列表或字典常量）：循环的对象是名字，换成循环前的隐藏局部变量，
         // 同 `for n in [..]` 的写法。
         let mut index = 0;
         while index < body.len() {
@@ -1618,7 +1618,7 @@ impl Project {
                     None => Expr::Variable(path.clone()),
                 };
                 if !locals.contains(path.split('.').next().unwrap_or(&path)) {
-                    if let Some(value @ (Expr::Array(_) | Expr::MapLit(_))) = self
+                    if let Some(value @ (Expr::Text(_) | Expr::Array(_) | Expr::MapLit(_))) = self
                         .constant_use(module, locals, &target)
                         .map_err(|error| self.located(module, position, error))?
                     {
@@ -1862,7 +1862,7 @@ impl Project {
                 };
                 let method = method.to_owned();
                 if !locals.contains(root) {
-                    if let Some(value @ (Expr::Array(_) | Expr::MapLit(_))) =
+                    if let Some(value @ (Expr::Text(_) | Expr::Array(_) | Expr::MapLit(_))) =
                         self.constant_use(module, locals, &target)?
                     {
                         let Expr::Call(_, args) = std::mem::replace(expr, Expr::Bool(false)) else {
@@ -1874,7 +1874,7 @@ impl Project {
                 }
             }
         }
-        // `NAMES[1]`、`NAMES.index_of(x)`：接收者是列表或字典常量时，换成对字面量取下标或调方法
+        // `NAMES[1]`、`NAMES.index_of(x)`：接收者是字符串、列表或字典常量时，换成对字面量取下标或调方法
         // （同调用结果上的 `f()[i]`、`f().m()`）。
         if let Expr::Index(path, _)
         | Expr::BorrowIndex(path, _, _, false)
@@ -1892,7 +1892,7 @@ impl Project {
             if plain && !locals.contains(root) {
                 let mut parts = path.split(compiler::DOT_STEP);
                 let target = compiler::place_at(parts.next().expect("a name"), &[]);
-                if let Some(value @ (Expr::Array(_) | Expr::MapLit(_))) =
+                if let Some(value @ (Expr::Text(_) | Expr::Array(_) | Expr::MapLit(_))) =
                     self.constant_use(module, locals, &target)?
                 {
                     // `GRID[1][0]`：先取第 1 项，再从它里面取第 0 项。
