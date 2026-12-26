@@ -400,33 +400,36 @@ fn public_url(remote: &str) -> String {
     }
 }
 
-/// 生成一个最小可运行的项目骨架。目标目录已存在就拒绝，不覆盖任何用户文件。
-/// 一页纸语言参考：AI 实测里交给模型的同一份文本，也是 `zam new --template ai` 生成的 Skill 的正文。
-const REFERENCE: &str = include_str!("../../bench/ai/live/zamak-reference.md");
-
 /// Skill 的 description：告诉助手什么时候加载它。
 const SKILL_DESCRIPTION: &str = "Write, check, fix, and run Zamak code (.zm files, zam.toml projects). Use it whenever you read or change Zamak source, read zam diagnostics, or run zam commands.";
 
-/// 给 AI 编程助手的说明：工作循环在前，语言参考在后。
+/// 给 AI 编程助手的说明：先看核心页，再按需查，改完就检查。手册不抄进来：`zam docs` 随
+/// 装着的 zam 更新，抄一份既占上下文又会过时。
 fn agent_guide() -> String {
     format!(
         "# Working on this Zamak project\n\n\
-         Zamak is a statically typed language that compiles to native executables. Read the language reference below before you write code, and follow it closely: it describes the language as `zam {}` implements it.\n\n\
-         ## Loop\n\n\
-         1. Run `zam check --json .`. Each diagnostic has `file`, `line`, `column`, `function`, a stable `code` such as `ZM301`, a `category`, and usually a `suggestion`.\n\
-         2. Make the smallest change that fixes the reported error. Syntax errors are reported one at a time; type and ownership errors are reported once per function, so you can fix several functions in one pass.\n\
-         3. Run `zam fmt .`, then check again.\n\
-         4. When the check passes, run `zam build .` and `zam run .`. If the project has tests (`fn test_name():` functions that use `assert condition`), run `zam test .`.\n\
-         5. To add a library, run `zam add <name>` (from the package index) or `zam add <name> <git-url> [rev]`, then `use <name>`.\n\n\
-         Don't guess at features the reference doesn't describe; if a construct is missing, write it with the features that exist.\n\n\
-         {}",
+         Zamak has Python's syntax and static types, and compiles to native executables. Much of what you know about Python carries over, and the rest is in `zam docs`, which describes the language as `zam {}` implements it.\n\n\
+         ## Before you write Zamak\n\n\
+         Run `zam docs`. It prints one page: the syntax, how Zamak differs from Python, and the topics you can look up. Then look up what you're about to use:\n\n\
+         ```sh\n\
+         zam docs http            # a topic or a module\n\
+         zam docs json.loads      # a function or a type\n\
+         zam docs ZM301           # an error code\n\
+         zam docs read a file     # a few words\n\
+         ```\n\n\
+         Look up a module before you use it for the first time: the names follow Python, but which calls can fail and what they return can differ. Use only what the docs or the compiler confirm.\n\n\
+         ## After every change\n\n\
+         1. Run `zam check --json .`. Each diagnostic has `file`, `line`, `column`, a `code` such as `ZM301`, a `message`, and usually a `suggestion`.\n\
+         2. Fix what it reports and check again. Syntax errors come one at a time; type and ownership errors come one per function, so you can fix several functions in one pass.\n\
+         3. Run `zam test .` if the project has tests: functions named `test_...` that use `assert condition`.\n\
+         4. Run `zam fmt .`, then `zam run .` to see the program work.\n\n\
+         If your client loads `.mcp.json`, the same steps are the tools `docs`, `check`, `test`, `format`, and `run`. `check` and `run` also take a snippet as `code`, which is the quickest way to try something out.\n\n\
+         To add a library, run `zam add NAME` (from the package index) or `zam add NAME GIT_URL [REV]`, then write `use NAME`.\n",
         env!("CARGO_PKG_VERSION"),
-        REFERENCE.replacen("# Zamak language reference", "## Language reference", 1)
-            .replace("\n## ", "\n### ")
-            .replacen("### Language reference", "## Language reference", 1)
     )
 }
 
+/// 生成一个最小可运行的项目骨架。目标目录已存在就拒绝，不覆盖任何用户文件。
 fn new_project(directory: &Path, ai_template: bool) -> project::Result<()> {
     let name = directory
         .file_name()
@@ -451,7 +454,7 @@ fn new_project(directory: &Path, ai_template: bool) -> project::Result<()> {
     ];
     if ai_template {
         // 给 AI 编程助手的说明：Claude Code 读 Skill，Codex、Cursor、Copilot 等读 AGENTS.md。
-        // 两份内容相同，都由编进 zam 的一页纸语言参考生成，参考改了新项目就跟着更新。
+        // 两份内容相同。
         let guide = agent_guide();
         files.push((
             directory.join(".claude/skills/zamak/SKILL.md"),
@@ -462,7 +465,7 @@ fn new_project(directory: &Path, ai_template: bool) -> project::Result<()> {
         files.push((directory.join(".mcp.json"), mcp::project_config()));
         files.push((
             directory.join("README.md"),
-            format!("# {name}\n\nA Zamak project. Your AI coding agent reads `AGENTS.md` (or the Claude Code skill in `.claude/skills/zamak`) for the language reference and the check-fix loop, and `.mcp.json` starts `zam mcp` so it can call the Zamak tools directly.\n\n```sh\nzam check --json .\nzam fmt .\nzam build .\nzam run .\nzam test .\n```\n"),
+            format!("# {name}\n\nA Zamak project. Your AI coding agent reads `AGENTS.md` (or the Claude Code skill in `.claude/skills/zamak`) for how to look up the language and check its work, and `.mcp.json` starts `zam mcp` so it can call the Zamak tools directly.\n\n```sh\nzam check --json .\nzam fmt .\nzam build .\nzam run .\nzam test .\n```\n"),
         ));
     }
     for (path, text) in files {
