@@ -10,6 +10,7 @@ fn double(n: i64) -> i64: n * 2
 fn twice(f: fn(i64) -> i64, x: i64) -> i64: f(f(x))
 
 fn map[T, U](items: &[T], f: fn(&T) -> U) -> [U]:
+    """对每一项调用 f，结果按原来的顺序放进新列表。"""
     let mut out: [U] = []
 
     for item in items:
@@ -18,6 +19,10 @@ fn map[T, U](items: &[T], f: fn(&T) -> U) -> [U]:
     out
 
 fn count_if[T](items: &[T], keep: fn(&T) -> bool) -> i64:
+    """数一数有几项让 keep 为真。
+
+    写在第一行的字符串是说明，运行时不起作用，`zam doc` 会把它写进 API 页面。
+    """
     let mut count = 0
 
     for item in items:

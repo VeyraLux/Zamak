@@ -13,7 +13,7 @@ fn greet(name: string) -> string:
     return f"hello, {name}"
 ```
 
-A header may be followed by one statement on the same line (`if n < 1: return n`). Tabs in indentation are an error; `zam fmt` fixes them. Braces appear only in dictionaries, sets, and f-strings.
+A header may be followed by one statement on the same line (`if n < 1: return n`). A string alone on the first line of a function, struct, enum, interface, or file is documentation and does nothing when the program runs. Tabs in indentation are an error; `zam fmt` fixes them. Braces appear only in dictionaries, sets, and f-strings.
 
 See [Variables and types](variables.md) and [Control flow](control-flow.md).
 

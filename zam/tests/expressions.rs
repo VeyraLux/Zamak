@@ -1311,6 +1311,66 @@ fn generic_structs_enums_and_option() {
     }
 }
 
+/// Python 的说明文字：文件、函数、结构体、枚举、接口开头单独写的字符串，运行时什么也不做。
+#[test]
+fn docstrings_do_nothing() {
+    let case = Case::new("expressions", "docstrings");
+    let output = case.run(
+        r#""""What this program does.
+
+It has two parts.
+"""
+
+struct Point:
+    """A point."""
+    x: i64
+
+    fn right(&self) -> i64:
+        'One step to the right.'
+        self.x + 1
+
+enum Light:
+    r"Red or green \ off"
+    Red
+    Green
+
+interface Shape:
+    """Something with an area."""
+    fn area(&self) -> i64
+
+fn greet(name: string):
+    """Say hello.
+
+        Any indentation
+    works here.
+    """
+    print("hello", name)
+
+fn later():
+    """Only a note, as Python allows."""
+
+fn word() -> string:
+    "the value"
+
+fn both() -> string:
+    "a note"
+    "the value"
+
+fn main():
+    "The program."
+    greet("Ada")
+    later()
+    print(Point(1).right(), Light.Green, word(), both())
+"#,
+    );
+    assert_eq!(
+        stdout(&output),
+        "hello Ada\n2 Light.Green the value the value\n",
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
 #[test]
 fn function_values_and_closures() {
     let case = Case::new("expressions", "functions");

@@ -776,6 +776,7 @@ fn classify(message: &str) -> (&'static str, &'static str, Option<&'static str>)
         "; declare a variable with let ",
         "; call it without the !",
         "; leave out case and write only the value",
+        "a string on a line of its own does nothing",
     ]
     .iter()
     .any(|text| message.contains(text))

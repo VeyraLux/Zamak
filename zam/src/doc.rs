@@ -1,8 +1,8 @@
-//! `zam doc`：从项目自己的模块里取出 `pub` 声明，连同它们上方的 `#` 注释，生成一份静态
-//! HTML 的 API 页面。
+//! `zam doc`：从项目自己的模块里取出 `pub` 声明，连同它们的说明，生成一份静态 HTML 的 API 页面。
 //!
 //! 不跑检查器：只按源码的行结构读声明，所以代码写到一半也能出文档（只是可能缺条目）。
-//! 注释的写法：紧贴在声明上方、`#` 开头的连续几行；第一行当摘要，其余各行是正文。
+//! 说明有两种写法：紧贴在声明上方、`#` 开头的连续几行；或者同 Python，代码块开头单独写的一个
+//! 字符串。文件开头的字符串说明整个模块。
 
 use crate::project;
 use std::fmt::Write as _;
@@ -16,7 +16,7 @@ pub struct Item {
     pub signature: String,
     /// 名字，同时用作锚点。
     pub name: String,
-    /// 上方的注释，已经去掉 `#` 与首尾空白。
+    /// 说明的各行，已经去掉 `#`、引号与首尾空白。
     pub docs: Vec<String>,
     /// 结构体的字段、枚举的变体、类型里的方法。
     pub members: Vec<Member>,
@@ -28,6 +28,14 @@ pub struct Member {
     pub method: bool,
     pub text: String,
     pub docs: Vec<String>,
+}
+
+/// 一个模块在页面里的那一节。
+struct Page {
+    title: String,
+    path: std::path::PathBuf,
+    docs: Vec<String>,
+    items: Vec<Item>,
 }
 
 /// 生成整份文档。
@@ -42,7 +50,13 @@ pub fn html(project: &project::Project) -> String {
         } else {
             (*id).clone()
         };
-        pages.push((title, path.to_path_buf(), items(source)));
+        let lines: Vec<&str> = source.lines().collect();
+        pages.push(Page {
+            title,
+            path: path.to_path_buf(),
+            docs: docstring(&lines, 0).map_or_else(Vec::new, |(docs, _)| docs),
+            items: items(source),
+        });
     }
     render(name, description, &pages)
 }
@@ -68,6 +82,12 @@ fn items(source: &str) -> Vec<Item> {
             index += 1;
             continue;
         }
+        // 单独的字符串：整个跳过，里面的字不是声明。
+        if let Some((_, next)) = docstring(&lines, index) {
+            docs.clear();
+            index = next;
+            continue;
+        }
         let Some((kind, name)) = head(trimmed) else {
             docs.clear();
             index += 1;
@@ -81,11 +101,15 @@ fn items(source: &str) -> Vec<Item> {
         }
         // 结构体与枚举：把下面缩进更深的成员读出来。
         let mut members = Vec::new();
-        let mut next = index + 1;
+        let mut next = header_end(&lines, index);
+        if let Some((text, after)) = docstring(&lines, next) {
+            docs.extend(text);
+            next = after;
+        }
         if kind == "struct" || kind == "enum" {
             let mut level: Option<usize> = None;
             let mut member_docs: Vec<String> = Vec::new();
-            let mut inner = index + 1;
+            let mut inner = next;
             while inner < lines.len() {
                 let text = lines[inner];
                 let trimmed = text.trim_start();
@@ -117,12 +141,16 @@ fn items(source: &str) -> Vec<Item> {
                         .trim_end_matches(|c: char| c == ':' || c.is_whitespace())
                         .to_owned()
                 };
+                inner = header_end(&lines, inner);
+                if let Some((text, after)) = docstring(&lines, inner).filter(|_| method) {
+                    member_docs.extend(text);
+                    inner = after;
+                }
                 members.push(Member {
                     method,
                     text,
                     docs: std::mem::take(&mut member_docs),
                 });
-                inner += 1;
             }
             // 成员行已经收进 `members`，外层循环从这里继续（`next` 而不是 `index`，
             // 免得把方法再当成顶层声明，也免得跳过紧跟着的下一个声明）。
@@ -138,6 +166,54 @@ fn items(source: &str) -> Vec<Item> {
         index = next;
     }
     found
+}
+
+/// 从第 `at` 行起的声明写到哪一行为止（括号里可以换行），返回下一行。
+fn header_end(lines: &[&str], at: usize) -> usize {
+    let mut depth = 0i32;
+    for (offset, line) in lines[at..].iter().enumerate() {
+        for c in line.chars() {
+            match c {
+                '#' => break,
+                '(' | '[' | '{' => depth += 1,
+                ')' | ']' | '}' => depth -= 1,
+                _ => {}
+            }
+        }
+        if depth <= 0 {
+            return at + offset + 1;
+        }
+    }
+    lines.len()
+}
+
+/// 从第 `at` 行起（空行不算）单独写着一个字符串时，它的各行文字和后面那一行。
+fn docstring(lines: &[&str], at: usize) -> Option<(Vec<String>, usize)> {
+    let blank = lines.get(at..)?.iter().take_while(|l| l.trim().is_empty());
+    let mut next = at + blank.count();
+    let first = lines.get(next)?.trim();
+    let first = first.strip_prefix('r').unwrap_or(first);
+    let quote = ["\"\"\"", "'''", "\"", "'"]
+        .into_iter()
+        .find(|quote| first.starts_with(quote))?;
+    let mut line = &first[quote.len()..];
+    let mut docs = Vec::new();
+    loop {
+        next += 1;
+        let end = line.find(quote);
+        let text = line[..end.unwrap_or(line.len())].trim();
+        if !text.is_empty() {
+            docs.push(text.to_owned());
+        }
+        if let Some(end) = end {
+            let rest = line[end + quote.len()..].trim();
+            return (rest.is_empty() || rest.starts_with('#')).then_some((docs, next));
+        }
+        if quote.len() == 1 {
+            return None;
+        }
+        line = lines.get(next)?;
+    }
 }
 
 fn indent(line: &str) -> usize {
@@ -181,11 +257,7 @@ fn signature(line: &str) -> String {
     line.to_owned()
 }
 
-fn render(
-    name: &str,
-    description: Option<&str>,
-    pages: &[(String, std::path::PathBuf, Vec<Item>)],
-) -> String {
+fn render(name: &str, description: Option<&str>, pages: &[Page]) -> String {
     let mut out = String::new();
     let _ = write!(
         out,
@@ -201,7 +273,7 @@ fn render(
         out,
         "<p class=\"tagline\">API reference</p></header>\n<nav>\n<ul>\n"
     );
-    for (title, _, _) in pages {
+    for Page { title, .. } in pages {
         let _ = writeln!(
             out,
             "<li><a href=\"#{}\">{}</a></li>",
@@ -210,7 +282,13 @@ fn render(
         );
     }
     let _ = write!(out, "</ul>\n</nav>\n<main>\n");
-    for (title, path, items) in pages {
+    for Page {
+        title,
+        path,
+        docs,
+        items,
+    } in pages
+    {
         let _ = write!(
             out,
             "<section id=\"{}\">\n<h2>{}</h2>\n<p class=\"source\">{}</p>\n",
@@ -218,6 +296,9 @@ fn render(
             escape(title),
             escape(&path.display().to_string())
         );
+        for line in docs {
+            let _ = writeln!(out, "<p>{}</p>", escape(line));
+        }
         if items.is_empty() {
             let _ = writeln!(
                 out,
@@ -352,17 +433,85 @@ pub enum Light:
         assert_eq!(found[2].members[0].docs, vec!["Stop."]);
     }
 
+    /// Python 的说明文字：放在代码块开头的字符串，和注释一样进页面，里面的字不当声明读。
+    #[test]
+    fn items_take_docstrings() {
+        let source = "\
+'''Shapes.
+
+pub fn in_text(): not a declaration
+'''
+
+# A comment.
+pub fn area(
+    width: i64,  # in (pixels
+    height: i64,
+) -> i64:
+    \"\"\"Return the area.
+
+pub fn also_text(): pass
+    \"\"\"
+    width * height
+
+pub fn name() -> string:
+    \"a\" + \"b\"
+
+pub struct Point:
+    r'A point.'
+    x: i64
+
+    fn moved(&self) -> Point:
+        \"\"\"Return a moved copy.\"\"\"  # a note
+        Point(self.x + 1)
+
+pub enum Light:
+    \"A light.\"
+    Red
+";
+        let found = items(source);
+        let docs: Vec<_> = found
+            .iter()
+            .map(|item| (item.name.as_str(), item.docs.join("|")))
+            .collect();
+        let wanted = [
+            (
+                "area",
+                "A comment.|Return the area.|pub fn also_text(): pass",
+            ),
+            ("name", ""),
+            ("Point", "A point."),
+            ("Light", "A light."),
+        ];
+        assert_eq!(docs, wanted.map(|(name, docs)| (name, docs.to_owned())));
+        let members: Vec<_> = found[2]
+            .members
+            .iter()
+            .map(|member| (member.text.as_str(), member.docs.join("|")))
+            .collect();
+        assert_eq!(members[0], ("x: i64", String::new()));
+        assert_eq!(members[1].1, "Return a moved copy.");
+        assert_eq!(members.len(), 2);
+        assert_eq!(found[3].members.len(), 1);
+    }
+
     #[test]
     fn html_escapes_and_links_every_declaration() {
         use std::path::Path;
         let source = "pub fn less<T>(a: T, b: T) -> bool: a < b\n";
         let found = items(source);
-        let pages = vec![("main".to_owned(), Path::new("main.zm").to_path_buf(), found)];
+        let pages = vec![Page {
+            title: "main".to_owned(),
+            path: Path::new("main.zm").to_path_buf(),
+            docs: vec!["Compares <things>.".to_owned()],
+            items: found,
+        }];
         let page = render("demo", Some("A <demo> project"), &pages);
         assert!(page.starts_with("<!doctype html>"));
         assert!(page.contains("<h1>demo</h1>"));
         // 描述里的尖括号被转义。
         assert!(page.contains("A &lt;demo&gt; project"));
+        // 模块开头的说明写在模块名下面。
+        assert!(page.contains("<p>Compares &lt;things&gt;.</p>"), "{page}");
         // 每个声明一个锚点；签名只到返回类型为止，函数体不进文档。
         assert!(page.contains("id=\"main-less\""));
         assert!(page.contains("less&lt;T&gt;"), "{page}");

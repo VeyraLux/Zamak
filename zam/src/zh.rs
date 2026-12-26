@@ -502,6 +502,8 @@ static TABLE: &[(&str, &str)] = &[
 
     // ---- 名字与声明 ----
     ("Zamak has no %", "Zamak 没有 {0}"),
+    ("a string on a line of its own does nothing here", "单独一行的字符串在这里什么也不做"),
+    ("write a comment with # instead", "注释用 # 写"),
     ("nothing would call it, so give it an ordinary name and call it yourself", "没有东西会调用它，所以换个普通的名字，再自己调用"),
     ("to change the items, put them in a let mut variable first and loop over &mut xs", "要改里面的项，先把它们存进 let mut 变量，再遍历 &mut xs"),
     ("write a dot, such as math.sqrt(x)", "用点，例如 math.sqrt(x)"),

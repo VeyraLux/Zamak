@@ -34,6 +34,7 @@ and this file is the source for the text of each GitHub release.
 
 ### New
 
+- **Docstrings.** A string alone on the first line of a function, struct, enum, interface, or file is documentation, as in Python. `zam doc` puts it on the API page next to `#` comments.
 - **Errors show the Zamak spelling for code written the way of another language.** `x: Dict[str, List[int]]` answers `Zamak writes it as {string: [i64]}`, `lambda x: x + 1` answers `write fn(x): x + 1`, and `xs.map(f)`, `open(path)`, `"%d" % n`, `x := 5`, `raise`, `class`, `println!`, and about 250 other names each say what to write. An unknown field or enum variant lists the ones that exist, and changing a borrowed parameter shows the declaration that allows it. In `zam check --json`, `suggestion` now holds the fix for these errors too.
 - **`len(x)` and `v in x` call a struct's `__len__` and `__contains__`**, as in Python. They used to look only for methods named `len` and `contains`, which still work.
 - **Arguments can use the value that the call changes**, as in `stack.push(stack.pop() + stack.pop())` and `grow(&mut xs, len(xs))`. The compiler works out the arguments first; it used to report a borrow conflict. A function that changes an outer variable can be called more than once in a statement, as in `bump() + bump()`.
@@ -545,6 +546,7 @@ this preview.
 
 ### 新增
 
+- **说明文字（docstring）。** 函数、结构体、枚举、接口或文件的第一行单独写一个字符串，就是说明，同 Python。`zam doc` 把它和 `#` 注释一样写进 API 页面。
 - **按别的语言的习惯写代码时，报错给出 Zamak 的写法。** `x: Dict[str, List[int]]` 会得到“Zamak 写成 {string: [i64]}”，`lambda x: x + 1` 会得到“写 fn(x): x + 1”，`xs.map(f)`、`open(path)`、`"%d" % n`、`x := 5`、`raise`、`class`、`println!` 等约 250 个名字也各有对应的改法。字段或枚举变体写错时列出有哪些，修改借来的参数时给出允许修改的声明。`zam check --json` 的 `suggestion` 现在也包含这些改法。
 - **`len(x)`、`v in x` 会调用结构体的 `__len__`、`__contains__`**，同 Python。以前只认叫 `len`、`contains` 的方法，这两个名字仍然能用。
 - **实参可以用到这次调用要改的值**，例如 `stack.push(stack.pop() + stack.pop())`、`grow(&mut xs, len(xs))`。编译器先把实参求好；以前会报借用冲突。会改外面变量的函数也能在一条语句里调用几次，例如 `bump() + bump()`。

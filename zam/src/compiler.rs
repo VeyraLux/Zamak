@@ -7345,6 +7345,23 @@ impl Parser {
         }
         format!("{expected}; put statements inside a function, such as fn main():")
     }
+    /// 这一行只写了一个字符串时：它占几个记号，后面还有没有别的语句。
+    fn lone_text(&self) -> Option<(usize, bool)> {
+        let raw = usize::from(self.peek() == Some(&Token::Word("$raw".into())));
+        let at = |offset: usize| self.tokens.get(self.position + raw + offset);
+        let alone =
+            matches!(at(0), Some(Token::Text(_))) && matches!(at(1), Some(Token::Newline) | None);
+        alone.then(|| (raw + 2, !matches!(at(2), Some(Token::Dedent) | None)))
+    }
+    /// 单独一行的字符串，写在函数、结构体或文件的开头：Python 的说明文字，运行时什么也不做。
+    /// `value` 时块里只有它一行就不是说明，是函数的返回值。
+    fn docstring(&mut self, value: bool) {
+        if let Some((tokens, more)) = self.lone_text() {
+            if more || !value {
+                self.position += tokens;
+            }
+        }
+    }
     /// 刚读完一个缩进块：后面的记号属于下一条语句，不能再接着当运算符读。
     fn ended_block(&self) -> bool {
         self.position > 0 && self.tokens[self.position - 1] == Token::Dedent
@@ -7390,8 +7407,15 @@ impl Parser {
         }
         self.take();
         self.indent(header)?;
+        if header == "fn" {
+            self.docstring(result != Type::Unit);
+        }
         while !matches!(self.peek(), Some(Token::Dedent) | None) {
             let position = self.at();
+            // Python 里有人拿字符串当注释写在中间。
+            if self.lone_text().is_some_and(|(_, more)| more) {
+                return Err("a string on a line of its own does nothing here; write a comment with # instead".into());
+            }
             if let Some(instruction) = self.statement(imports, result, None)? {
                 body.extend(self.pending.drain(..).map(|hoisted| (hoisted, position)));
                 body.push((instruction, position));
@@ -11153,6 +11177,7 @@ pub fn parse(source: &str) -> Result<Module, String> {
             automatic: BTreeSet::new(),
         };
         p.newlines();
+        p.docstring(false);
         while p.peek().is_some() {
             if p.peek() == Some(&Token::Indent) {
                 return Err(
@@ -11290,6 +11315,7 @@ pub fn parse(source: &str) -> Result<Module, String> {
                 }
                 p.take();
                 p.indent("interface")?;
+                p.docstring(false);
                 let mut methods = Vec::new();
                 loop {
                     if matches!(p.peek(), Some(Token::Dedent) | None) {
@@ -11388,6 +11414,7 @@ pub fn parse(source: &str) -> Result<Module, String> {
                 if block {
                     p.take();
                     p.indent("struct")?;
+                    p.docstring(false);
                 }
                 loop {
                     if block && matches!(p.peek(), Some(Token::Dedent) | None) {
@@ -11487,6 +11514,7 @@ pub fn parse(source: &str) -> Result<Module, String> {
                 }
                 p.take();
                 p.indent("enum")?;
+                p.docstring(false);
                 let mut fields = vec![("$tag".to_owned(), Type::Int)];
                 let mut variants: Vec<(String, usize, usize)> = Vec::new();
                 let mut methods = Vec::new();

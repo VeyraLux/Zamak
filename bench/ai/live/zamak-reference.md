@@ -17,6 +17,7 @@ fn main() -> !string:
 - A line that opens a block ends with `:` — `fn`, `struct`, `enum`, `if`, `elif`, `else`, `while`, `for`, `match`, each `match` arm, and `catch e`.
 - After the `:`, either write one statement on the same line (`if n < 0: return 0`) or put the block on the following lines, indented 4 spaces deeper than the opening line. Every line of a block has the same indentation; the block ends at the first line that is indented less.
 - Use spaces, not tabs. An empty block is written `pass`.
+- A string alone on the first line of a function, struct, enum, interface, or file is a docstring. A function whose whole body is one string returns it, so `fn name() -> string: "Ada"` gives `"Ada"`.
 - Inside `( )`, `[ ]` and `{ }` newlines and indentation are ignored, so long calls, lists and maps can span lines.
 - Braces are only used for map literals, map types and string interpolation, never for blocks.
 

@@ -78,7 +78,7 @@ zam doc . site
 
 The first form writes `docs/index.html`; the second picks the output folder. Each module gets a section, and each public function, struct, enum, and constant gets its own entry. Struct fields, enum variants, and methods are listed under their type.
 
-Write documentation as `#` comments directly above a declaration. The first line becomes the summary and the rest is the body:
+Write documentation as `#` comments directly above a declaration, or as a string on the first line of its block, as in Python. A string at the top of a file describes the whole module:
 
 ```zamak
 # A point on the plane.
@@ -87,8 +87,8 @@ struct Point:
     x: i64
     y: i64
 
-    # Returns a copy moved to the right.
     fn right(&self, steps: i64) -> Point:
+        """Return a copy moved to the right."""
         Point(x: self.x + steps, y: self.y)
 
 fn main():
@@ -127,6 +127,6 @@ You can delete `~/.zam/cache` at any time; `zam` rebuilds what it needs.
 ## Summary
 
 - `zam check`, `build`, `run`, `test`, and `fmt` cover the edit loop; `add`, `remove`, `update`, `search`, and `publish` manage packages.
-- `zam doc` turns `pub` declarations and their `#` comments into an HTML API page.
+- `zam doc` turns `pub` declarations and their documentation into an HTML API page.
 - Every diagnostic has a stable code and usually a fix; `--json` gives the same information to tools.
 - The content-based cache makes repeated and incremental builds fast.

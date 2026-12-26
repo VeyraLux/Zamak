@@ -13,7 +13,7 @@ fn greet(name: string) -> string:
     return f"hello, {name}"
 ```
 
-块头后可以跟一条同行语句（`if n < 1: return n`）。缩进里有 Tab 会报错，`zam fmt` 能修。花括号只用于字典、集合和 f 字符串。
+块头后可以跟一条同行语句（`if n < 1: return n`）。函数、结构体、枚举、接口或文件的第一行单独写一个字符串，就是说明文字，运行时不起作用。缩进里有 Tab 会报错，`zam fmt` 能修。花括号只用于字典、集合和 f 字符串。
 
 详见[变量与类型](variables.md)、[控制流](control-flow.md)。
 

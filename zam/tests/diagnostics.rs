@@ -912,6 +912,7 @@ const FOREIGN: &[(&str, &str, &str)] = &[
     ("let n = true ? 1 : 2", "write a if test else b", "let n = 1 if true else 2"),
     ("print(1 === 1)", "write == or !=", "print(1 == 1)"),
     ("match 1:\n    case 1: print(1)\n    case _: print(2)", "leave out case", "match 1:\n    1: print(1)\n    _: print(2)"),
+    ("print(1)\n\"\"\"A note.\"\"\"\nprint(2)", "write a comment with #", "print(1)\n# A note.\nprint(2)"),
     // 声明
     ("fn show(x): print(x)\nfn main(): show(1)", "parameter x needs a type", "fn show(x: i64): print(x)\nfn main(): show(1)"),
     ("fn total(*xs): pass\nfn main(): pass", "such as values: &[i64]", "fn total(values: &[i64]): pass\nfn main(): pass"),
