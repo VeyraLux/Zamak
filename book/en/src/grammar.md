@@ -28,7 +28,7 @@ See [Variables and types](variables.md) and [Control flow](control-flow.md).
 | Bytes | `bytes` | `b"..."`, indexes give integers 0–255 |
 | List | `[T]` | Growable |
 | Dictionary | `{K: V}` | Insertion order; keys are `i64`, `f64`, `bool`, `string`, or a tuple of them |
-| Set | `{K}` | `{1, 2}`; values are `i64` or `string` |
+| Set | `{K}` | `{1, 2}`; values have the same types as dictionary keys |
 | Tuple | `(i64, string)` | Multiple return values |
 | Struct | `struct Point:` | Fields declared one per line |
 | Enum | `enum Shape:` | Variants may carry data |
@@ -176,6 +176,7 @@ println(xs[::-1])       # [4, 3, 2, 1]
 let mut counts: {string: i64} = {}
 counts["a"] = 1
 println(counts.get("b", 0))   # 0
+del counts["a"]
 ```
 
 An empty list or dictionary needs a type annotation. `for x in &xs` borrows without moving.

@@ -28,7 +28,7 @@ fn greet(name: string) -> string:
 | 字节 | `bytes` | `b"..."`，下标得 0–255 的整数 |
 | 列表 | `[T]` | 可增长 |
 | 字典 | `{K: V}` | 插入顺序，键是 `i64`、`f64`、`bool`、`string` 或它们的元组 |
-| 集合 | `{K}` | `{1, 2}`，值是 `i64` 或 `string` |
+| 集合 | `{K}` | `{1, 2}`，值的类型和字典的键一样 |
 | 元组 | `(i64, string)` | 多返回值 |
 | 结构体 | `struct Point:` | 字段逐行声明 |
 | 枚举 | `enum Shape:` | 变体可带载荷 |
@@ -176,6 +176,7 @@ println(xs[::-1])       # [4, 3, 2, 1]
 let mut counts: {string: i64} = {}
 counts["a"] = 1
 println(counts.get("b", 0))   # 0
+del counts["a"]
 ```
 
 空列表、空字典要写类型标注。`for x in &xs` 只借用不移走。
