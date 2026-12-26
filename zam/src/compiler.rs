@@ -214,6 +214,8 @@ pub fn joined_type(
     let list = |ty: Option<Type>| ty.map(owned).filter(|ty| matches!(ty, Type::List(_)));
     let left_ty = left_ty.map(owned);
     match op {
+        // 类型已经知道、又不是列表：不用往下看 left。每一层都从头看到尾，`a + b + c + ...` 会越来越慢。
+        "+" if left_ty.is_some() && list(left_ty).is_none() => None,
         "+" => match list(left_ty) {
             Some(ty) if !literal_sequence(left) => Some(ty),
             None if !literal_sequence(left) => None,
