@@ -20,6 +20,279 @@ mod native_values;
 #[path = "native_ranges.rs"]
 mod ranges;
 
+/// 运行时报错的中文。C 模板里只写 `zam_panic_one(原文)`，[`localized`] 把中文补到调用处。
+/// 不在程序里放整张表：没用到的函数会被 C 编译器去掉，它们的文字也就跟着去掉。
+const PANICS: &[(&str, &str)] = &[
+    ("an interface value cannot be copied", "接口的值不能复制"),
+    ("a C handle cannot be copied", "C 句柄不能复制"),
+    ("integer arithmetic error", "整数运算出错"),
+    ("division by zero", "除以零"),
+    ("array index out of bounds", "数组下标越界"),
+    ("allocation failed", "内存分配失败"),
+    ("time value out of range", "时间值超出范围"),
+    ("string index out of bounds", "字符串下标越界"),
+    (
+        "negative exponent in an integer power; use floats such as 2.0 ** -1.0",
+        "整数次幂的指数不能为负；要用小数写，例如 2.0 ** -1.0",
+    ),
+    ("random.randint needs a <= b", "random.randint 要求 a <= b"),
+    (
+        "random.randrange needs start < stop",
+        "random.randrange 要求 start < stop",
+    ),
+    (
+        "exit code must be between 0 and 255",
+        "退出码必须在 0 到 255 之间",
+    ),
+    ("f64 value out of i64 range", "f64 的值超出 i64 的范围"),
+    (
+        "fmt.fixed digits must be between 0 and 30",
+        "fmt.fixed 的小数位数必须在 0 到 30 之间",
+    ),
+    ("invalid code point", "码点不合法"),
+    (
+        "chr() needs a code point from 0 to 0x10FFFF outside 0xD800 to 0xDFFF",
+        "chr() 需要 0 到 0x10FFFF 之间、不在 0xD800 到 0xDFFF 之内的码点",
+    ),
+    (
+        "ord() needs a code point from 0 to 0x10FFFF outside 0xD800 to 0xDFFF",
+        "ord() 需要 0 到 0x10FFFF 之间、不在 0xD800 到 0xDFFF 之内的码点",
+    ),
+    (
+        "ord() needs a string of exactly one character",
+        "ord() 需要恰好一个字符的字符串",
+    ),
+    ("key not found", "找不到这个键"),
+    ("popitem from an empty dict", "对空字典调用 popitem"),
+    ("pop from an empty set", "对空集合调用 pop"),
+    (
+        "set.remove(x): x is not in the set",
+        "set.remove(x)：集合里没有 x",
+    ),
+    ("list index out of bounds", "列表下标越界"),
+    ("pop from empty list", "对空列表调用 pop"),
+    ("min() of an empty list", "对空列表调用 min()"),
+    ("max() of an empty list", "对空列表调用 max()"),
+    ("cannot start a thread", "无法启动线程"),
+    ("cannot read standard input", "无法读取标准输入"),
+    (
+        "input() reached the end of standard input; use io.read_line()? to handle it",
+        "input() 读到了标准输入的末尾；要自己处理这种情况，请用 io.read_line()?",
+    ),
+    ("range() arg 3 must not be zero", "range() 的步长不能是 0"),
+    (
+        "round(x) does not fit in i64",
+        "round(x) 的结果超出 i64 的范围",
+    ),
+    (
+        "round(x, n) does not fit in f64",
+        "round(x, n) 的结果超出 f64 的范围",
+    ),
+    (
+        "int() base must be 0 or 2 to 36",
+        "int() 的进制要是 0，或 2 到 36",
+    ),
+    (
+        "pow() 3rd argument cannot be 0",
+        "pow() 的第 3 个参数不能是 0",
+    ),
+    (
+        "base is not invertible for the given modulus",
+        "pow() 的底数对这个模数没有逆元",
+    ),
+    ("slice step cannot be zero", "切片的步长不能是 0"),
+    (
+        "list.remove(x): x is not in the list",
+        "list.remove(x)：列表里没有 x",
+    ),
+    (
+        "list.index(x): x is not in the list",
+        "list.index(x)：列表里没有 x",
+    ),
+    (
+        "date value out of range: years go from 1 to 9999",
+        "日期超出范围：年份只能是 1 到 9999",
+    ),
+    (
+        "s.index(sub): sub is not in the string",
+        "s.index(sub)：字符串里没有 sub",
+    ),
+    (
+        "s.rindex(sub): sub is not in the string",
+        "s.rindex(sub)：字符串里没有 sub",
+    ),
+    ("the separator is empty", "分隔符是空的"),
+    (
+        "called unwrap on Option.None",
+        "对 Option.None 调用了 unwrap",
+    ),
+    (
+        "byte must be in range(0, 256)",
+        "字节必须在 range(0, 256) 之内",
+    ),
+    ("negative count", "数量不能为负"),
+    (
+        "the fill character must be exactly one character",
+        "填充字符必须正好是一个字符",
+    ),
+    ("math.sqrt(x): x is negative", "math.sqrt(x)：x 是负数"),
+    (
+        "math.exp(x): the result does not fit in f64",
+        "math.exp(x) 的结果超出 f64 的范围",
+    ),
+    (
+        "math.exp2(x): the result does not fit in f64",
+        "math.exp2(x) 的结果超出 f64 的范围",
+    ),
+    (
+        "math.expm1(x): the result does not fit in f64",
+        "math.expm1(x) 的结果超出 f64 的范围",
+    ),
+    (
+        "math.sinh(x): the result does not fit in f64",
+        "math.sinh(x) 的结果超出 f64 的范围",
+    ),
+    (
+        "math.cosh(x): the result does not fit in f64",
+        "math.cosh(x) 的结果超出 f64 的范围",
+    ),
+    (
+        "math.log(x): x must be greater than 0",
+        "math.log(x)：x 必须大于 0",
+    ),
+    (
+        "math.log2(x): x must be greater than 0",
+        "math.log2(x)：x 必须大于 0",
+    ),
+    (
+        "math.log10(x): x must be greater than 0",
+        "math.log10(x)：x 必须大于 0",
+    ),
+    (
+        "math.log1p(x): x must be greater than -1",
+        "math.log1p(x)：x 必须大于 -1",
+    ),
+    (
+        "math.log(x, base): base must be greater than 0 and not 1",
+        "math.log(x, base)：base 必须大于 0，并且不能是 1",
+    ),
+    ("math.sin(x): x is infinite", "math.sin(x)：x 是无穷大"),
+    ("math.cos(x): x is infinite", "math.cos(x)：x 是无穷大"),
+    ("math.tan(x): x is infinite", "math.tan(x)：x 是无穷大"),
+    (
+        "math.asin(x): x must be from -1 to 1",
+        "math.asin(x)：x 必须在 -1 到 1 之间",
+    ),
+    (
+        "math.acos(x): x must be from -1 to 1",
+        "math.acos(x)：x 必须在 -1 到 1 之间",
+    ),
+    (
+        "math.acosh(x): x must be at least 1",
+        "math.acosh(x)：x 不能小于 1",
+    ),
+    (
+        "math.atanh(x): x must be between -1 and 1",
+        "math.atanh(x)：x 必须大于 -1 且小于 1",
+    ),
+    (
+        "x ** y: x is negative and y is not a whole number",
+        "x ** y：x 是负数时，y 必须是整数",
+    ),
+    (
+        "x ** y: x is 0 and y is negative",
+        "x ** y：x 是 0 时，y 不能是负数",
+    ),
+    (
+        "x ** y: the result does not fit in f64",
+        "x ** y 的结果超出 f64 的范围",
+    ),
+    (
+        "math.pow(x, y): x is negative and y is not a whole number",
+        "math.pow(x, y)：x 是负数时，y 必须是整数",
+    ),
+    (
+        "math.pow(x, y): x is 0 and y is negative",
+        "math.pow(x, y)：x 是 0 时，y 不能是负数",
+    ),
+    (
+        "math.pow(x, y): the result does not fit in f64",
+        "math.pow(x, y) 的结果超出 f64 的范围",
+    ),
+    (
+        "math.ldexp(x, i): the result does not fit in f64",
+        "math.ldexp(x, i) 的结果超出 f64 的范围",
+    ),
+    (
+        "math.fmod(x, y): x is infinite or y is 0",
+        "math.fmod(x, y)：x 不能是无穷大，y 不能是 0",
+    ),
+    (
+        "math.remainder(x, y): x is infinite or y is 0",
+        "math.remainder(x, y)：x 不能是无穷大，y 不能是 0",
+    ),
+    (
+        "math.isclose(a, b): rel_tol and abs_tol must not be negative",
+        "math.isclose(a, b)：rel_tol 和 abs_tol 不能是负数",
+    ),
+    (
+        "math.dist(p, q): p and q must have the same number of items",
+        "math.dist(p, q)：p 和 q 的项数必须相同",
+    ),
+    (
+        "math.fsum(xs): the sum does not fit in f64",
+        "math.fsum(xs) 的结果超出 f64 的范围",
+    ),
+    (
+        "math.fsum(xs): inf and -inf cannot be added",
+        "math.fsum(xs)：inf 和 -inf 不能相加",
+    ),
+    ("math.isqrt(n): n is negative", "math.isqrt(n)：n 是负数"),
+    (
+        "math.factorial(n): n is negative",
+        "math.factorial(n)：n 是负数",
+    ),
+    (
+        "math.factorial(n): the result fits in i64 only up to n = 20",
+        "math.factorial(n) 的结果只有 n 不超过 20 时放得进 i64",
+    ),
+    (
+        "math.comb(n, k): n and k must not be negative",
+        "math.comb(n, k)：n 和 k 不能是负数",
+    ),
+    (
+        "math.perm(n, k): n and k must not be negative",
+        "math.perm(n, k)：n 和 k 不能是负数",
+    ),
+];
+
+/// 把每个 `zam_panic_one(原文)` 写成 `zam_panic(原文, 中文)`。
+fn localized(source: &str) -> String {
+    const CALL: &str = concat!("zam_panic_one", "(\"");
+    let mut out = String::with_capacity(source.len() + source.len() / 16);
+    let mut rest = source;
+    while let Some(at) = rest.find(CALL) {
+        let (before, call) = rest.split_at(at);
+        out.push_str(before);
+        let text = &call[CALL.len()..];
+        let known = text
+            .split_once("\")")
+            .and_then(|(english, after)| Some((PANICS.iter().find(|p| p.0 == english)?, after)));
+        rest = match known {
+            Some(((english, chinese), after)) => {
+                out.push_str(&format!("zam_panic(\"{english}\", \"{chinese}\")"));
+                after
+            }
+            None => {
+                out.push_str(CALL);
+                text
+            }
+        };
+    }
+    out.push_str(rest);
+    out
+}
+
 const RUNTIME: &str = r#"#if !defined(_WIN32) && !defined(__APPLE__)
 #define _POSIX_C_SOURCE 200809L
 #endif
@@ -65,97 +338,7 @@ static int zam_chinese(void) {
     }
     return state;
 }
-// 报错原文 → 中文。原文同时是查表的键，两边各写一次，其余地方只写原文。
-static const char *zam_zh(const char *en) {
-    static const struct { const char *en, *zh; } table[] = {
-        {"integer arithmetic error", "整数运算出错"},
-        {"division by zero", "除以零"},
-        {"array index out of bounds", "数组下标越界"},
-        {"allocation failed", "内存分配失败"},
-        {"time value out of range", "时间值超出范围"},
-        {"string index out of bounds", "字符串下标越界"},
-        {"negative exponent in an integer power; use floats such as 2.0 ** -1.0", "整数次幂的指数不能为负；要用小数写，例如 2.0 ** -1.0"},
-        {"random.randint needs a <= b", "random.randint 要求 a <= b"},
-        {"random.randrange needs start < stop", "random.randrange 要求 start < stop"},
-        {"exit code must be between 0 and 255", "退出码必须在 0 到 255 之间"},
-        {"f64 value out of i64 range", "f64 的值超出 i64 的范围"},
-        {"fmt.fixed digits must be between 0 and 30", "fmt.fixed 的小数位数必须在 0 到 30 之间"},
-        {"invalid code point", "码点不合法"},
-        {"chr() needs a code point from 0 to 0x10FFFF outside 0xD800 to 0xDFFF", "chr() 需要 0 到 0x10FFFF 之间、不在 0xD800 到 0xDFFF 之内的码点"},
-        {"ord() needs a code point from 0 to 0x10FFFF outside 0xD800 to 0xDFFF", "ord() 需要 0 到 0x10FFFF 之间、不在 0xD800 到 0xDFFF 之内的码点"},
-        {"ord() needs a string of exactly one character", "ord() 需要恰好一个字符的字符串"},
-        {"key not found", "找不到这个键"},
-        {"popitem from an empty dict", "对空字典调用 popitem"},
-        {"pop from an empty set", "对空集合调用 pop"},
-        {"set.remove(x): x is not in the set", "set.remove(x)：集合里没有 x"},
-        {"list index out of bounds", "列表下标越界"},
-        {"pop from empty list", "对空列表调用 pop"},
-        {"min() of an empty list", "对空列表调用 min()"},
-        {"max() of an empty list", "对空列表调用 max()"},
-        {"cannot start a thread", "无法启动线程"},
-        {"cannot read standard input", "无法读取标准输入"},
-        {"input() reached the end of standard input; use io.read_line()? to handle it", "input() 读到了标准输入的末尾；要自己处理这种情况，请用 io.read_line()?"},
-        {"range() arg 3 must not be zero", "range() 的步长不能是 0"},
-        {"round(x) does not fit in i64", "round(x) 的结果超出 i64 的范围"},
-        {"round(x, n) does not fit in f64", "round(x, n) 的结果超出 f64 的范围"},
-        {"int() base must be 0 or 2 to 36", "int() 的进制要是 0，或 2 到 36"},
-        {"pow() 3rd argument cannot be 0", "pow() 的第 3 个参数不能是 0"},
-        {"base is not invertible for the given modulus", "pow() 的底数对这个模数没有逆元"},
-        {"slice step cannot be zero", "切片的步长不能是 0"},
-        {"list.remove(x): x is not in the list", "list.remove(x)：列表里没有 x"},
-        {"list.index(x): x is not in the list", "list.index(x)：列表里没有 x"},
-        {"date value out of range: years go from 1 to 9999", "日期超出范围：年份只能是 1 到 9999"},
-        {"s.index(sub): sub is not in the string", "s.index(sub)：字符串里没有 sub"},
-        {"s.rindex(sub): sub is not in the string", "s.rindex(sub)：字符串里没有 sub"},
-        {"the separator is empty", "分隔符是空的"},
-        {"called unwrap on Option.None", "对 Option.None 调用了 unwrap"},
-        {"byte must be in range(0, 256)", "字节必须在 range(0, 256) 之内"},
-        {"negative count", "数量不能为负"},
-        {"the fill character must be exactly one character", "填充字符必须正好是一个字符"},
-        {"math.sqrt(x): x is negative", "math.sqrt(x)：x 是负数"},
-        {"math.exp(x): the result does not fit in f64", "math.exp(x) 的结果超出 f64 的范围"},
-        {"math.exp2(x): the result does not fit in f64", "math.exp2(x) 的结果超出 f64 的范围"},
-        {"math.expm1(x): the result does not fit in f64", "math.expm1(x) 的结果超出 f64 的范围"},
-        {"math.sinh(x): the result does not fit in f64", "math.sinh(x) 的结果超出 f64 的范围"},
-        {"math.cosh(x): the result does not fit in f64", "math.cosh(x) 的结果超出 f64 的范围"},
-        {"math.log(x): x must be greater than 0", "math.log(x)：x 必须大于 0"},
-        {"math.log2(x): x must be greater than 0", "math.log2(x)：x 必须大于 0"},
-        {"math.log10(x): x must be greater than 0", "math.log10(x)：x 必须大于 0"},
-        {"math.log1p(x): x must be greater than -1", "math.log1p(x)：x 必须大于 -1"},
-        {"math.log(x, base): base must be greater than 0 and not 1", "math.log(x, base)：base 必须大于 0，并且不能是 1"},
-        {"math.sin(x): x is infinite", "math.sin(x)：x 是无穷大"},
-        {"math.cos(x): x is infinite", "math.cos(x)：x 是无穷大"},
-        {"math.tan(x): x is infinite", "math.tan(x)：x 是无穷大"},
-        {"math.asin(x): x must be from -1 to 1", "math.asin(x)：x 必须在 -1 到 1 之间"},
-        {"math.acos(x): x must be from -1 to 1", "math.acos(x)：x 必须在 -1 到 1 之间"},
-        {"math.acosh(x): x must be at least 1", "math.acosh(x)：x 不能小于 1"},
-        {"math.atanh(x): x must be between -1 and 1", "math.atanh(x)：x 必须大于 -1 且小于 1"},
-        {"x ** y: x is negative and y is not a whole number", "x ** y：x 是负数时，y 必须是整数"},
-        {"x ** y: x is 0 and y is negative", "x ** y：x 是 0 时，y 不能是负数"},
-        {"x ** y: the result does not fit in f64", "x ** y 的结果超出 f64 的范围"},
-        {"math.pow(x, y): x is negative and y is not a whole number", "math.pow(x, y)：x 是负数时，y 必须是整数"},
-        {"math.pow(x, y): x is 0 and y is negative", "math.pow(x, y)：x 是 0 时，y 不能是负数"},
-        {"math.pow(x, y): the result does not fit in f64", "math.pow(x, y) 的结果超出 f64 的范围"},
-        {"math.ldexp(x, i): the result does not fit in f64", "math.ldexp(x, i) 的结果超出 f64 的范围"},
-        {"math.fmod(x, y): x is infinite or y is 0", "math.fmod(x, y)：x 不能是无穷大，y 不能是 0"},
-        {"math.remainder(x, y): x is infinite or y is 0", "math.remainder(x, y)：x 不能是无穷大，y 不能是 0"},
-        {"math.isclose(a, b): rel_tol and abs_tol must not be negative", "math.isclose(a, b)：rel_tol 和 abs_tol 不能是负数"},
-        {"math.dist(p, q): p and q must have the same number of items", "math.dist(p, q)：p 和 q 的项数必须相同"},
-        {"math.fsum(xs): the sum does not fit in f64", "math.fsum(xs) 的结果超出 f64 的范围"},
-        {"math.fsum(xs): inf and -inf cannot be added", "math.fsum(xs)：inf 和 -inf 不能相加"},
-        {"math.isqrt(n): n is negative", "math.isqrt(n)：n 是负数"},
-        {"math.factorial(n): n is negative", "math.factorial(n)：n 是负数"},
-        {"math.factorial(n): the result fits in i64 only up to n = 20", "math.factorial(n) 的结果只有 n 不超过 20 时放得进 i64"},
-        {"math.comb(n, k): n and k must not be negative", "math.comb(n, k)：n 和 k 不能是负数"},
-        {"math.perm(n, k): n and k must not be negative", "math.perm(n, k)：n 和 k 不能是负数"},
-        {NULL, NULL},
-    };
-    int i;
-    if (!zam_chinese()) return en;
-    for (i = 0; table[i].en; i++) if (strcmp(table[i].en, en) == 0) return table[i].zh;
-    return en;
-}
-static void zam_panic_one(const char *en) { fflush(stdout); fprintf(stderr, "zam: %s\n", zam_zh(en)); }
+static void zam_panic(const char *en, const char *zh) { fflush(stdout); fprintf(stderr, "zam: %s\n", zam_chinese() ? zh : en); }
 static void arithmetic_error(void) { zam_panic_one("integer arithmetic error"); exit(1); }
 // 移位量只能是 0–63；左移按无符号做（丢掉移出的位，不算溢出），右移是算术右移（向负无穷取整）。
 static int64_t zam_shl(int64_t a, int64_t n) { if (n < 0 || n > 63) arithmetic_error(); return (int64_t)((uint64_t)a << n); }
@@ -11335,7 +11518,7 @@ pub fn generate_with(
             ));
         }
     }
-    source
+    localized(&source)
 }
 
 /// `extern fn` 的包装：先给出 C 函数的原型，再按 Zamak 的调用约定包一层。`&string` 参数复制成
@@ -12456,21 +12639,10 @@ pub fn link_with(
 mod tests {
     use super::*;
 
-    /// 运行时报错都由 `zam_panic_one("原文")` 打印，中文来自 RUNTIME 里 `zam_zh()` 的对照表；
-    /// 不在表里的句子在中文环境下照样显示英文（#55）。zh.rs 的检查只管编译器的报错。
+    /// 运行时报错都写成 `zam_panic_one(原文)`，中文来自 `PANICS`；不在表里的句子没有中文，
+    /// 生成的 C 也编不过（#55）。zh.rs 的检查只管编译器的报错。
     #[test]
     fn every_runtime_message_has_chinese() {
-        let table: Vec<&str> = RUNTIME
-            .split("static const char *zam_zh")
-            .nth(1)
-            .and_then(|rest| rest.split("{NULL, NULL}").next())
-            .expect("the zam_zh table")
-            .lines()
-            .filter_map(|line| {
-                let entry = line.trim().strip_prefix("{\"")?;
-                entry.split_once("\", \"").map(|(english, _)| english)
-            })
-            .collect();
         // 只看测试模块之前的代码：这里的字符串本身也含有要找的写法。按 `mod tests {` 切，
         // 不带换行，Windows 检出成 CRLF 时也切得开。
         let source = include_str!("native.rs")
@@ -12478,13 +12650,14 @@ mod tests {
             .next()
             .expect("source")
             .to_owned()
-            + include_str!("math.rs");
+            + include_str!("math.rs")
+            + include_str!("native_values.rs");
         let mut missing = Vec::new();
         // 原始字符串里写 `zam_panic_one("…")`，普通字符串里写 `zam_panic_one(\"…\")`。
         for (open, close) in [("zam_panic_one(\"", "\""), ("zam_panic_one(\\\"", "\\\"")] {
             for rest in source.split(open).skip(1) {
                 let message = rest.split(close).next().expect("message");
-                if !table.contains(&message) {
+                if !PANICS.iter().any(|p| p.0 == message) {
                     missing.push(message.to_owned());
                 }
             }
@@ -12493,12 +12666,8 @@ mod tests {
         missing.dedup();
         assert!(
             missing.is_empty(),
-            "这些运行时报错不在 zam_zh() 的对照表里：\n{}",
+            "这些运行时报错不在 PANICS 里：\n{}",
             missing.join("\n")
-        );
-        assert!(
-            table.len() > 20,
-            "the zam_zh table was not found: {table:?}"
         );
     }
 

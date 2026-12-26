@@ -12,7 +12,7 @@ use std::time::Instant;
 
 pub type Result<T> = std::result::Result<T, String>;
 static TEMP_ID: AtomicU64 = AtomicU64::new(0);
-const VERSION: &str = concat!("zam-", env!("CARGO_PKG_VERSION"), "-native-c-123");
+const VERSION: &str = concat!("zam-", env!("CARGO_PKG_VERSION"), "-native-c-124");
 
 pub fn hash(parts: &[&[u8]]) -> String {
     let mut digest = Sha256::new();

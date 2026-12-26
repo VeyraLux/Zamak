@@ -60,6 +60,27 @@ fn runtime_panics_follow_the_language() {
             );
         }
     }
+    // 程序里只带它用得到的报错：整张对照表曾经让每个 hello world 在 Linux 上大了 12 KB。
+    let built = Command::new(env!("CARGO_BIN_EXE_zam"))
+        .arg("build")
+        .arg(root.join("overflow.zm"))
+        .env("ZAMAK_CACHE_DIR", &cache)
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&built.stderr);
+    let program = stderr
+        .lines()
+        .find_map(|line| line.strip_prefix("OUTPUT "))
+        .unwrap_or_else(|| panic!("no OUTPUT line in {stderr}"));
+    let program = fs::read(program).unwrap();
+    let carries = |text: &str| program.windows(text.len()).any(|w| w == text.as_bytes());
+    assert!(carries("integer arithmetic error") && carries("整数运算出错"));
+    for unused in ["key not found", "找不到这个键", "math.isqrt"] {
+        assert!(
+            !carries(unused),
+            "{unused:?} is in a program that can't print it"
+        );
+    }
     fs::remove_dir_all(root).unwrap();
 }
 
