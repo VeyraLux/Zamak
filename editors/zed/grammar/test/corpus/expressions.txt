@@ -196,6 +196,70 @@ g = (1)
     (parenthesized_expression
       (integer))))
 
+=======================
+Steps and tuple indexes
+=======================
+
+xs[::-1]
+xs[1:]
+xs[a:b:2]
+grid[r, c]
+f[i64, string](k)
+
+---
+
+(source_file)
+
+==============
+Comprehensions
+==============
+
+a = [x * x for x in xs if x > 1 if x < 9]
+b = {x for x in 0..3}
+c = {k: v for k, (v, _) in d.items()}
+d = [y if y else 0 for x in xs for y in x]
+e = [
+    int(t) catch e: 0
+    for t in texts
+    if t
+]
+sum(x for x in xs)
+max((x for x in xs), default=0)
+any(x > 2 for x in xs if x, key=f)
+
+---
+
+(source_file)
+
+=========
+Unpacking
+=========
+
+print(*xs, sep=", ")
+a = [*xs, 1, *f(y)]
+b = {**d, "k": 1}
+c = {*xs, 2}
+
+---
+
+(source_file)
+
+=================================
+None, is, and chained comparisons
+=================================
+
+a = b is None and c is not None
+d = not e is None
+f = 0 <= x < 10
+g = None if h else None
+let i = match j:
+    None: 0
+    Some(k): k
+
+---
+
+(source_file)
+
 ===================================
 Conditional expressions and lambdas
 ===================================
@@ -429,6 +493,18 @@ world"""
     (identifier)
     (string)))
 
+=========================
+Uppercase string prefixes
+=========================
+
+a = F"{x}" + F'{x}' + Rf"\{x}"
+b = R"\d"
+c = B"ab" + Rb"\d"
+
+---
+
+(source_file)
+
 ===============================
 Explicit call-site type args
 ===============================
@@ -501,12 +577,21 @@ let x = a + b catch e: 0
 
 ---
 
-===============================
-Multi-index subscript rejected
+==================
+Is takes only None
 :error
-===============================
+==================
 
-let x = xs[1, 2]
+let x = a is b
+
+---
+
+==================================
+Comprehension without for rejected
+:error
+==================================
+
+let x = [a if b]
 
 ---
 

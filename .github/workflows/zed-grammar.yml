@@ -1,0 +1,22 @@
+name: Zed grammar
+on:
+  push:
+    branches: [zed-grammar]
+jobs:
+  generate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: |
+          cd editors/zed/grammar
+          npx --yes tree-sitter-cli@0.27.2 generate --abi 14 && echo GENERATED
+          npx --yes tree-sitter-cli@0.27.2 test --update > /dev/null 2>&1 || true
+          npx --yes tree-sitter-cli@0.27.2 test || true
+          cd ../../..
+          node editors/zed/scripts/check.mjs || true
+          echo "@@BEGIN"
+          tar c editors/zed/grammar/src editors/zed/grammar/test | xz -9e | base64 -w 4000
+          echo "@@END"

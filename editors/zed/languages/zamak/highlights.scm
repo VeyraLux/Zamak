@@ -55,6 +55,9 @@
 (module_path
   (identifier) @namespace)
 
+(import_declaration
+  module: (identifier) @namespace)
+
 (decorator
   "@" @attribute
   name: (identifier) @attribute)
@@ -103,7 +106,7 @@
 ((call
   function: (identifier) @function.builtin)
   (#match? @function.builtin
-    "^(print|println|len|abs|min|max|sum|sorted|str|int|float|copy|range|input|ord|chr|i64|f64|bool|string|bytes|set)$"))
+    "^(print|println|len|abs|min|max|sum|sorted|reversed|enumerate|zip|map|filter|any|all|round|divmod|pow|hex|oct|bin|str|int|float|copy|range|input|ord|chr|i64|f64|bool|string|bytes|list|set|dict)$"))
 
 (keyword_argument
   name: (identifier) @variable.parameter)
@@ -137,10 +140,26 @@
   (false)
 ] @boolean
 
+(none) @constant.builtin
 
 (string) @string
 (raw_string) @string
 (bytes) @string
+
+; What a function, a struct, an enum, or an interface says about itself. A string that is a
+; function's only line is its value.
+(function_definition
+  body: (block
+    .
+    (expression_statement
+      [
+        (string)
+        (raw_string)
+      ] @string.doc)
+    (_)))
+
+(_
+  docstring: (_) @string.doc)
 
 (string_content) @string
 (escape_sequence) @string.escape
@@ -164,6 +183,7 @@
   "const"
   "let"
   "use"
+  "import"
   "extern"
   "type"
   "kept"
@@ -183,6 +203,7 @@
   "return"
   "fail"
   "assert"
+  "del"
   (break_statement)
   (continue_statement)
   (pass_statement)
@@ -192,10 +213,14 @@
   "and"
   "or"
   "not"
+  "is"
 ] @keyword.operator
 
 (comparison
-  operator: "not in" @keyword.operator)
+  operator: [
+    "not in"
+    "is not"
+  ] @keyword.operator)
 
 ; ------------------------------------------------------------------- operators
 
@@ -220,6 +245,7 @@
   "/="
   "//="
   "%="
+  "**="
   "&="
   "|="
   "^="

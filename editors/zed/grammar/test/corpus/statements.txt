@@ -6,6 +6,7 @@ let n = 1
 let mut count: i64 = 0
 let (q, r) = divmod(17, 5)
 count += 1
+count **= 2
 xs[i] //= 2
 p.x = 3
 
@@ -132,6 +133,41 @@ while io.read_line(&mut line)?:
             (identifier)))))
     (block
       (pass_statement))))
+
+=====================
+Several names at once
+=====================
+
+let a, b = b, a
+let mut low, high = bounds(xs)
+a, b = b, a
+xs[i], xs[j] = xs[j], xs[i]
+pair = 1, 2
+fn f() -> (i64, i64):
+    if a: return a, b
+    return b, a
+
+---
+
+(source_file)
+
+======================================
+Loops with else, nested names, and del
+======================================
+
+for a, b, c in rows:
+    pass
+for i, (name, age) in enumerate(people): break
+else:
+    pass
+while a:
+    pass
+else: b()
+del xs[0], d["k"]
+
+---
+
+(source_file)
 
 ====================
 Return, fail, assert
@@ -364,21 +400,12 @@ x = 1
 
 ---
 
-=====================================
-Power augmented assignment rejected
+==================
+Del needs a target
 :error
-=====================================
+==================
 
-x **= 2
+del
 
 ---
 
-================================
-Three loop variables rejected
-:error
-================================
-
-for a, b, c in xs:
-    pass
-
----

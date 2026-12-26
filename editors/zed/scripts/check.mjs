@@ -83,7 +83,7 @@ if (!/^path_suffixes = \["zm"\]$/m.test(config)) errors.push('config.toml must c
 if (!extension.includes(`languages = ["${name}"]`)) errors.push(`the language server must serve "${name}"`);
 if (!/name: 'zamak'/.test(grammarJs)) errors.push("grammar.js must be named 'zamak'");
 // 关键字要和 VS Code 的 TextMate 语法保持同步（那边的检查脚本用同一份列表）。
-const keywords = ['catch', 'fail', 'struct', 'enum', 'match', 'elif', 'pass', 'and', 'or', 'not', 'while', 'for', 'pub', 'use', 'extern', 'interface', 'const', 'let', 'mut', 'assert', 'return', 'break', 'continue'];
+const keywords = ['catch', 'fail', 'struct', 'enum', 'match', 'elif', 'pass', 'and', 'or', 'not', 'while', 'for', 'pub', 'use', 'import', 'del', 'is', 'extern', 'interface', 'const', 'let', 'mut', 'assert', 'return', 'break', 'continue'];
 for (const keyword of keywords) {
   if (!grammarJs.includes(`'${keyword}'`)) errors.push(`grammar.js does not mention the keyword ${keyword}`);
 }

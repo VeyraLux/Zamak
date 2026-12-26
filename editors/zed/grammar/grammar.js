@@ -14,6 +14,8 @@ const PREC = {
   catch: 1,
   lambda: 2,
   conditional: 3,
+  // In `[x for x in xs if c]` the `if` filters; it doesn't start `xs if c else ...`.
+  clause: 4,
   or: 10,
   and: 11,
   not: 12,
@@ -32,11 +34,14 @@ const PREC = {
   // returns `i64!string`.
   fn_type: 1,
   error_type: 2,
-  reference_type: 3,
+  optional_type: 3,
+  reference_type: 4,
 };
 
 const commaSep1 = (rule) => seq(rule, repeat(seq(',', rule)), optional(','));
 const commaSep = (rule) => optional(commaSep1(rule));
+// Two or more, without parentheses: `a, b`.
+const several = (rule) => seq(rule, repeat1(seq(',', rule)));
 
 module.exports = grammar({
   name: 'zamak',
@@ -65,12 +70,14 @@ module.exports = grammar({
       seq(
         choice(
           $.use_declaration,
+          $.import_declaration,
           $.const_declaration,
           $.extern_function,
           $.extern_type,
           $.let_statement,
           $.assignment,
           $.augmented_assignment,
+          $.del_statement,
           $.return_statement,
           $.fail_statement,
           $.assert_statement,
@@ -102,6 +109,9 @@ module.exports = grammar({
     // ---------------------------------------------------------------- declarations
 
     use_declaration: ($) => seq('use', field('path', $.module_path)),
+
+    import_declaration: ($) =>
+      seq('import', field('module', $.identifier), repeat(seq(',', field('module', $.identifier)))),
 
     module_path: ($) => seq($.identifier, repeat(seq('/', $.identifier))),
 
@@ -199,9 +209,14 @@ module.exports = grammar({
         ),
       ),
 
+    // The text that describes a struct, an enum, or an interface. In a function it's an ordinary
+    // expression_statement.
+    _docstring: ($) => seq(field('docstring', choice($.string, $.raw_string)), $._newline),
+
     struct_body: ($) =>
       seq(
         $._indent,
+        optional($._docstring),
         repeat(
           choice(
             $.field_declaration,
@@ -218,6 +233,7 @@ module.exports = grammar({
         field('name', $.identifier),
         ':',
         field('type', $._type),
+        optional(seq('=', field('default', $._expression))),
         $._newline,
       ),
 
@@ -234,6 +250,7 @@ module.exports = grammar({
     enum_body: ($) =>
       seq(
         $._indent,
+        optional($._docstring),
         repeat(
           choice(
             $.enum_variant,
@@ -263,7 +280,8 @@ module.exports = grammar({
         field('body', $.interface_body),
       ),
 
-    interface_body: ($) => seq($._indent, repeat1($.function_signature), $._dedent),
+    interface_body: ($) => 
+      seq($._indent, optional($._docstring), repeat1($.function_signature), $._dedent),
 
     // ------------------------------------------------------------------ statements
 
@@ -271,26 +289,42 @@ module.exports = grammar({
       seq(
         'let',
         optional($.mutable),
-        field('pattern', choice($.identifier, $.tuple_pattern)),
-        optional(seq(':', field('type', $._type))),
-        optional(seq('=', field('value', $._expression))),
+        choice(
+          seq(
+            field('pattern', choice($.identifier, $.tuple_pattern)),
+            optional(seq(':', field('type', $._type))),
+            optional(seq('=', field('value', $._expression))),
+          ),
+          // `let a, b = f()`
+          seq(field('pattern', $.pattern_list), '=', field('value', $._values)),
+        ),
       ),
+
+    pattern_list: ($) => several($.identifier),
+
+    // `a, b`: a tuple without parentheses. Right: in `f(g() catch e: return 1, 2)` the comma
+    // belongs to `return`, as in the compiler.
+    expression_list: ($) => prec.right(several($._expression)),
+
+    _values: ($) => prec.right(choice($._expression, $.expression_list)),
 
     mutable: (_) => 'mut',
 
-    assignment: ($) => seq(field('left', $._expression), '=', field('right', $._expression)),
+    assignment: ($) => seq(field('left', $._values), '=', field('right', $._values)),
 
     augmented_assignment: ($) =>
       seq(
         field('left', $._expression),
         field(
           'operator',
-          choice('+=', '-=', '*=', '/=', '//=', '%=', '&=', '|=', '^=', '<<=', '>>='),
+          choice('+=', '-=', '*=', '/=', '//=', '%=', '**=', '&=', '|=', '^=', '<<=', '>>='),
         ),
         field('right', $._expression),
       ),
 
-    return_statement: ($) => prec.right(seq('return', optional($._expression))),
+    del_statement: ($) => seq('del', $._expression, repeat(seq(',', $._expression))),
+
+    return_statement: ($) => prec.right(seq('return', optional($._values))),
 
     fail_statement: ($) => seq('fail', $._expression),
 
@@ -319,7 +353,13 @@ module.exports = grammar({
     else_clause: ($) => seq('else', ':', field('body', $._suite)),
 
     while_statement: ($) =>
-      seq('while', field('condition', $._expression), ':', field('body', $._suite)),
+      seq(
+        'while',
+        field('condition', $._expression),
+        ':',
+        field('body', $._suite),
+        optional(field('alternative', $.else_clause)),
+      ),
 
     for_statement: ($) =>
       seq(
@@ -329,9 +369,11 @@ module.exports = grammar({
         field('right', choice($._expression, $.range)),
         ':',
         field('body', $._suite),
+        optional(field('alternative', $.else_clause)),
       ),
 
-    loop_variables: ($) => seq($.identifier, optional(seq(',', $.identifier))),
+    // `x`, `i, x`, `i, (name, age)`
+    loop_variables: ($) => commaSep1(choice($.identifier, $.tuple_pattern)),
 
     // ----------------------------------------------------------------------- types
 
@@ -346,6 +388,7 @@ module.exports = grammar({
         $.tuple_type,
         $.reference_type,
         $.function_type,
+        $.optional_type,
         $.error_type,
       ),
 
@@ -380,6 +423,8 @@ module.exports = grammar({
         ),
       ),
 
+    optional_type: ($) => prec.left(PREC.optional_type, seq(field('value', $._type), '|', $.none)),
+
     error_type: ($) =>
       choice(
         prec.left(PREC.error_type, seq(field('value', $._type), '!', field('error', $._type))),
@@ -400,11 +445,12 @@ module.exports = grammar({
         $.raw_string,
         $.true,
         $.false,
+        $.none,
       ),
 
     negative_integer: ($) => seq('-', choice($.integer, $.float)),
 
-    // `Circle(r)`, `Shape.Circle(r)`, `Option.None`. A bare name such as `None` or `r` is an identifier.
+    // `Circle(r)`, `Shape.Circle(r)`, `Option.None`. A bare name such as `Empty` or `r` is an identifier.
     variant_pattern: ($) =>
       choice(
         seq(
@@ -438,9 +484,13 @@ module.exports = grammar({
         $.bytes,
         $.true,
         $.false,
+        $.none,
         $.list,
+        $.list_comprehension,
         $.dictionary,
+        $.dictionary_comprehension,
         $.set,
+        $.set_comprehension,
         $.tuple,
         $.parenthesized_expression,
         $.call,
@@ -464,6 +514,7 @@ module.exports = grammar({
     self: (_) => 'self',
     true: (_) => choice('true', 'True'),
     false: (_) => choice('false', 'False'),
+    none: (_) => 'None',
 
     integer: (_) => token(choice(/0[xX][0-9a-fA-F_]+/, /0[bB][01_]+/, /0[oO][0-7_]+/, /[0-9][0-9_]*/)),
 
@@ -478,26 +529,28 @@ module.exports = grammar({
     comment: (_) => token(seq('#', /.*/)),
 
     // "..." and '...': escapes. f"..." also has `{{`, `}}`, and `{expression}`; rf"..." has no escapes.
+    // Prefixes may be uppercase, as in Python.
     string: ($) =>
       choice(
         plain($, '"', $._double_content),
         plain($, "'", $._single_content),
-        format($, 'f"', '"', $._double_format, $.escape_sequence),
-        format($, "f'", "'", $._single_format, $.escape_sequence),
-        format($, choice('rf"', 'fr"'), '"', $._double_raw_format),
-        format($, choice("rf'", "fr'"), "'", $._single_raw_format),
+        format($, choice('f"', 'F"'), '"', $._double_format, $.escape_sequence),
+        format($, choice("f'", "F'"), "'", $._single_format, $.escape_sequence),
+        format($, /([rR][fF]|[fF][rR])"/, '"', $._double_raw_format),
+        format($, /([rR][fF]|[fF][rR])'/, "'", $._single_raw_format),
         // """...""" (may span multiple lines and contain `"`).
         $._triple_string,
       ),
 
-    _triple_string: (_) => token(seq(optional(choice('f', 'rf', 'fr')), triple())),
+    _triple_string: (_) => token(seq(optional(/[fF]|[rR][fF]|[fF][rR]/), triple())),
 
     _double_content: (_) => token.immediate(prec(2, /[^"\\\n]+/)),
     _single_content: (_) => token.immediate(prec(2, /[^'\\\n]+/)),
     _double_format: (_) => token.immediate(prec(2, /[^"\\{}\n]+/)),
     _single_format: (_) => token.immediate(prec(2, /[^'\\{}\n]+/)),
-    _double_raw_format: (_) => token.immediate(prec(2, /([^"\\{}\n]|\\[^{}\n])+/)),
-    _single_raw_format: (_) => token.immediate(prec(2, /([^'\\{}\n]|\\[^{}\n])+/)),
+    // A backslash is only text, also right before `{x}`.
+    _double_raw_format: (_) => token.immediate(prec(2, /([^"\\{}\n]|\\[^{}\n])+\\?|\\/)),
+    _single_raw_format: (_) => token.immediate(prec(2, /([^'\\{}\n]|\\[^{}\n])+\\?|\\/)),
 
     escape_sequence: (_) =>
       token.immediate(
@@ -521,7 +574,7 @@ module.exports = grammar({
     raw_string: (_) =>
       token(
         seq(
-          'r',
+          /[rR]/,
           choice(triple(), /"([^"\\\n]|\\[^\n])*"/, /'([^'\\\n]|\\[^\n])*'/),
         ),
       ),
@@ -529,24 +582,55 @@ module.exports = grammar({
     // b"..." and b"""...""": ASCII and escapes, no interpolation. rb"..." has no escapes.
     bytes: ($) =>
       choice(
-        token(seq(choice('b', 'rb', 'br'), triple())),
-        token(seq(choice('rb', 'br'), choice(/"([^"\\\n]|\\[^\n])*"/, /'([^'\\\n]|\\[^\n])*'/))),
-        plain($, 'b"', $._double_content, '"'),
-        plain($, "b'", $._single_content, "'"),
+        token(seq(/[bB]|[rR][bB]|[bB][rR]/, triple())),
+        token(seq(/[rR][bB]|[bB][rR]/, choice(/"([^"\\\n]|\\[^\n])*"/, /'([^'\\\n]|\\[^\n])*'/))),
+        plain($, choice('b"', 'B"'), $._double_content, '"'),
+        plain($, choice("b'", "B'"), $._single_content, "'"),
       ),
 
-    list: ($) => seq('[', commaSep($._expression), ']'),
+    list: ($) => seq('[', commaSep(choice($._expression, $.list_splat)), ']'),
 
-    dictionary: ($) => seq('{', commaSep($.pair), '}'),
+    dictionary: ($) => seq('{', commaSep(choice($.pair, $.dictionary_splat)), '}'),
 
     pair: ($) => seq(field('key', $._expression), ':', field('value', $._expression)),
 
-    set: ($) => seq('{', commaSep1($._expression), '}'),
+    set: ($) => seq('{', commaSep1(choice($._expression, $.list_splat)), '}'),
+
+    // `[*xs, 1]`, `{**defaults, "k": 1}`, `print(*xs)`
+    list_splat: ($) => seq('*', $._expression),
+
+    dictionary_splat: ($) => seq('**', $._expression),
+
+    // `[x * x for x in xs if x > 1]`, `{x for x in xs}`, `{k: v for k, v in pairs}`
+    list_comprehension: ($) => seq('[', field('body', $._expression), $._clauses, ']'),
+
+    set_comprehension: ($) => seq('{', field('body', $._expression), $._clauses, '}'),
+
+    dictionary_comprehension: ($) => seq('{', field('body', $.pair), $._clauses, '}'),
+
+    // The argument of `sum(x * x for x in xs)`.
+    generator_expression: ($) => seq(field('body', $._expression), $._clauses),
+
+    _clauses: ($) => seq($.for_in_clause, repeat(choice($.for_in_clause, $.if_clause))),
+
+    for_in_clause: ($) =>
+      prec(
+        PREC.clause,
+        seq(
+          'for',
+          field('left', $.loop_variables),
+          'in',
+          field('right', choice($._expression, $.range)),
+        ),
+      ),
+
+    if_clause: ($) => prec(PREC.clause, seq('if', field('condition', $._expression))),
 
     tuple: ($) =>
       seq('(', choice(seq($._expression, ','), seq($._expression, repeat1(seq(',', $._expression)), optional(','))), ')'),
 
-    parenthesized_expression: ($) => seq('(', $._expression, ')'),
+    parenthesized_expression: ($) =>
+      seq('(', choice($._expression, $.generator_expression), ')'),
 
     type_arguments: ($) => prec.dynamic(1, seq('[', commaSep1($._type), ']')),
 
@@ -560,7 +644,12 @@ module.exports = grammar({
         ),
       ),
 
-    arguments: ($) => seq('(', commaSep(choice($._expression, $.keyword_argument)), ')'),
+    arguments: ($) =>
+      seq(
+        '(',
+        commaSep(choice($._expression, $.generator_expression, $.list_splat, $.keyword_argument)),
+        ')',
+      ),
 
     // `name=value`, or `name: value` in a struct literal such as `Point(x: 1, y: 2)`.
     keyword_argument: ($) =>
@@ -575,10 +664,17 @@ module.exports = grammar({
     subscript: ($) =>
       prec(
         PREC.postfix,
-        seq(field('value', $._expression), '[', choice($._expression, $.slice), ']'),
+        seq(field('value', $._expression), '[', choice($.slice, commaSep1($._expression)), ']'),
       ),
 
-    slice: ($) => seq(optional($._expression), ':', optional($._expression)),
+    // `a:b`, `::-1`
+    slice: ($) =>
+      seq(
+        optional($._expression),
+        ':',
+        optional($._expression),
+        optional(seq(':', optional($._expression))),
+      ),
 
     _fallible: ($) => choice($.call, $.parenthesized_expression, $.try_expression),
 
@@ -611,12 +707,23 @@ module.exports = grammar({
     },
 
     comparison: ($) =>
-      prec.left(
-        PREC.compare,
-        seq(
-          field('left', $._expression),
-          field('operator', choice('==', '!=', '<', '<=', '>', '>=', 'in', alias(seq('not', 'in'), 'not in'))),
-          field('right', $._expression),
+      choice(
+        prec.left(
+          PREC.compare,
+          seq(
+            field('left', $._expression),
+            field('operator', choice('==', '!=', '<', '<=', '>', '>=', 'in', alias(seq('not', 'in'), 'not in'))),
+            field('right', $._expression),
+          ),
+        ),
+        // Only None follows `is`.
+        prec.left(
+          PREC.compare,
+          seq(
+            field('left', $._expression),
+            field('operator', choice('is', alias(seq('is', 'not'), 'is not'))),
+            field('right', $.none),
+          ),
         ),
       ),
 
