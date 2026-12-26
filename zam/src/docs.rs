@@ -266,6 +266,7 @@ fn signatures(module: &str) -> String {
     names.sort();
     let mut types = Vec::new();
     let mut short = Vec::new();
+    let mut kinds = Vec::new();
     for item in lsp::std_items(module) {
         match item.kind {
             "fn" => {
@@ -277,6 +278,7 @@ fn signatures(module: &str) -> String {
                 types.push(listing(module, &item));
                 let members: Vec<&str> = visible(&item).map(|(name, _)| name).collect();
                 short.push(format!("{module}.{}: {}\n", item.name, members.join(", ")));
+                kinds.push(item.name.clone());
             }
         }
     }
@@ -293,7 +295,15 @@ fn signatures(module: &str) -> String {
             short.concat()
         );
     }
-    format!("Functions of `{module}`: {}.\n", names.join(", "))
+    names.extend(kinds);
+    format!(
+        "`{module}` has {}. Look up a name, such as `{module}.{}`, for its signature.\n",
+        names.join(", "),
+        names
+            .iter()
+            .find(|name| name.starts_with(char::is_lowercase))
+            .unwrap_or(&names[0])
+    )
 }
 
 /// 类型的字段、变体和方法里给用户用的那些：不列私有字段、双下划线方法和没写 `pub` 的方法。
@@ -420,9 +430,17 @@ fn replace_word(text: &str, word: &str, with: &str) -> String {
 /// 签名后面接上手册里提到这个名字的几条，再指明整节在哪里。
 fn with_mentions(signature: &str, module: &str, name: &str) -> String {
     let mut text = signature.to_owned();
+    // `ui.Painter` 属于 ui，讲它的却是 canvas 那一节：先找写着全名的。
+    let full = format!("{module}.{name}");
+    let own = |topic: &&Topic| topic.modules.iter().any(|m| m == module) || topic.name == module;
     let topic = topics()
         .iter()
-        .find(|topic| topic.modules.iter().any(|m| m == module) || topic.name == module)
+        .find(|topic| own(topic) && words(&topic.body, &full).next().is_some())
+        .or_else(|| {
+            let mut all = topics().iter();
+            all.find(|topic| words(&topic.body, &full).next().is_some())
+        })
+        .or_else(|| topics().iter().find(own))
         .or_else(|| named(module));
     let Some(topic) = topic else {
         return text;

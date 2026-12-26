@@ -98,12 +98,12 @@ True
 A `string` has Python's methods, indexes, and slices, and positions count characters.
 
 - Cut and join: `split(sep)`, `split()`, `split(sep, 1)`, `rsplit`, `splitlines`, `partition`, `rpartition`, `sep.join(items)`, `strip`, `lstrip`, `rstrip` (all three also take characters), `replace(a, b)`.
-- Search: `x in s`, `find`, `rfind`, `index`, `count`, `startswith`, `endswith` (a string or a tuple).
+- Search: `x in s`, `find`, `rfind`, `index`, `rindex`, `count`, `startswith`, `endswith` (a string or a tuple).
 - Test: `isdigit`, `isalpha`, `isalnum`, `isspace`, `isidentifier`, `isupper`, `islower`.
 - Change: `upper`, `lower`, `title`, `capitalize`, `swapcase` (ASCII letters only), `ljust`, `rjust`, `center`, `zfill`, `expandtabs`.
 - `s[0]`, `s[-1]`, `s[1:4]`, `s[::-1]` give strings. `for ch in s` gives one-character strings. `ord(ch)` and `chr(n)` convert code points.
 - `+` joins strings, `"-" * 20` repeats, and `s += "x"` appends to a `let mut` string in place, so building text in a loop is fast. A number needs an f-string or `str(n)`.
-- Literals: `"a"`, `'a'`, `"""many lines"""`, raw `r"\d+"`, `f"{x}"`.
+- Literals: `"a"`, `'a'`, `"""many lines"""`, raw `r"\d+"`, `f"{x}"`. Escapes: `\n`, `\t`, `\r`, `\0`, `\\`, `\"`, `\x41`, `\u4e2d`, `\U0001F600`.
 - `len(s)` counts characters, and `s.byte_len()` UTF-8 bytes. `s.encode()` gives `bytes`. `string.digits`, `string.ascii_letters`, `string.ascii_lowercase`, and `string.punctuation` are constants.
 - Assigning, passing, or storing a string leaves the original usable.
 
@@ -247,7 +247,7 @@ A dict `{K: V}` keeps insertion order and has Python's methods.
 
 - `let mut m: {string: i64} = {}` needs its type; `{"a": 1}` doesn't. Keys are numbers, bools, strings, or tuples of them.
 - `m[k]` stops the program when `k` is missing. `m.get(k, 0)` gives the default, and `m.get(k)` a `V | None`.
-- `m[k] = v`, `m[k] += 1`, `k in m`, `len(m)`, `del m[k]`, `m.pop(k)`, `m.pop(k, 0)`, `m.setdefault(k, v)`, `m.update(other)`, `a | b`, `m.copy()`, `m.clear()`.
+- `m[k] = v`, `m[k] += 1`, `k in m`, `len(m)`, `del m[k]`, `m.pop(k)`, `m.pop(k, 0)`, `m.popitem()`, `m.setdefault(k, v)`, `m.update(other)`, `a | b`, `m.copy()`, `m.clear()`, `dict.fromkeys(keys, 0)`.
 - `for k in m`, `for k, v in m.items()`, `m.keys()`, `m.values()`. Don't add or remove keys while looping over `m`; loop over `list(m)`.
 - Count: `counts[w] = counts.get(w, 0) + 1`. Group: `groups.setdefault(k, []).append(x)`.
 - `m.get(k, [])` borrows a list inside the map, for reading. To change it, use `m[k].append(x)` or `setdefault`.
@@ -279,7 +279,7 @@ the 2
 A set `{T}` has Python's methods and operators.
 
 - `let mut s: {i64} = {}` is an empty set, and `set(xs)` makes one from a list. Items are what a dict key can be.
-- `add`, `discard`, `remove`, `update`, `pop`, `clear`, `x in s`, `len(s)`, `a | b`, `a & b`, `a - b`, `a ^ b`, `a <= b`, `isdisjoint`.
+- `add`, `discard`, `remove`, `update`, `pop`, `clear`, `x in s`, `len(s)`, `a | b`, `a & b`, `a - b`, `a ^ b`, `a <= b`. The methods `union`, `intersection`, `difference`, `symmetric_difference`, `issubset`, `issuperset`, and `isdisjoint` also take lists.
 - A set has no order: use `sorted(s)` for output that must be stable.
 
 ```zamak
@@ -534,7 +534,7 @@ b 9 y
 
 - Return a value or `None`; both fit `-> i64 | None`.
 - Test before use, as a type checker for Python asks: after `if x is None: return`, or inside `if x is not None:`, `x` is the value. Without the test, using it is an error.
-- `x or fallback` gives the value or the fallback; it also replaces `0` and `""`, as in Python. `x.unwrap_or(fallback)` replaces only `None`.
+- `x or fallback` gives the value or the fallback; it also replaces `0` and `""`, as in Python. `x.unwrap_or(fallback)` replaces only `None`. `is_some()`, `is_none()`, and `unwrap()`, which stops the program on `None`, exist too.
 - `match x:` has the arms `Some(v): ...` and `None: ...`.
 - For a failure with a reason, use an error instead: see `errors`.
 
@@ -661,7 +661,7 @@ True Account(owner='bo', cents=0, log=[])
 <!-- keys: operator overloading, dunder, magic method, __add__, __eq__, __lt__, __str__, __repr__, __len__, __contains__, __bool__, __mul__, __neg__, __radd__, equality, custom print, 运算符, 重载 -->
 A struct or enum takes operators through Python's method names.
 
-- `__add__`, `__sub__`, `__mul__`, `__truediv__`, `__floordiv__`, `__mod__`, `__neg__`, and the reflected `__radd__`, `__rmul__`, and so on.
+- `__add__`, `__sub__`, `__mul__`, `__truediv__`, `__floordiv__`, `__mod__`, `__neg__`, and the reflected `__radd__`, `__rsub__`, `__rmul__`, `__rtruediv__`, `__rfloordiv__`, `__rmod__`.
 - `__eq__` (also decides `!=`), `__lt__`, `__le__`, `__gt__`, `__ge__`. Without `__eq__`, `==` compares the fields. `sort()` and `min` use `__lt__`.
 - `__str__` decides what `print`, `str(x)`, and `f"{x}"` show. `__len__`, `__contains__`, and `__bool__` serve `len(x)`, `v in x`, and conditions.
 - Define one several times for different operand types: `__mul__(&self, k: f64)` and `__mul__(&self, other: &Vec2)`.
@@ -1153,7 +1153,7 @@ order 12 12 0
 - Server: `http.serve(host, port, handler)?` calls `fn handler(req: &http.Request) -> http.Response` on several threads. The handler is a named function without captures.
 - To give handlers a state, such as a database path, use `http.serve_with(host, port, state, handler)?` with `fn handler(state: &S, req: &http.Request) -> http.Response!string`. Each worker thread gets its own copy of `state`; an error becomes status 500.
 - A request has `method`, `path`, `query`, `headers`, `body`, `text()?`, `json()?`, `args()?`, and `arg("q", default="")?`.
-- HTTPS server: pass `cert_file=` and `key_file=`.
+- HTTPS checks certificates against the system's roots, or the file in `SSL_CERT_FILE`. For an HTTPS server, pass `cert_file=` and `key_file=`.
 
 ```zamak,check
 struct Note:
@@ -1359,7 +1359,7 @@ fn main():
 - `math.floor`, `math.ceil`, and `math.trunc` give an `i64`, so they work as indexes. `abs`, `round`, `min`, `max`, and `pow` need no module.
 - Constants: `math.pi`, `math.e`, `math.tau`, `math.inf`, `math.nan`.
 - A call without a result, such as `math.sqrt(-1)`, stops the program. Test the argument first.
-- There is no `numpy` or `statistics`: a mean is `sum(xs) / len(xs)`.
+- Not there: `modf`, `frexp`, `gamma`, `lgamma`. There is no `numpy` or `statistics`: a mean is `sum(xs) / len(xs)`.
 
 ```zamak
 fn main():
@@ -1450,7 +1450,7 @@ fn main() -> !string:
 
 ## ui
 
-<!-- keys: gui, window, tkinter, qt, button, label, entry, checkbox, table, dialog, menu, desktop app, form, layout, widget, file picker, file dialog, dialogs, 窗口, 界面, 按钮 -->
+<!-- modules: ui; keys: gui, window, tkinter, qt, button, label, entry, checkbox, table, dialog, menu, desktop app, form, layout, widget, file picker, file dialog, dialogs, 窗口, 界面, 按钮 -->
 `ui` builds native windows. State lives in one struct, and named functions change it.
 
 - Controls: `ui.label(t)`, `ui.button(t)`, `ui.entry()`, `ui.password()`, `ui.text_area()`, `ui.checkbox(t)`, `ui.choice(items)`, `ui.radio(items)`, `ui.slider(lo, hi)`, `ui.spinbox(lo, hi)`, `ui.progress()`, `ui.table(columns)`, `ui.separator()`.
@@ -1489,7 +1489,7 @@ fn main():
 
 ## canvas
 
-<!-- keys: draw, drawing, painter, widgets, chart, animation, game, game loop, pygame, matplotlib, plot, mouse, keyboard, graphics, theme, dark mode, 画布, 绘图, 动画, 游戏, 图表 -->
+<!-- modules: widgets; keys: draw, drawing, painter, chart, animation, game, game loop, pygame, matplotlib, plot, mouse, keyboard, graphics, theme, dark mode, 画布, 绘图, 动画, 游戏, 图表 -->
 A `ui.canvas()` shows what a function draws, and reports the mouse and keyboard.
 
 - `app.on_draw(c, draw)` with `fn draw(s: &mut State, p: &ui.Painter)`. It runs again after `c.redraw()`. For an animation, change the state in `app.every(16, tick)` and redraw.
