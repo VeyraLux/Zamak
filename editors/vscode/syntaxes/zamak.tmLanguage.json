@@ -396,6 +396,17 @@
     "keywords": {
       "patterns": [
         {
+          "match": "^(import)\\s+([A-Za-z_][A-Za-z0-9_]*(?:\\s*,\\s*[A-Za-z_][A-Za-z0-9_]*)*)",
+          "captures": {
+            "1": {
+              "name": "keyword.other.zamak"
+            },
+            "2": {
+              "name": "entity.name.namespace.zamak"
+            }
+          }
+        },
+        {
           "name": "keyword.control.zamak",
           "match": "\\b(?:if|elif|else|while|for|in|break|continue|return|catch|match|pass|assert)\\b"
         },
