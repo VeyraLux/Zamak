@@ -164,7 +164,7 @@ def main():
              rows=series('wordfreq', 'run_s'), fmt=human_time),
     ]
     footprint = [
-        dict(title='Executable size', note='Hello world, built on Windows with GCC. Linux: 16 KB; MSVC: 143 KB.',
+        dict(title='Executable size', note='Hello world, built on Windows with GCC. Linux: 17 KB; MSVC: 143 KB.',
              rows=series('hello', 'size_bytes', True, 'needs a runtime installed'), fmt=human_bytes),
         dict(title='Startup time', note='Hello world, from launch to exit.',
              rows=series('hello', 'run_s'), fmt=human_time),

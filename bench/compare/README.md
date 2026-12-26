@@ -31,6 +31,32 @@ Every number in this file can be reproduced with those commands. `--languages` a
 
 The programs themselves are in [programs/](programs), one file per language per task. `programs/c/binarytrees_arena.c` is the arena variant used by `c-arena`; it is a separate file rather than a flag so the diff against `binarytrees.c` is readable.
 
+## Results (2026-12-26)
+
+zam 0.3.0 on the same machine and toolchains (Node.js 26.15.1). Two full runs (`results/compare-20261226-190355` and `results/compare-20261226-231928`) shared the CPU with a rendering job, and C alone took up to 60% longer than on 2026-12-03, so their times aren't comparable with the tables below. The ratio of Zamak to C in the same run is:
+
+| Program | 2026-12-03, zam 0.2.3 | 2026-12-26, first run | 2026-12-26, second run |
+| --- | ---: | ---: | ---: |
+| n-body | 1.18 | 1.07 | 1.09 |
+| spectral-norm | 0.96 | 1.07 | 1.00 |
+| fannkuch-redux | 1.04 | 0.98 | 1.01 |
+| binary-trees | 0.28 | 0.29 | 0.27 |
+| primes | 0.39 | 0.41 | 0.36 |
+| word frequency | 1.11 | 1.04 | 1.32 |
+
+To see whether 0.3.0 is slower than 0.2.3, we ran the programs built by both versions and by C in turn, nine times each. These are the fastest inner times:
+
+| Program | zam 0.2.3 | zam 0.3.0 | C |
+| --- | ---: | ---: | ---: |
+| n-body | 185 ms | 173 ms | 159 ms |
+| spectral-norm | 207 ms | 180 ms | 196 ms |
+| fannkuch-redux | 187 ms | 186 ms | 187 ms |
+| binary-trees | 225 ms | 212 ms | 986 ms |
+| primes | 220 ms | 197 ms | 592 ms |
+| word frequency | 107 ms | 104 ms | 90 ms |
+
+The hello world is 59,678 bytes with GCC on Windows (0.2.3: 61,411), 146,432 with MSVC (147,968), and 16,848 with GCC 13.3 on Linux (17,000), where the C version is 15,960.
+
 ## Results (2026-12-03)
 
 Windows, zam 0.2.3 (GCC back end, `ff2c0c8` with moved-value drop elision), GCC 16.1.0, rustc 1.99.0, Go 1.26.4, OpenJDK 11.0.28, Node.js 26.3.0, Python 3.11.9 (`results/compare-20261203-214255/results.json`). Compared with the pre-optimization baseline on the same build (`results/compare-20261203-212858/results.json`), moved-value drop elision lowered Zamak `binary-trees` outer time from 306.7 ms to 294.2 ms (inner compute from 291.1 ms to 270.1 ms, -7.2%) and binary size from 79,754 B to 79,179 B. Matched-flag `c-unroll` and `c-arena` controls were not re-run in this batch; see the 2026-10-21 control measurements below for the `malloc` vs arena breakdown.

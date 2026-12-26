@@ -1,10 +1,10 @@
 # Appendix B: Performance
 
-Zamak compiles through C, so well-written Zamak code usually runs within a few percent of C. This appendix shows measured results, including where Zamak is slower, explains where Zamak's safety checks cost time and how the compiler removes them, and gives tips for fast code.
+Zamak compiles through C, so well-written Zamak code usually runs close to the speed of C. This appendix shows measured results, including where Zamak is slower, explains where Zamak's safety checks cost time and how the compiler removes them, and gives tips for fast code.
 
 ## Measured results
 
-The repository's [comparison benchmark](https://github.com/VeyraLux/Zamak/tree/main/bench/compare) runs the same programs in seven languages on one machine (Windows, with GCC 16.1.0 compiling both C and Zamak). Run time in milliseconds from the 2026-12-03 run (`compare-20261203-214255`, lower is better):
+The repository's [comparison benchmark](https://github.com/VeyraLux/Zamak/tree/main/bench/compare) runs the same programs in seven languages on one machine (Windows, with GCC 16.1.0 compiling both C and Zamak). Run time in milliseconds from the 2026-12-03 run with Zamak 0.2.3 (`compare-20261203-214255`, lower is better):
 
 | Program | Zamak | C | Rust | Go | Java | Node.js | Python |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -17,14 +17,26 @@ The repository's [comparison benchmark](https://github.com/VeyraLux/Zamak/tree/m
 
 Read the table with these caveats:
 
-- **n-body**: Rust is about 40% faster than both Zamak and C.
+- **n-body**: Rust is about 40% faster than C, and Zamak is 18% slower than C in this run. In later runs, Zamak was 7 to 9% slower.
+- **word frequency**: Zamak is 11% slower than C in this run, and 4 to 32% slower in later runs.
 - **binary-trees** measures allocation strategy, not code generation. The C reference calls `malloc` for every node, while Zamak reuses small list buffers. A C version with an arena allocator takes 63 ms.
 - **primes**: Zamak and Rust divide in 32 bits when both numbers fit, and GCC compiles the C reference's 64-bit `%` as a full 64-bit division.
 - **spectral-norm** uses `@wrapping` on its hot function; see below.
 - Giving C the `-funroll-loops` flag that Zamak's back end adds doesn't make C faster.
-- Results move by a few percent between runs. The benchmark's README has every run, the machine, and the commands to reproduce them.
+- Results move between runs, because other programs use the machine too. The benchmark's README has the runs, the machine, and the commands to reproduce them.
 
-A hello world is 16 KB on Linux, about the size of C's. On Windows, Zamak links the C runtime statically, so a hello world is about 143 KB.
+Zamak 0.3.0 runs these programs as fast as 0.2.3. We ran both versions and C in turn, nine times each, and compared the fastest run. The numbers are the time each program measures for its own work, in milliseconds:
+
+| Program | Zamak 0.2.3 | Zamak 0.3.0 | C |
+| --- | ---: | ---: | ---: |
+| n-body | 185 | 173 | 159 |
+| spectral-norm | 207 | 180 | 196 |
+| fannkuch-redux | 187 | 186 | 187 |
+| binary-trees | 225 | 212 | 986 |
+| primes | 220 | 197 | 592 |
+| word frequency | 107 | 104 | 90 |
+
+A hello world is 17 KB on Linux, about the size of C's. On Windows, Zamak links the C runtime statically, so a hello world is about 143 KB.
 
 ## What the safety checks cost
 

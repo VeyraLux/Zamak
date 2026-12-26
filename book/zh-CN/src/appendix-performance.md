@@ -1,10 +1,10 @@
 # 附录 B：性能
 
-Zamak 经由 C 编译，写得好的 Zamak 代码通常与 C 只差几个百分点。这篇附录给出实测结果（包括 Zamak 慢的地方），说明 Zamak 的安全检查在哪里花时间、编译器怎样去掉它们，并给出写出高效代码的建议。
+Zamak 经由 C 编译，写得好的 Zamak 代码通常接近 C 的速度。这篇附录给出实测结果（包括 Zamak 慢的地方），说明 Zamak 的安全检查在哪里花时间、编译器怎样去掉它们，并给出写出高效代码的建议。
 
 ## 实测结果
 
-仓库里的[对比测试](https://github.com/VeyraLux/Zamak/tree/main/bench/compare)在同一台机器上用七种语言运行同样的程序（Windows，C 和 Zamak 都用 GCC 16.1.0 编译）。以下是 2026-12-03 这一批（`compare-20261203-214255`）的运行时间，单位毫秒（越小越好）：
+仓库里的[对比测试](https://github.com/VeyraLux/Zamak/tree/main/bench/compare)在同一台机器上用七种语言运行同样的程序（Windows，C 和 Zamak 都用 GCC 16.1.0 编译）。以下是 2026-12-03 用 Zamak 0.2.3 测的一批（`compare-20261203-214255`）的运行时间，单位毫秒（越小越好）：
 
 | 程序 | Zamak | C | Rust | Go | Java | Node.js | Python |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -17,14 +17,26 @@ Zamak 经由 C 编译，写得好的 Zamak 代码通常与 C 只差几个百分�
 
 看这张表时请注意：
 
-- **n-body**：Rust 比 Zamak 和 C 都快约 40%。
+- **n-body**：Rust 比 C 快约 40%，Zamak 在这一批里比 C 慢 18%，后来几次慢 7% 到 9%。
+- **词频统计**：Zamak 在这一批里比 C 慢 11%，后来几次慢 4% 到 32%。
 - **binary-trees** 量的是分配策略，不是代码生成。C 参考实现每个节点都调用一次 `malloc`，Zamak 复用小的列表缓冲区。改用 arena 分配的 C 版本只要 63 ms。
 - **素数统计**：两个数都放得进 32 位时，Zamak 和 Rust 用 32 位除法；GCC 把 C 参考实现里的 64 位 `%` 编译成完整的 64 位除法。
 - **spectral-norm** 的热点函数用了 `@wrapping`，见下文。
 - 给 C 加上 Zamak 后端同样使用的 `-funroll-loops`，C 并不会变快。
-- 每次运行的结果会有几个百分点的浮动。每一批数据、机器配置和复现命令都在对比测试的 README 里。
+- 机器上还有别的程序在运行，所以每次的结果会浮动。每一批数据、机器配置和复现命令都在对比测试的 README 里。
 
-Linux 上 hello world 只有 16 KB，与 C 相当。Windows 上 Zamak 静态链接 C 运行库，hello world 约 143 KB。
+Zamak 0.3.0 跑这些程序和 0.2.3 一样快。我们让两个版本和 C 轮流运行，各跑九次，比较最快的一次。数字是每个程序自己量的计算时间，单位毫秒：
+
+| 程序 | Zamak 0.2.3 | Zamak 0.3.0 | C |
+| --- | ---: | ---: | ---: |
+| n-body | 185 | 173 | 159 |
+| spectral-norm | 207 | 180 | 196 |
+| fannkuch-redux | 187 | 186 | 187 |
+| binary-trees | 225 | 212 | 986 |
+| 素数统计 | 220 | 197 | 592 |
+| 词频统计 | 107 | 104 | 90 |
+
+Linux 上 hello world 只有 17 KB，与 C 相当。Windows 上 Zamak 静态链接 C 运行库，hello world 约 143 KB。
 
 ## 安全检查的开销
 
