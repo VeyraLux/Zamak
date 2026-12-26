@@ -32,10 +32,6 @@
         "named": true
       },
       {
-        "type": "character",
-        "named": true
-      },
-      {
         "type": "comparison",
         "named": true
       },
@@ -45,6 +41,10 @@
       },
       {
         "type": "dictionary",
+        "named": true
+      },
+      {
+        "type": "dictionary_comprehension",
         "named": true
       },
       {
@@ -76,7 +76,15 @@
         "named": true
       },
       {
+        "type": "list_comprehension",
+        "named": true
+      },
+      {
         "type": "match_expression",
+        "named": true
+      },
+      {
+        "type": "none",
         "named": true
       },
       {
@@ -97,6 +105,10 @@
       },
       {
         "type": "set",
+        "named": true
+      },
+      {
+        "type": "set_comprehension",
         "named": true
       },
       {
@@ -130,10 +142,6 @@
     "named": true,
     "subtypes": [
       {
-        "type": "character",
-        "named": true
-      },
-      {
         "type": "false",
         "named": true
       },
@@ -151,6 +159,10 @@
       },
       {
         "type": "negative_integer",
+        "named": true
+      },
+      {
+        "type": "none",
         "named": true
       },
       {
@@ -200,6 +212,10 @@
         "named": true
       },
       {
+        "type": "optional_type",
+        "named": true
+      },
+      {
         "type": "reference_type",
         "named": true
       },
@@ -234,7 +250,15 @@
           "named": true
         },
         {
+          "type": "generator_expression",
+          "named": true
+        },
+        {
           "type": "keyword_argument",
+          "named": true
+        },
+        {
+          "type": "list_splat",
           "named": true
         }
       ]
@@ -277,6 +301,10 @@
           {
             "type": "_expression",
             "named": true
+          },
+          {
+            "type": "expression_list",
+            "named": true
           }
         ]
       },
@@ -286,6 +314,10 @@
         "types": [
           {
             "type": "_expression",
+            "named": true
+          },
+          {
+            "type": "expression_list",
             "named": true
           }
         ]
@@ -346,6 +378,10 @@
           },
           {
             "type": "&=",
+            "named": false
+          },
+          {
+            "type": "**=",
             "named": false
           },
           {
@@ -515,6 +551,10 @@
           "named": true
         },
         {
+          "type": "del_statement",
+          "named": true
+        },
+        {
           "type": "enum_definition",
           "named": true
         },
@@ -544,6 +584,10 @@
         },
         {
           "type": "if_statement",
+          "named": true
+        },
+        {
+          "type": "import_declaration",
           "named": true
         },
         {
@@ -809,6 +853,14 @@
             "named": false
           },
           {
+            "type": "is",
+            "named": false
+          },
+          {
+            "type": "is not",
+            "named": false
+          },
+          {
             "type": "not in",
             "named": false
           }
@@ -930,6 +982,21 @@
     }
   },
   {
+    "type": "del_statement",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": true,
+      "required": true,
+      "types": [
+        {
+          "type": "_expression",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
     "type": "dictionary",
     "named": true,
     "fields": {},
@@ -938,7 +1005,56 @@
       "required": false,
       "types": [
         {
+          "type": "dictionary_splat",
+          "named": true
+        },
+        {
           "type": "pair",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
+    "type": "dictionary_comprehension",
+    "named": true,
+    "fields": {
+      "body": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "pair",
+            "named": true
+          }
+        ]
+      }
+    },
+    "children": {
+      "multiple": true,
+      "required": true,
+      "types": [
+        {
+          "type": "for_in_clause",
+          "named": true
+        },
+        {
+          "type": "if_clause",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
+    "type": "dictionary_splat",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": false,
+      "required": true,
+      "types": [
+        {
+          "type": "_expression",
           "named": true
         }
       ]
@@ -989,7 +1105,22 @@
   {
     "type": "enum_body",
     "named": true,
-    "fields": {},
+    "fields": {
+      "docstring": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "raw_string",
+            "named": true
+          },
+          {
+            "type": "string",
+            "named": true
+          }
+        ]
+      }
+    },
     "children": {
       "multiple": true,
       "required": false,
@@ -1113,6 +1244,21 @@
           }
         ]
       }
+    }
+  },
+  {
+    "type": "expression_list",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": true,
+      "required": true,
+      "types": [
+        {
+          "type": "_expression",
+          "named": true
+        }
+      ]
     }
   },
   {
@@ -1266,6 +1412,16 @@
     "type": "field_declaration",
     "named": true,
     "fields": {
+      "default": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "_expression",
+            "named": true
+          }
+        ]
+      },
       "name": {
         "multiple": false,
         "required": true,
@@ -1289,9 +1445,49 @@
     }
   },
   {
+    "type": "for_in_clause",
+    "named": true,
+    "fields": {
+      "left": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "loop_variables",
+            "named": true
+          }
+        ]
+      },
+      "right": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "_expression",
+            "named": true
+          },
+          {
+            "type": "range",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
     "type": "for_statement",
     "named": true,
     "fields": {
+      "alternative": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "else_clause",
+            "named": true
+          }
+        ]
+      },
       "body": {
         "multiple": false,
         "required": true,
@@ -1462,6 +1658,36 @@
     }
   },
   {
+    "type": "generator_expression",
+    "named": true,
+    "fields": {
+      "body": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "_expression",
+            "named": true
+          }
+        ]
+      }
+    },
+    "children": {
+      "multiple": true,
+      "required": true,
+      "types": [
+        {
+          "type": "for_in_clause",
+          "named": true
+        },
+        {
+          "type": "if_clause",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
     "type": "generic_type",
     "named": true,
     "fields": {},
@@ -1474,6 +1700,22 @@
           "named": true
         }
       ]
+    }
+  },
+  {
+    "type": "if_clause",
+    "named": true,
+    "fields": {
+      "condition": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "_expression",
+            "named": true
+          }
+        ]
+      }
     }
   },
   {
@@ -1563,9 +1805,40 @@
     }
   },
   {
+    "type": "import_declaration",
+    "named": true,
+    "fields": {
+      "module": {
+        "multiple": true,
+        "required": true,
+        "types": [
+          {
+            "type": "identifier",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
     "type": "interface_body",
     "named": true,
-    "fields": {},
+    "fields": {
+      "docstring": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "raw_string",
+            "named": true
+          },
+          {
+            "type": "string",
+            "named": true
+          }
+        ]
+      }
+    },
     "children": {
       "multiple": true,
       "required": true,
@@ -1718,6 +1991,10 @@
             "named": true
           },
           {
+            "type": "pattern_list",
+            "named": true
+          },
+          {
             "type": "tuple_pattern",
             "named": true
           }
@@ -1739,6 +2016,10 @@
         "types": [
           {
             "type": "_expression",
+            "named": true
+          },
+          {
+            "type": "expression_list",
             "named": true
           }
         ]
@@ -1762,6 +2043,55 @@
     "children": {
       "multiple": true,
       "required": false,
+      "types": [
+        {
+          "type": "_expression",
+          "named": true
+        },
+        {
+          "type": "list_splat",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
+    "type": "list_comprehension",
+    "named": true,
+    "fields": {
+      "body": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "_expression",
+            "named": true
+          }
+        ]
+      }
+    },
+    "children": {
+      "multiple": true,
+      "required": true,
+      "types": [
+        {
+          "type": "for_in_clause",
+          "named": true
+        },
+        {
+          "type": "if_clause",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
+    "type": "list_splat",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": false,
+      "required": true,
       "types": [
         {
           "type": "_expression",
@@ -1799,6 +2129,10 @@
       "types": [
         {
           "type": "identifier",
+          "named": true
+        },
+        {
+          "type": "tuple_pattern",
           "named": true
         }
       ]
@@ -1957,6 +2291,32 @@
     }
   },
   {
+    "type": "optional_type",
+    "named": true,
+    "fields": {
+      "value": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "_type",
+            "named": true
+          }
+        ]
+      }
+    },
+    "children": {
+      "multiple": false,
+      "required": true,
+      "types": [
+        {
+          "type": "none",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
     "type": "or_pattern",
     "named": true,
     "fields": {},
@@ -2063,6 +2423,25 @@
         {
           "type": "_expression",
           "named": true
+        },
+        {
+          "type": "generator_expression",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
+    "type": "pattern_list",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": true,
+      "required": true,
+      "types": [
+        {
+          "type": "identifier",
+          "named": true
         }
       ]
     }
@@ -2122,6 +2501,10 @@
       "types": [
         {
           "type": "_expression",
+          "named": true
+        },
+        {
+          "type": "expression_list",
           "named": true
         }
       ]
@@ -2193,6 +2576,40 @@
       "types": [
         {
           "type": "_expression",
+          "named": true
+        },
+        {
+          "type": "list_splat",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
+    "type": "set_comprehension",
+    "named": true,
+    "fields": {
+      "body": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "_expression",
+            "named": true
+          }
+        ]
+      }
+    },
+    "children": {
+      "multiple": true,
+      "required": true,
+      "types": [
+        {
+          "type": "for_in_clause",
+          "named": true
+        },
+        {
+          "type": "if_clause",
           "named": true
         }
       ]
@@ -2266,6 +2683,10 @@
           "named": true
         },
         {
+          "type": "del_statement",
+          "named": true
+        },
+        {
           "type": "enum_definition",
           "named": true
         },
@@ -2295,6 +2716,10 @@
         },
         {
           "type": "if_statement",
+          "named": true
+        },
+        {
+          "type": "import_declaration",
           "named": true
         },
         {
@@ -2358,7 +2783,22 @@
   {
     "type": "struct_body",
     "named": true,
-    "fields": {},
+    "fields": {
+      "docstring": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "raw_string",
+            "named": true
+          },
+          {
+            "type": "string",
+            "named": true
+          }
+        ]
+      }
+    },
     "children": {
       "multiple": true,
       "required": false,
@@ -2452,7 +2892,7 @@
       }
     },
     "children": {
-      "multiple": false,
+      "multiple": true,
       "required": true,
       "types": [
         {
@@ -2716,6 +3156,16 @@
     "type": "while_statement",
     "named": true,
     "fields": {
+      "alternative": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "else_clause",
+            "named": true
+          }
+        ]
+      },
       "body": {
         "multiple": false,
         "required": true,
@@ -2767,6 +3217,10 @@
     "named": false
   },
   {
+    "type": "'",
+    "named": false
+  },
+  {
     "type": "(",
     "named": false
   },
@@ -2780,6 +3234,10 @@
   },
   {
     "type": "**",
+    "named": false
+  },
+  {
+    "type": "**=",
     "named": false
   },
   {
@@ -2891,6 +3349,22 @@
     "named": false
   },
   {
+    "type": "B\"",
+    "named": false
+  },
+  {
+    "type": "B'",
+    "named": false
+  },
+  {
+    "type": "F\"",
+    "named": false
+  },
+  {
+    "type": "F'",
+    "named": false
+  },
+  {
     "type": "False",
     "named": false
   },
@@ -2927,6 +3401,10 @@
     "named": false
   },
   {
+    "type": "b'",
+    "named": false
+  },
+  {
     "type": "brace_escape",
     "named": true
   },
@@ -2937,10 +3415,6 @@
   {
     "type": "catch",
     "named": false
-  },
-  {
-    "type": "character",
-    "named": true
   },
   {
     "type": "comment",
@@ -2954,6 +3428,10 @@
   {
     "type": "continue_statement",
     "named": true
+  },
+  {
+    "type": "del",
+    "named": false
   },
   {
     "type": "elif",
@@ -2977,6 +3455,10 @@
   },
   {
     "type": "f\"",
+    "named": false
+  },
+  {
+    "type": "f'",
     "named": false
   },
   {
@@ -3008,6 +3490,10 @@
     "named": false
   },
   {
+    "type": "import",
+    "named": false
+  },
+  {
     "type": "in",
     "named": false
   },
@@ -3017,6 +3503,14 @@
   },
   {
     "type": "interface",
+    "named": false
+  },
+  {
+    "type": "is",
+    "named": false
+  },
+  {
+    "type": "is not",
     "named": false
   },
   {
@@ -3034,6 +3528,10 @@
   {
     "type": "mut",
     "named": false
+  },
+  {
+    "type": "none",
+    "named": true
   },
   {
     "type": "not",

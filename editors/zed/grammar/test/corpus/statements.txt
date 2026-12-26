@@ -6,6 +6,7 @@ let n = 1
 let mut count: i64 = 0
 let (q, r) = divmod(17, 5)
 count += 1
+count **= 2
 xs[i] //= 2
 p.x = 3
 
@@ -30,6 +31,9 @@ p.x = 3
       (arguments
         (integer)
         (integer))))
+  (augmented_assignment
+    (identifier)
+    (integer))
   (augmented_assignment
     (identifier)
     (integer))
@@ -102,8 +106,10 @@ while io.read_line(&mut line)?:
     (loop_variables
       (identifier)
       (identifier))
-    (borrow_expression
-      (identifier))
+    (call
+      (identifier)
+      (arguments
+        (identifier)))
     (block
       (if_statement
         (comparison
@@ -132,6 +138,145 @@ while io.read_line(&mut line)?:
             (identifier)))))
     (block
       (pass_statement))))
+
+=====================
+Several names at once
+=====================
+
+let a, b = b, a
+let mut low, high = bounds(xs)
+a, b = b, a
+xs[i], xs[j] = xs[j], xs[i]
+pair = 1, 2
+fn f() -> (i64, i64):
+    if a: return a, b
+    return b, a
+
+---
+
+(source_file
+  (let_statement
+    (pattern_list
+      (identifier)
+      (identifier))
+    (expression_list
+      (identifier)
+      (identifier)))
+  (let_statement
+    (mutable)
+    (pattern_list
+      (identifier)
+      (identifier))
+    (call
+      (identifier)
+      (arguments
+        (identifier))))
+  (assignment
+    (expression_list
+      (identifier)
+      (identifier))
+    (expression_list
+      (identifier)
+      (identifier)))
+  (assignment
+    (expression_list
+      (subscript
+        (identifier)
+        (identifier))
+      (subscript
+        (identifier)
+        (identifier)))
+    (expression_list
+      (subscript
+        (identifier)
+        (identifier))
+      (subscript
+        (identifier)
+        (identifier))))
+  (assignment
+    (identifier)
+    (expression_list
+      (integer)
+      (integer)))
+  (function_definition
+    (identifier)
+    (parameters)
+    (tuple_type
+      (type_identifier
+        (identifier))
+      (type_identifier
+        (identifier)))
+    (block
+      (if_statement
+        (identifier)
+        (block
+          (return_statement
+            (expression_list
+              (identifier)
+              (identifier)))))
+      (return_statement
+        (expression_list
+          (identifier)
+          (identifier))))))
+
+======================================
+Loops with else, nested names, and del
+======================================
+
+for a, b, c in rows:
+    pass
+for i, (name, age) in enumerate(people): break
+else:
+    pass
+while a:
+    pass
+else: b()
+del xs[0], d["k"]
+
+---
+
+(source_file
+  (for_statement
+    (loop_variables
+      (identifier)
+      (identifier)
+      (identifier))
+    (identifier)
+    (block
+      (pass_statement)))
+  (for_statement
+    (loop_variables
+      (identifier)
+      (tuple_pattern
+        (identifier)
+        (identifier)))
+    (call
+      (identifier)
+      (arguments
+        (identifier)))
+    (block
+      (break_statement))
+    (else_clause
+      (block
+        (pass_statement))))
+  (while_statement
+    (identifier)
+    (block
+      (pass_statement))
+    (else_clause
+      (block
+        (expression_statement
+          (call
+            (identifier)
+            (arguments))))))
+  (del_statement
+    (subscript
+      (identifier)
+      (integer))
+    (subscript
+      (identifier)
+      (string
+        (string_content)))))
 
 ====================
 Return, fail, assert
@@ -364,21 +509,11 @@ x = 1
 
 ---
 
-=====================================
-Power augmented assignment rejected
+==================
+Del needs a target
 :error
-=====================================
+==================
 
-x **= 2
-
----
-
-================================
-Three loop variables rejected
-:error
-================================
-
-for a, b, c in xs:
-    pass
+del
 
 ---

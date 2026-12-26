@@ -332,6 +332,191 @@ struct Marker: pass
     (identifier)
     (pass_statement)))
 
+=======
+Imports
+=======
+
+import json
+import math, helpers
+
+---
+
+(source_file
+  (import_declaration
+    (identifier))
+  (import_declaration
+    (identifier)
+    (identifier)))
+
+=================================
+Struct fields with default values
+=================================
+
+struct Server:
+    host: string
+    port: i64 = 8080
+    tags: [string] = []
+
+---
+
+(source_file
+  (struct_definition
+    (identifier)
+    (struct_body
+      (field_declaration
+        (identifier)
+        (type_identifier
+          (identifier)))
+      (field_declaration
+        (identifier)
+        (type_identifier
+          (identifier))
+        (integer))
+      (field_declaration
+        (identifier)
+        (list_type
+          (type_identifier
+            (identifier)))
+        (list)))))
+
+==========
+Docstrings
+==========
+
+"""A file."""
+struct A:
+    """A struct."""
+    x: i64
+enum B:
+    r"""An enum."""
+    C
+interface D:
+    "An interface."
+    fn f(&self)
+fn g():
+    """A function."""
+    pass
+
+---
+
+(source_file
+  (expression_statement
+    (string))
+  (struct_definition
+    (identifier)
+    (struct_body
+      (string)
+      (field_declaration
+        (identifier)
+        (type_identifier
+          (identifier)))))
+  (enum_definition
+    (identifier)
+    (enum_body
+      (raw_string)
+      (enum_variant
+        (identifier))))
+  (interface_definition
+    (identifier)
+    (interface_body
+      (string
+        (string_content))
+      (function_signature
+        (identifier)
+        (parameters
+          (self_parameter
+            (self))))))
+  (function_definition
+    (identifier)
+    (parameters)
+    (block
+      (expression_statement
+        (string))
+      (pass_statement))))
+
+======================
+Types that can be None
+======================
+
+fn f(a: i64 | None = None, b: &(string | None), c: [i64 | None]) -> i64 | None!string:
+    pass
+fn g(a: (fn(i64) -> i64) | None, b: fn(i64) -> i64 | None, c: {(i64, i64): f64 | None}):
+    pass
+
+---
+
+(source_file
+  (function_definition
+    (identifier)
+    (parameters
+      (parameter
+        (identifier)
+        (optional_type
+          (type_identifier
+            (identifier))
+          (none))
+        (none))
+      (parameter
+        (identifier)
+        (reference_type
+          (tuple_type
+            (optional_type
+              (type_identifier
+                (identifier))
+              (none)))))
+      (parameter
+        (identifier)
+        (list_type
+          (optional_type
+            (type_identifier
+              (identifier))
+            (none)))))
+    (error_type
+      (optional_type
+        (type_identifier
+          (identifier))
+        (none))
+      (type_identifier
+        (identifier)))
+    (block
+      (pass_statement)))
+  (function_definition
+    (identifier)
+    (parameters
+      (parameter
+        (identifier)
+        (optional_type
+          (tuple_type
+            (function_type
+              (type_identifier
+                (identifier))
+              (type_identifier
+                (identifier))))
+          (none)))
+      (parameter
+        (identifier)
+        (function_type
+          (type_identifier
+            (identifier))
+          (optional_type
+            (type_identifier
+              (identifier))
+            (none))))
+      (parameter
+        (identifier)
+        (map_type
+          (tuple_type
+            (type_identifier
+              (identifier))
+            (type_identifier
+              (identifier)))
+          (optional_type
+            (type_identifier
+              (identifier))
+            (none)))))
+    (block
+      (pass_statement))))
+
 ===================
 Pub use is rejected
 :error
@@ -371,12 +556,12 @@ interface Empty:
 
 ---
 
-============================================
-Struct field pub and default are rejected
+============================
+Struct field pub is rejected
 :error
-============================================
+============================
 
 struct P:
-    pub x: i64 = 1
+    pub x: i64
 
 ---

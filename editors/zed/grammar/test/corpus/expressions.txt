@@ -196,6 +196,301 @@ g = (1)
     (parenthesized_expression
       (integer))))
 
+=======================
+Steps and tuple indexes
+=======================
+
+xs[::-1]
+xs[1:]
+xs[a:b:2]
+grid[r, c]
+f[i64, string](k)
+
+---
+
+(source_file
+  (expression_statement
+    (subscript
+      (identifier)
+      (slice
+        (unary_expression
+          (integer)))))
+  (expression_statement
+    (subscript
+      (identifier)
+      (slice
+        (integer))))
+  (expression_statement
+    (subscript
+      (identifier)
+      (slice
+        (identifier)
+        (identifier)
+        (integer))))
+  (expression_statement
+    (subscript
+      (identifier)
+      (identifier)
+      (identifier)))
+  (expression_statement
+    (call
+      (identifier)
+      (type_arguments
+        (type_identifier
+          (identifier))
+        (type_identifier
+          (identifier)))
+      (arguments
+        (identifier)))))
+
+==============
+Comprehensions
+==============
+
+a = [x * x for x in xs if x > 1 if x < 9]
+b = {x for x in 0..3}
+c = {k: v for k, (v, _) in d.items()}
+d = [y if y else 0 for x in xs for y in x]
+e = [
+    int(t) catch e: 0
+    for t in texts
+    if t
+]
+sum(x for x in xs)
+max((x for x in xs), default=0)
+any(x > 2 for x in xs if x, key=f)
+
+---
+
+(source_file
+  (assignment
+    (identifier)
+    (list_comprehension
+      (binary_expression
+        (identifier)
+        (identifier))
+      (for_in_clause
+        (loop_variables
+          (identifier))
+        (identifier))
+      (if_clause
+        (comparison
+          (identifier)
+          (integer)))
+      (if_clause
+        (comparison
+          (identifier)
+          (integer)))))
+  (assignment
+    (identifier)
+    (set_comprehension
+      (identifier)
+      (for_in_clause
+        (loop_variables
+          (identifier))
+        (range
+          (integer)
+          (integer)))))
+  (assignment
+    (identifier)
+    (dictionary_comprehension
+      (pair
+        (identifier)
+        (identifier))
+      (for_in_clause
+        (loop_variables
+          (identifier)
+          (tuple_pattern
+            (identifier)
+            (identifier)))
+        (call
+          (attribute
+            (identifier)
+            (identifier))
+          (arguments)))))
+  (assignment
+    (identifier)
+    (list_comprehension
+      (conditional_expression
+        (identifier)
+        (identifier)
+        (integer))
+      (for_in_clause
+        (loop_variables
+          (identifier))
+        (identifier))
+      (for_in_clause
+        (loop_variables
+          (identifier))
+        (identifier))))
+  (assignment
+    (identifier)
+    (list_comprehension
+      (catch_expression
+        (call
+          (identifier)
+          (arguments
+            (identifier)))
+        (identifier)
+        (integer))
+      (for_in_clause
+        (loop_variables
+          (identifier))
+        (identifier))
+      (if_clause
+        (identifier))))
+  (expression_statement
+    (call
+      (identifier)
+      (arguments
+        (generator_expression
+          (identifier)
+          (for_in_clause
+            (loop_variables
+              (identifier))
+            (identifier))))))
+  (expression_statement
+    (call
+      (identifier)
+      (arguments
+        (parenthesized_expression
+          (generator_expression
+            (identifier)
+            (for_in_clause
+              (loop_variables
+                (identifier))
+              (identifier))))
+        (keyword_argument
+          (identifier)
+          (integer)))))
+  (expression_statement
+    (call
+      (identifier)
+      (arguments
+        (generator_expression
+          (comparison
+            (identifier)
+            (integer))
+          (for_in_clause
+            (loop_variables
+              (identifier))
+            (identifier))
+          (if_clause
+            (identifier)))
+        (keyword_argument
+          (identifier)
+          (identifier))))))
+
+=========
+Unpacking
+=========
+
+print(*xs, sep=", ")
+a = [*xs, 1, *f(y)]
+b = {**d, "k": 1}
+c = {*xs, 2}
+
+---
+
+(source_file
+  (expression_statement
+    (call
+      (identifier)
+      (arguments
+        (list_splat
+          (identifier))
+        (keyword_argument
+          (identifier)
+          (string
+            (string_content))))))
+  (assignment
+    (identifier)
+    (list
+      (list_splat
+        (identifier))
+      (integer)
+      (list_splat
+        (call
+          (identifier)
+          (arguments
+            (identifier))))))
+  (assignment
+    (identifier)
+    (dictionary
+      (dictionary_splat
+        (identifier))
+      (pair
+        (string
+          (string_content))
+        (integer))))
+  (assignment
+    (identifier)
+    (set
+      (list_splat
+        (identifier))
+      (integer))))
+
+=================================
+None, is, and chained comparisons
+=================================
+
+a = b is None and c is not None
+d = not e is None
+f = 0 <= x < 10
+g = None if h else None
+let i = match j:
+    None: 0
+    Some(k): k
+
+---
+
+(source_file
+  (assignment
+    (identifier)
+    (boolean_operator
+      (comparison
+        (identifier)
+        (none))
+      (comparison
+        (identifier)
+        (none))))
+  (assignment
+    (identifier)
+    (not_expression
+      (comparison
+        (identifier)
+        (none))))
+  (assignment
+    (identifier)
+    (comparison
+      (comparison
+        (integer)
+        (identifier))
+      (integer)))
+  (assignment
+    (identifier)
+    (conditional_expression
+      (none)
+      (identifier)
+      (none)))
+  (let_statement
+    (identifier)
+    (match_expression
+      (identifier)
+      (match_body
+        (match_arm
+          (none)
+          (block
+            (expression_statement
+              (integer))))
+        (match_arm
+          (variant_pattern
+            (identifier)
+            (identifier))
+          (block
+            (expression_statement
+              (identifier))))))))
+
 ===================================
 Conditional expressions and lambdas
 ===================================
@@ -429,6 +724,41 @@ world"""
     (identifier)
     (string)))
 
+=========================
+Uppercase string prefixes
+=========================
+
+a = F"{x}" + F'{x}' + Rf"\{x}"
+b = R"\d"
+c = B"ab" + Rb"\d"
+
+---
+
+(source_file
+  (assignment
+    (identifier)
+    (binary_expression
+      (binary_expression
+        (string
+          (interpolation
+            (identifier)))
+        (string
+          (interpolation
+            (identifier))))
+      (string
+        (string_content)
+        (interpolation
+          (identifier)))))
+  (assignment
+    (identifier)
+    (raw_string))
+  (assignment
+    (identifier)
+    (binary_expression
+      (bytes
+        (string_content))
+      (bytes))))
+
 ===============================
 Explicit call-site type args
 ===============================
@@ -501,12 +831,21 @@ let x = a + b catch e: 0
 
 ---
 
-===============================
-Multi-index subscript rejected
+==================
+Is takes only None
 :error
-===============================
+==================
 
-let x = xs[1, 2]
+let x = a is b
+
+---
+
+==================================
+Comprehension without for rejected
+:error
+==================================
+
+let x = [a if b]
 
 ---
 
