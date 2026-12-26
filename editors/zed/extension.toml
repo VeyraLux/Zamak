@@ -11,7 +11,7 @@ repository = "https://github.com/VeyraLux/Zamak"
 # to that commit.
 [grammars.zamak]
 repository = "https://github.com/VeyraLux/Zamak"
-rev = "0b75df82ce47816382b31a3d223c1ba52307d4fd"
+rev = "804028f135561fa38e54d5dfa6fa6f4b95a94f3b"
 path = "editors/zed/grammar"
 
 [language_servers.zam]
