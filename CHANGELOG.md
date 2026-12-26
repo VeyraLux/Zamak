@@ -5,7 +5,77 @@ and this file is the source for the text of each GitHub release.
 
 <!-- 中文版在下半部分。Chinese version: scroll down or search for "## 0.1.1（中文）". -->
 
-## Unreleased
+## 0.3.0
+
+Released 2026-12-26.
+
+With few exceptions, code that looks like Python now gives Python's result, or `zam check` rejects it
+and says what to write. Comprehensions, `print`, `x is None`, `a, b = b, a`, `xs[::2]`, default values
+of fields, and most of Python's string, dict, set, and `math` functions work, and values print as
+Python prints them.
+
+```zamak
+struct Player:
+    name: string
+    team: string | None = None
+    scores: [i64] = []
+
+fn best(players: &[Player]) -> Player | None:
+    max(players, key=fn(p): sum(p.scores), default=None)
+
+fn main():
+    let players = [Player("Ada", "red", [3, 9]), Player("Bo", scores=[7]), Player("Cy", "red", [1, 2, 8])]
+    let mut teams: {string: [string]} = {}
+    for p in players:
+        teams.setdefault(p.team or "no team", []).append(p.name)
+    print(teams)
+
+    let first = best(players)
+    if first is not None:
+        print(f"{first.name:<6}{sum(first.scores):>4}", first.team, first.scores[::-1])
+    print({p.name: len(p.scores) for p in players if 0 < len(p.scores) <= 2})
+```
+
+```text
+{'red': ['Ada', 'Cy'], 'no team': ['Bo']}
+Ada     12 red [9, 3]
+{'Ada': 2, 'Bo': 1}
+```
+
+We ran 587 kinds of expressions in Zamak and in CPython 3.13, with many inputs each. Zamak rejects
+51 of them when it compiles, and 18 compile and print something else: 14 are methods such as `upper`
+and `isdigit` on text outside ASCII, and
+[Appendix A](https://zamak.veyralux.org/appendix-python.html#where-the-result-still-differs) lists
+the others.
+
+AI agents can look up the language with `zam docs` and over MCP, instead of reading the whole
+reference first.
+
+**0.2.3 has two bugs that give wrong results**, so upgrade if you use it. After `xs.pop(i)`, reading
+`xs[i]` past the new end could return an old value instead of stopping. After
+`let mut total: f64 = 0`, `total += 0.5` lost the decimals.
+
+### Upgrading from 0.2
+
+Run `zam check` on your project first. Most changes that affect old code are errors that say what to
+write:
+
+- Only `f"..."` strings interpolate. Put an `f` in front of the strings that use `{name}`.
+- `for k, v in d` over a dict becomes `for k, v in d.items()`, and `for i, x in xs` over a list
+  becomes `for i, x in enumerate(xs)`.
+- `json.dumps` and `json.encode` can fail, so add `?` or `catch`.
+- `{x:.2}` on an `f64` becomes `{x:.2f}`.
+
+These change what a program does without an error:
+
+- **Printed text**: `True` instead of `true`, `['it']` instead of `["it"]`, `Point(x=1, y=2)` instead
+  of `Point(x: 1, y: 2)`, `None` instead of `Option.None`, `1e-05` instead of `0.00001`, and text
+  aligned to the left in `{name:6}`. Check the places where another program reads the output. In JSON,
+  only very large and very small numbers look different.
+- **The order of calls in one statement**, such as `xs[f()] = g()`, is Python's.
+- `s.split("")`, `math.sqrt(-1)`, and other calls that raise an error in Python stop the program.
+
+The first build after upgrading compiles everything again.
 
 ### Breaking changes
 
@@ -526,7 +596,70 @@ this preview.
 
 ---
 
-## 未发布（中文）
+## 0.3.0（中文）
+
+2026-12-26 发布。
+
+除了少数例外，像 Python 的代码现在要么得到和 Python 一样的结果，要么被 `zam check` 拒绝并告诉你怎么写。推导式、`print`、
+`x is None`、`a, b = b, a`、`xs[::2]`、字段默认值，以及 Python 的大部分字符串、字典、集合和 `math`
+函数都能用了，值打印出来也和 Python 一样。
+
+```zamak
+struct Player:
+    name: string
+    team: string | None = None
+    scores: [i64] = []
+
+fn best(players: &[Player]) -> Player | None:
+    max(players, key=fn(p): sum(p.scores), default=None)
+
+fn main():
+    let players = [Player("Ada", "red", [3, 9]), Player("Bo", scores=[7]), Player("Cy", "red", [1, 2, 8])]
+    let mut teams: {string: [string]} = {}
+    for p in players:
+        teams.setdefault(p.team or "no team", []).append(p.name)
+    print(teams)
+
+    let first = best(players)
+    if first is not None:
+        print(f"{first.name:<6}{sum(first.scores):>4}", first.team, first.scores[::-1])
+    print({p.name: len(p.scores) for p in players if 0 < len(p.scores) <= 2})
+```
+
+```text
+{'red': ['Ada', 'Cy'], 'no team': ['Bo']}
+Ada     12 red [9, 3]
+{'Ada': 2, 'Bo': 1}
+```
+
+我们让 587 种表达式分别在 Zamak 和 CPython 3.13 里运行，每种用许多输入。其中 51 种编译时就被拒绝，18 种能编译
+但有结果不同：14 种是 `upper`、`isdigit` 这类方法遇到 ASCII 以外的文字，其余的列在
+[附录 A](https://zamak.veyralux.org/zh-CN/appendix-python.html)。
+
+AI 助手可以用 `zam docs` 或通过 MCP 查语言的写法，不用先读完整本参考。
+
+**0.2.3 有两个会给出错误结果的缺陷**，在用它的话请升级。`xs.pop(i)` 之后读 `xs[i]`，越过新的末尾时可能
+得到旧值而不是停下；写了 `let mut total: f64 = 0` 之后，`total += 0.5` 会丢掉小数。
+
+### 从 0.2 升级
+
+先对项目运行 `zam check`。影响旧代码的改动大多会报错，并说明怎么写：
+
+- 只有 `f"..."` 才插值。用了 `{name}` 的字符串前面要加 `f`。
+- 对字典写的 `for k, v in d` 改成 `for k, v in d.items()`，对列表写的 `for i, x in xs` 改成
+  `for i, x in enumerate(xs)`。
+- `json.dumps` 和 `json.encode` 会失败，要加 `?` 或 `catch`。
+- `f64` 上的 `{x:.2}` 改成 `{x:.2f}`。
+
+下面这些不报错，但会改变程序的行为：
+
+- **打印的文字**：`true` 变成 `True`，`["it"]` 变成 `['it']`，`Point(x: 1, y: 2)` 变成
+  `Point(x=1, y=2)`，`Option.None` 变成 `None`，`0.00001` 变成 `1e-05`，`{name:6}` 里的文字改为靠左。
+  有别的程序读这些输出时请检查一下。JSON 里只有特别大和特别小的数写法有变化。
+- **一条语句里几次调用的先后**同 Python，例如 `xs[f()] = g()`。
+- `s.split("")`、`math.sqrt(-1)` 这类在 Python 里会报错的调用，会让程序停下。
+
+升级后第一次构建会把所有东西重新编译一遍。
 
 ### 不兼容
 

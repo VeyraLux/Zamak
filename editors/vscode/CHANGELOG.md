@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.0
+
+- Highlighting for the syntax that's new in Zamak 0.3.0: `f"..."` strings as the only ones with interpolation, `rf"..."`, `'...'` and `'''...'''` strings, `None`, `del`, `import`, and comprehensions.
+- Works with Zamak 0.3.0. `zam lsp` reports the new errors and their fixes, and completion and hover know the new methods of strings, lists, dicts, and sets.
+
 ## 0.2.3
 
 - Highlighting for multi-line triple-quoted strings (`"""..."""`, `r"""..."""`, `b"""..."""`) and explicit call-site type arguments (`f[T](x)`).
