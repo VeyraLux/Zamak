@@ -55,16 +55,32 @@ def credentials(provider):
     return config['baseUrl'].rstrip('/'), config['apiKey']
 
 
-def system_prompt(language):
+# With --reference lookup, a model may answer with `zam docs ...` lines in place of a program.
+LOOKUP = re.compile(r'^\s*(?:\$ )?zam docs (.+?)\s*$', re.M)
+LOOKUPS = 4
+
+
+def zam_docs(zam, query=''):
+    result = subprocess.run([zam, 'docs', *query.split()], capture_output=True,
+                            env=dict(os.environ, ZAMAK_LANG='en'))
+    return (result.stdout or result.stderr).decode('utf-8', 'replace').replace('\r\n', '\n')
+
+
+def system_prompt(language, zam, reference):
     common = ('You write complete single-file command-line programs. Reply with exactly one fenced '
               'code block containing the whole program and nothing else.')
     if language == 'rust':
         return common + ' Language: Rust, edition 2021, standard library only.'
     if language == 'go':
         return common + ' Language: Go, package main, standard library only.'
-    reference = (HERE / 'zamak-reference.md').read_text(encoding='utf-8')
-    return (common + ' Language: Zamak, a new language you have not seen before. '
-            'Its complete reference follows.\n\n' + reference)
+    common += ' Language: Zamak, a new language you have not seen before. '
+    if reference == 'full':
+        topics = (ROOT / 'zam' / 'docs' / 'topics.md').read_text(encoding='utf-8')
+        topics = re.sub(r'<!--.*?-->\n', '', topics, flags=re.S)  # the words that find a topic
+        return common + 'Its complete reference follows.\n\n' + zam_docs(zam) + '\n' + topics
+    return (common + 'Its core page follows. To look up more, reply with only `zam docs QUERY` '
+            f'lines, one to five of them, in place of the program. You can do this {LOOKUPS} times '
+            'per task.\n\n' + zam_docs(zam))
 
 
 def chat(base, key, model, messages, max_tokens):
@@ -83,6 +99,25 @@ def chat(base, key, model, messages, max_tokens):
             if attempt == 3:
                 raise RuntimeError(f'model call failed: {error}') from None
             time.sleep(5 * (attempt + 1))
+
+
+def ask(args, base, key, model, language, messages, zam, used):
+    """One answer with a program in it, after answering any lookups. Returns the reply, the
+    seconds and tokens of every call, and how many lookups there were."""
+    seconds, tokens, queries = 0, {'prompt_tokens': 0, 'completion_tokens': 0}, []
+    while True:
+        reply, took, usage = chat(base, key, model, messages, args.max_tokens)
+        seconds += took
+        for name in tokens:
+            tokens[name] += usage.get(name, 0)
+        found = LOOKUP.findall(reply) if language == 'zamak' and 'fn main' not in reply else []
+        if args.reference == 'full' or not found or used >= LOOKUPS:
+            return reply, seconds, tokens, queries
+        used += 1
+        queries += found[:5]
+        answers = [f'zam docs {query}\n\n{zam_docs(zam, query)}' for query in found[:5]]
+        messages += [{'role': 'assistant', 'content': reply},
+                     {'role': 'user', 'content': '\n\n'.join(answers)}]
 
 
 def extract(reply):
@@ -155,14 +190,19 @@ def describe_failure(task, index, stdout, result):
 
 
 def trial(args, base, key, model, language, task, out, zam, cache):
-    messages = [{'role': 'system', 'content': system_prompt(language)},
+    messages = [{'role': 'system', 'content': system_prompt(language, zam, args.reference)},
                 {'role': 'user', 'content': f'Task: {task["spec"]}'}]
     record = {'model': model, 'language': language, 'task': task['id'], 'rounds': [],
-              'solved': False}
+              'solved': False, 'lookups': []}
+    lookups = 0
     for number in range(1, args.rounds + 1):
         directory = out / model / language / task['id'] / f'round-{number}'
         directory.mkdir(parents=True, exist_ok=True)
-        reply, model_seconds, usage = chat(base, key, model, messages, args.max_tokens)
+        before = len(messages)
+        reply, model_seconds, usage, queries = ask(args, base, key, model, language, messages, zam,
+                                                   lookups)
+        lookups += (len(messages) - before) // 2
+        record['lookups'] += queries
         code = extract(reply)
         (directory / f'main.{EXTENSION[language]}').write_text(code, encoding='utf-8')
         with BUILD_LOCK:
@@ -263,6 +303,9 @@ def main():
     parser.add_argument('--languages', nargs='+', default=LANGUAGES, choices=LANGUAGES)
     parser.add_argument('--tasks', nargs='+')
     parser.add_argument('--rounds', type=int, default=5)
+    parser.add_argument('--reference', choices=['lookup', 'full'], default='lookup',
+                        help='give Zamak the core page and let the model look up the rest with '
+                             'zam docs, or put every topic in the prompt')
     parser.add_argument('--max-tokens', type=int, default=8192)
     parser.add_argument('--jobs', type=int, default=6)
     parser.add_argument('--zam', default=shutil.which('zam') or 'zam')
@@ -290,7 +333,8 @@ def main():
         'go': subprocess.run(['go', 'version'], capture_output=True, text=True).stdout.strip(),
     }
     (out / 'meta.json').write_text(json.dumps({'base_url': base, 'models': args.models,
-                                               'rounds': args.rounds, 'versions': versions},
+                                               'rounds': args.rounds,
+                                               'reference': args.reference, 'versions': versions},
                                               indent=2), encoding='utf-8')
     jobs = [(m, l, t) for m in args.models for l in args.languages for t in tasks]
     records = []

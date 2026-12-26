@@ -64,8 +64,8 @@ These are the steps people most often forget. A change isn't done until each one
 
 | If you changed… | Also update |
 | --- | --- |
-| Syntax or a language rule | `book/en` **and** `book/zh-CN` (the chapter, plus `grammar.md` and `appendix-python.md` if they mention it), `bench/ai/live/zamak-reference.md`, `SKILL.md`, `CHANGELOG.md` (English and Chinese halves), `editors/vscode/syntaxes/zamak.tmLanguage.json` for new keywords, and `editors/zed/grammar/grammar.js` (regenerate `grammar/src/`, add a case to `grammar/test/corpus/`) plus `editors/zed/languages/zamak/highlights.scm`. |
-| A standard library module | `book/*/src/standard-library.md`, `zamak-reference.md`, `CHANGELOG.md`, and an example in `examples/`. |
+| Syntax or a language rule | `book/en` **and** `book/zh-CN` (the chapter, plus `grammar.md` and `appendix-python.md` if they mention it), `zam/docs/topics.md` (and `core.md` if every program needs it), `SKILL.md`, `CHANGELOG.md` (English and Chinese halves), `editors/vscode/syntaxes/zamak.tmLanguage.json` for new keywords, and `editors/zed/grammar/grammar.js` (regenerate `grammar/src/`, add a case to `grammar/test/corpus/`) plus `editors/zed/languages/zamak/highlights.scm`. |
+| A standard library module | `book/*/src/standard-library.md`, `zam/docs/topics.md`, `CHANGELOG.md`, and an example in `examples/`. |
 | An error message | Add its Chinese in `zam/src/zh.rs` (a test fails otherwise). A new error code also goes in `book/*/src/appendix-diagnostics.md`. |
 | Something that used to be rejected and now works | Run `pwsh -File bench/ai/run.ps1 -ZamPath zam/target/debug/zam.exe` and `python bench/ai/live/run.py --verify-solutions --zam zam/target/debug/zam.exe`. Replace any counterexample in `bench/ai/cases.json` that now compiles. Update "not supported yet" lists in the book and README. |
 | Speed, memory, or binary size | Run `python bench/compare/run.py` with a release build, and update the numbers in `README.md`, `README.zh-CN.md`, `book/*/src/appendix-performance.md`, and `docs/PERFORMANCE.md`. |
@@ -74,7 +74,7 @@ These are the steps people most often forget. A change isn't done until each one
 | A library in `zam/vendor/` (added or upgraded) | `THIRD-PARTY-NOTICES.md` (version and license text), the library's `README.md` in `zam/vendor/`, and the `native-c-N` version in `project.rs`. |
 | `zam` commands or the MCP server | `book/*/src/tooling.md`, the README, and `zam/src/mcp.rs` if an MCP tool should expose it. |
 
-Two files are compiled into `zam`, so when they're out of date, every user gets stale information: `bench/ai/live/zamak-reference.md` (the MCP `docs` tool, and the guide that `zam new --template ai` writes) and `book/en/src/appendix-diagnostics.md` (the MCP `explain` tool).
+Three files are compiled into `zam`, so when they're out of date, every user gets stale information. `zam docs` and the MCP `docs` tool answer from them: `zam/docs/core.md` (what every program needs, 8,000 bytes at most), `zam/docs/topics.md` (one `## ` section per topic, with the words that find it in `keys:`), and `book/en/src/appendix-diagnostics.md` (the error codes). Signatures come from the standard library itself.
 
 ## Don't
 

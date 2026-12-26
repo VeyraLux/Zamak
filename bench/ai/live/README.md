@@ -1,6 +1,6 @@
 # Live AI benchmark
 
-Can a model that has never seen Zamak write working Zamak programs from a one-page reference? This benchmark asks the same model to solve the same small command-line tasks in Zamak, Rust and Go, and records how often it succeeds and how many rounds it needs.
+Can a model that has never seen Zamak write working Zamak programs from its reference? This benchmark asks the same model to solve the same small command-line tasks in Zamak, Rust and Go, and records how often it succeeds and how many rounds it needs.
 
 ## Method
 
@@ -21,7 +21,7 @@ Can a model that has never seen Zamak write working Zamak programs from a one-pa
 
   The small tasks have 2 to 4 tests each and the newer ones 6 to 13, covering stdin, arguments, input files, stdout and the exit status. Every test runs in a fresh temporary directory, and a test's `files` are written there first.
 - **Loop**: the model gets the task and replies with a complete program. The harness builds it and runs every test. On a compile error or a failing test it sends back the first error, and the model replies with a corrected program. At most 5 rounds.
-- **Prompts**: Rust and Go get one line naming the language. Zamak also gets [zamak-reference.md](zamak-reference.md) (about 42.7 KB), since no model has seen the language before.
+- **Prompts**: Rust and Go get one line naming the language. No model has seen Zamak before, so it also gets the core page that `zam docs` prints (about 6 KB). To look something up, the model replies with `zam docs QUERY` lines in place of the program, up to 4 times per task, as an agent does with the `docs` tool of `zam mcp`. `--reference full` sends the core page and every topic (about 62 KB) instead and allows no lookups, which is closer to the runs below: they sent one complete reference.
 - **Builds**: `zam build`, `rustc --edition 2021` on a single file (no Cargo), and `go build`. Builds run one at a time so concurrent model calls do not distort the timings.
 - **Reference solutions**: [solutions/](solutions) solves every task in Zamak; `--verify-solutions` checks them, which keeps the tasks and expected outputs honest.
 - **Oracles**: [oracles/](oracles) holds a Python program for every task. `--verify-oracles` runs them against the same tests and fails when a task has none, so the expected outputs match what an independent implementation prints, not only what the Zamak solution prints.

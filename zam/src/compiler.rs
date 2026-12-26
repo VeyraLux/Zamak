@@ -16863,21 +16863,19 @@ mod tests {
         }
         walk(&root.join("examples"), &mut sources);
         walk(&root.join("bench/ai/live/solutions"), &mut sources);
-        for (doc, bare) in [
-            ("README.md", false),
-            ("README.zh-CN.md", false),
-            (".agents/skills/zamak/SKILL.md", false),
-            ("bench/ai/live/zamak-reference.md", true),
+        for doc in [
+            "README.md",
+            "README.zh-CN.md",
+            ".agents/skills/zamak/SKILL.md",
+            "zam/docs/core.md",
+            "zam/docs/topics.md",
         ] {
             let text = std::fs::read_to_string(root.join(doc)).unwrap();
             let mut block: Option<String> = None;
             for (number, line) in text.lines().enumerate() {
                 let fence = line.trim_end();
                 match &mut block {
-                    None if fence == "```zamak"
-                        || fence == "```zam"
-                        || (bare && fence == "```") =>
-                    {
+                    None if fence.starts_with("```zam") => {
                         block = Some(String::new());
                     }
                     Some(body) if fence == "```" => {
