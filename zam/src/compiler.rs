@@ -5389,6 +5389,8 @@ pub struct Module {
     pub mentions: BTreeSet<(usize, String)>,
     /// `imports` 里自动补上的那些。同名的局部变量优先于它们。
     pub automatic: BTreeSet<String>,
+    /// 字段写在哪里：`Node.next` 的行列。只给报错用，不进缓存键。
+    pub field_spots: BTreeMap<String, SourcePosition>,
 }
 
 /// 和 `name` 相近的名字，最多 6 个，最像的在前：一个包含另一个、只差几个字母，或开头相同。
@@ -11176,6 +11178,7 @@ pub fn parse(source: &str) -> Result<Module, String> {
             constants: BTreeMap::new(),
             mentions: BTreeSet::new(),
             automatic: BTreeSet::new(),
+            field_spots: BTreeMap::new(),
         };
         p.newlines();
         p.docstring(false);
@@ -11438,10 +11441,12 @@ pub fn parse(source: &str) -> Result<Module, String> {
                         return Err(decorator(&p.type_name()?));
                     }
                     p.foreign(true)?;
+                    let spot = p.at();
                     let field = p.word()?;
                     if !names.insert(field.clone()) {
                         return Err(format!("duplicate field {name}.{field}"));
                     }
+                    module.field_spots.insert(format!("{name}.{field}"), spot);
                     p.expect(':')?;
                     let ty = p.ty()?;
                     if ty.is_reference() {
@@ -11539,10 +11544,13 @@ pub fn parse(source: &str) -> Result<Module, String> {
                     if p.symbol('(') && !p.symbol(')') {
                         let mut names = BTreeSet::new();
                         loop {
+                            let spot = p.at();
                             let field = p.word()?;
                             if !names.insert(field.clone()) {
                                 return Err(format!("duplicate field {variant}.{field}"));
                             }
+                            let place = format!("{name}.{variant}${field}");
+                            module.field_spots.insert(place, spot);
                             p.expect(':')?;
                             let ty = p.ty()?;
                             if ty.is_reference() {
@@ -16327,31 +16335,57 @@ pub fn record_order(module: &Module, roots: &BTreeSet<String>) -> Result<Vec<Str
     fn visit(
         module: &Module,
         name: &str,
-        active: &mut BTreeSet<String>,
+        active: &mut Vec<(String, String, Type)>,
         done: &mut BTreeSet<String>,
         order: &mut Vec<String>,
     ) -> Result<(), String> {
         if done.contains(name) {
             return Ok(());
         }
-        if !active.insert(name.into()) {
-            return Err(format!("recursive struct layout: {name}"));
+        if let Some(start) = active.iter().position(|(owner, _, _)| owner == name) {
+            return Err(endless(module, &active[start..]));
         }
-        for (_, ty) in &module.structs[name].fields {
+        for (field, ty) in &module.structs[name].fields {
             // 还没链接进来的泛型实例下一轮检查再看。
             if let Type::Record(id) = ty {
                 if let Some(child) = struct_of(*id, &module.structs).map(|(name, _)| name) {
+                    active.push((name.into(), field.clone(), *ty));
                     visit(module, child, active, done, order)?;
+                    active.pop();
                 }
             }
         }
-        active.remove(name);
         done.insert(name.into());
         order.push(name.into());
         Ok(())
     }
+    /// `next: Node | None`：值直接放在字段里，一个 Node 里永远还有一个 Node。`cycle` 是绕回来的
+    /// 那一圈（所在结构体、字段、字段类型），报在其中有源码位置的第一个字段上。
+    fn endless(module: &Module, cycle: &[(String, String, Type)]) -> String {
+        let written = cycle.iter().find_map(|(owner, field, ty)| {
+            let spot = module.field_spots.get(&format!("{owner}.{field}"))?;
+            Some((owner, field, *ty, spot))
+        });
+        let Some((owner, field, ty, (line, column))) = written else {
+            return format!("recursive struct layout: {}", cycle[0].0);
+        };
+        let held = match ty {
+            Type::Record(id) => match instance_of(id) {
+                Some((template, args, _)) if template == OPTION => args[0],
+                _ => ty,
+            },
+            _ => ty,
+        };
+        let held = type_text(held, &module.structs);
+        let short = record_name_text(owner);
+        let place = field.replace('$', ".");
+        let field = field.rsplit('$').next().unwrap_or(field);
+        format!(
+            "line {line}, column {column}: {owner}: recursive struct layout: every {short} holds another {short} in {place}, without end; write {field}: [{held}] instead, a list that can be empty"
+        )
+    }
     let mut order = Vec::new();
-    let mut active = BTreeSet::new();
+    let mut active = Vec::new();
     let mut done = BTreeSet::new();
     for name in roots {
         visit(module, name, &mut active, &mut done, &mut order)?;

@@ -1149,6 +1149,8 @@ fn classify(message: &str) -> (&'static str, &'static str, Option<&'static str>)
             "name",
             Some("check the matching `use` import; add it if missing or disambiguate modules with the same alias"),
         )
+    } else if message.contains("recursive struct layout") {
+        ("ZM200", "type", None)
     } else if message.starts_with("duplicate ") {
         (
             "ZM204",

@@ -1274,8 +1274,12 @@ impl Project {
             automatic: BTreeSet::new(),
             functions: BTreeMap::new(),
             constants: BTreeMap::new(),
+            field_spots: BTreeMap::new(),
         };
         for (id, input) in &self.modules {
+            let spots = input.module.field_spots.iter();
+            let spots = spots.map(|(field, spot)| (format!("{id}:{field}"), *spot));
+            linked.field_spots.extend(spots);
             for (name, structure) in &input.module.structs {
                 let mut structure = structure.clone();
                 for (_, ty) in &mut structure.fields {

@@ -892,6 +892,7 @@ static TABLE: &[(&str, &str)] = &[
     ("type mismatch: % takes % value(s) (%), but % are given", "类型不匹配：{0} 要 {1} 个值（{2}），这里给了 {3} 个"),
     ("write Option.Some(value) or Option.None to build an Option", "构造 Option 要写 Option.Some(value) 或 Option.None"),
     ("recursive struct layout: %", "结构体 {0} 直接包含了自己"),
+    ("recursive struct layout: every % holds another % in %, without end; write %: [%] instead, a list that can be empty", "结构体套不完：每个 {0} 的 {2} 里都还有一个 {1}；改写成 {3}: [{4}]，列表可以是空的"),
     ("array length must be an integer", "数组长度必须是整数"),
     ("array length must be between 1 and 1024", "数组长度必须在 1 到 1024 之间"),
     ("invalid array length", "数组长度不合法"),

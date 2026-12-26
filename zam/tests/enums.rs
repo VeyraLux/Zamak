@@ -146,7 +146,19 @@ fn checker_rejects_enum_misuse() {
         ),
         (
             "enum List:\n    Cons(tail: List)\n    Nil\nfn main(): pass\n",
-            "recursive struct layout",
+            "main.zm:2:10\n",
+        ),
+        (
+            "enum List:\n    Cons(tail: List)\n    Nil\nfn main(): pass\n",
+            "every List holds another List in Cons.tail, without end; write tail: [List] instead",
+        ),
+        (
+            "struct Node:\n    value: i64\n    next: Node | None\nfn main(): pass\n",
+            "every Node holds another Node in next, without end; write next: [Node] instead",
+        ),
+        (
+            "struct A:\n    b: B\nstruct B:\n    a: A | None = None\nfn main(): pass\n",
+            "every A holds another A in b, without end; write b: [B] instead",
         ),
     ] {
         let output = case.run(source);
