@@ -3446,10 +3446,19 @@ static int zam_space_code(int64_t c) {
     return (c >= 0x09 && c <= 0x0D) || (c >= 0x1C && c <= 0x20) || c == 0x85 || c == 0xA0 || c == 0x1680
         || (c >= 0x2000 && c <= 0x200A) || c == 0x2028 || c == 0x2029 || c == 0x202F || c == 0x205F || c == 0x3000;
 }
-// p 开头是一个空白字符时返回它的字节数，否则返回 0。
-static size_t zam_space_at(const unsigned char *p, size_t n) {
+// 21–C1：可见的 ASCII 字符和 UTF-8 的后续字节，都不是空白的开头，所以找空白时可以逐字节往前走。
+// 切词时每个字节都要判断，只用一次比较。
+static int zam_not_space(unsigned char c) { return (unsigned char)(c - 0x21) < 0xA1; }
+static size_t zam_wide_space_at(const unsigned char *p, size_t n) {
     int64_t c = 0; size_t len = zam_utf8_next(p, n, &c);
     return len && zam_space_code(c) ? len : 0;
+}
+// p 开头是一个空白字符时返回它的字节数，否则返回 0。
+// 先看首字节，解码留给另一个函数，好让 C 编译器把这里展开：非 ASCII 的空白只以 C2、E1、E2、E3 开头。
+static size_t zam_space_at(const unsigned char *p, size_t n) {
+    if (!n || zam_not_space(p[0])) return 0;
+    if (p[0] <= 0x20) return p[0] == 0x20 || (p[0] >= 0x09 && p[0] <= 0x0D) || p[0] >= 0x1C;
+    return p[0] == 0xC2 || (p[0] >= 0xE1 && p[0] <= 0xE3) ? zam_wide_space_at(p, n) : 0;
 }
 // p[0..n) 以一个空白字符结尾时返回它的字节数，否则返回 0。
 static size_t zam_space_before(const unsigned char *p, size_t n) {
@@ -4778,12 +4787,12 @@ return out;"#,
         result: Type::List(Elem::Str),
         fallible: false,
         // 按连续的空白切分（Python 的空白，见 zam_space_code），同 Python 的 s.split()。
-        body: r#"Ls out = {0}; size_t i = 0, start, m; int64_t c;
+        body: r#"Ls out = {0}; size_t i = 0, start, m;
 while (i < p0->len) {
     while (i < p0->len && (m = zam_space_at(p0->data + i, p0->len - i))) i += m;
     if (i == p0->len) break;
     start = i;
-    while (i < p0->len && !zam_space_at(p0->data + i, p0->len - i)) { m = zam_utf8_next(p0->data + i, p0->len - i, &c); i += m ? m : 1; }
+    while (i < p0->len && (zam_not_space(p0->data[i]) || !zam_space_at(p0->data + i, p0->len - i))) i++;
     pushLs(&out, own(p0->data + start, i - start));
 }
 return out;"#,
@@ -5480,13 +5489,13 @@ return out;"#,
         params: &[Type::Shared, Type::Int],
         result: Type::List(Elem::Str),
         fallible: false,
-        body: r#"Ls out = {0}; size_t i = 0, start, m; int64_t c;
+        body: r#"Ls out = {0}; size_t i = 0, start, m;
 for (;;) {
     while (i < p0->len && (m = zam_space_at(p0->data + i, p0->len - i))) i += m;
     if (i == p0->len) return out;
     start = i;
     if (p1 == 0) { pushLs(&out, own(p0->data + start, p0->len - start)); return out; }
-    while (i < p0->len && !zam_space_at(p0->data + i, p0->len - i)) { m = zam_utf8_next(p0->data + i, p0->len - i, &c); i += m ? m : 1; }
+    while (i < p0->len && (zam_not_space(p0->data[i]) || !zam_space_at(p0->data + i, p0->len - i))) i++;
     pushLs(&out, own(p0->data + start, i - start));
     if (p1 > 0) p1--;
 }"#,
@@ -7140,7 +7149,7 @@ impl<'a> Generator<'a> {
             // 与 std/string:words 相同：按 Python 的空白（zam_space_code）切分，跳过空段。
             let rest = format!("{src}->data + {at}, {src}->len - {at}");
             self.code.push_str(&format!(
-                "size_t start, zam_step; int64_t zam_code;\nwhile ({at} < {src}->len && (zam_step = zam_space_at({rest}))) {at} += zam_step;\nif ({at} == {src}->len) break;\nstart = {at};\nwhile ({at} < {src}->len && !zam_space_at({rest})) {{ zam_step = zam_utf8_next({rest}, &zam_code); {at} += zam_step ? zam_step : 1; }}\nS {view} = {{0}};\n{view}.data = {src}->data + start;\n{view}.len = {at} - start;\n"
+                "size_t start, zam_step;\nwhile ({at} < {src}->len && (zam_step = zam_space_at({rest}))) {at} += zam_step;\nif ({at} == {src}->len) break;\nstart = {at};\nwhile ({at} < {src}->len && (zam_not_space({src}->data[{at}]) || !zam_space_at({rest}))) {at}++;\nS {view} = {{0}};\n{view}.data = {src}->data + start;\n{view}.len = {at} - start;\n"
             ));
         } else {
             // 与 std/string:lines 相同：按 \n 切分，去掉行尾的 \r，末尾换行之后不再多一行。

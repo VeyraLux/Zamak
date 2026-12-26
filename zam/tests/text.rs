@@ -85,6 +85,10 @@ fn main() -> !string:
         show_float(text)
     let text = "a\u3000b\x0b\x1cc\x85d "
     println(text.split())
+    let leads = "£\u1680ሴ\u2009€\u3000、\xa0é\x1f!"
+    for word in leads.split():
+        print(word, end="|")
+    print(leads.split(None, 2))
     for word in text.split():
         print(word)
     println("[" + " x\x0b".strip() + "]")
@@ -105,7 +109,7 @@ fn main() -> !string:
 invalid integer: _1\ninvalid integer: 1_\ninvalid integer: 1__0\ninvalid integer:  \n\
 invalid integer: 1 2\ninvalid integer: \u{200b}1\n\
 1.5\n10.25\n-1.0\ninvalid float: 1_.5\ninvalid float: 1._5\ninvalid float: 1e_1\ninvalid float: \u{3000}\n\
-['a', 'b', 'c', 'd']\na\nb\nc\nd\n[x]\n[x\u{200a}]\n[é]\n[\u{200b}x]\nTrue\nFalse\nFalse\nFalse\n\
+['a', 'b', 'c', 'd']\n£|ሴ|€|、|é|!|['£', 'ሴ', '€\\u3000、\\xa0é\\x1f!']\na\nb\nc\nd\n[x]\n[x\u{200a}]\n[é]\n[\u{200b}x]\nTrue\nFalse\nFalse\nFalse\n\
 aa\nno group named 1_0\n"
     );
 }
